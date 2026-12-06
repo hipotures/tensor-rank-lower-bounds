@@ -1,0 +1,39 @@
+{
+  "status": "PASS",
+  "latex_audit": {
+    "pages": 12,
+    "pdf_bytes": 438717,
+    "errors": 0,
+    "undefined_refs": 0,
+    "undefined_citations": 0,
+    "hyperref_warnings": 0,
+    "overfull_gt_3pt": 0,
+    "overfull_total": 0
+  },
+  "numeric_audit": {
+    "scorecard_rows_verified": 57,
+    "archive_groups_verified": 9,
+    "headline_numbers_verified": 19,
+    "total_conflicts": 444069562,
+    "total_leaves": 1747,
+    "lean_theorems": 68
+  },
+  "lean_id_audit": {
+    "lean_identifiers_checked": 58,
+    "lean_files_checked": [
+      "Algebra.lean",
+      "Audit.lean",
+      "CNFSoundness.lean",
+      "Certificates.lean",
+      "Reductions.lean",
+      "StructuredTensors.lean"
+    ],
+    "unknown_identifiers": []
+  },
+  "bibtex_audit": {
+    "bib_entries": 13,
+    "cited_keys": 13,
+    "uncited": [],
+    "missing": []
+  }
+}

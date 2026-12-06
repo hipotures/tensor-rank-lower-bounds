@@ -1,0 +1,807 @@
+\pdfoutput=1
+\documentclass[11pt]{amsart}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}\usepackage{microtype}}{\usepackage[expansion=false]{microtype}}
+\usepackage[margin=1.15in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage[section]{placeins}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\usepackage{orcidlink}
+\usepackage[capitalise,nameinlink]{cleveref}
+\emergencystretch=1.5em
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\leanus}{\textunderscore\allowbreak}
+\newcommand{\lean}[1]{{\ttfamily\let\_\leanus #1}}
+\newcommand{\code}[1]{{\ttfamily\let\_\leanus #1}}
+\newcommand{\R}{\operatorname{R}}
+\newcommand{\QQ}{\mathbb{Q}}
+\newcommand{\ZZ}{\mathbb{Z}}
+\newcommand{\FF}{\mathbb{F}}
+\newcommand{\fm}[1]{\mathsf{#1}}
+\newcommand{\GL}{\operatorname{GL}}
+\newcommand{\Aut}{\operatorname{Aut}}
+\newcommand{\zenododatasetdoi}{PENDING-ZENODO-DATASET-DOI}
+
+\title[Lower bounds for small structured matrix products]{Machine-checked tensor rank lower bounds\\ for small structured matrix products}
+
+\author[A. Marsza\l{}ek]{Andrzej Marsza\l{}ek\texorpdfstring{\,\orcidlink{0009-0006-6148-2965}}{}}
+\address{Independent Researcher}
+\urladdr{https://github.com/hipotures/conjectures}
+
+\subjclass[2020]{68Q17, 15A69, 68W30, 68V15}
+\keywords{bilinear complexity, tensor rank, structured matrix multiplication, corner peeling, Koszul flattenings, SAT, LRAT proofs, Lean 4}
+
+\date{6 December 2026}
+
+\begin{document}
+
+\begin{abstract}
+We establish tensor rank lower bounds across all $19$ families of small
+structured $n\times n$ matrix products catalogued by Khoruzhii, Gel\ss{} and
+Pokutta (ISSAC 2026) for $n\in\{2,3,4\}$. Our method combines zero-garbage
+corner peeling (a form of Winograd's substitution lemma), sparse
+flattening and Koszul $K_1$ submatrix-inverse certificates, automorphism-group
+orbit splitting, and adaptive cube-and-conquer SAT refutations checked by
+independent LRAT replay. For $n=2$, all $19/19$ families are closed over both
+$\ZZ$ and $\QQ$. For $n=3$, $13/19$ families are closed over $\ZZ$ and $9/19$
+over $\QQ$. For $n=4$, two families are closed over every field
+($\R_K(\fm{uu}_4)=\R_K(\fm{ut}_4)=19$), seven additional families exceed
+standalone Koszul bounds via peeling, and SAT/LRAT yields the first
+beyond-peeling $n=4$ lower bound, $\R_{\FF_2}(\fm{kt}_4)\ge 12$. We also prove
+four exact characteristic-$2$ phenomena: necessary denominators $1/2$
+($\R_{\ZZ}=\R_{\FF_2}>\R_{\QQ}$) for $\fm{ss}_2/\fm{sw}_2/\fm{ww}_2$ ($6>5$),
+$\fm{uk}_3$ ($11>10$), and $\fm{st}_3$ ($11>10$), and a reverse
+characteristic-$2$ rank drop on $\fm{kk}_3$ ($\R_{\FF_2}(\fm{kk}_3)\le 8 < 9\le
+\R_{\FF_3}(\fm{kk}_3)$). All algebraic reductions, the soundness of the $\FF_2$
+SAT encoding and cube-and-conquer splitting, all flattening and Koszul $K_1$
+certificates, all peeling chains, and the characteristic-$2$ drop on
+$\fm{kk}_3$ are formalized in pure Lean~4.36.0 core without Mathlib ($68$
+audited theorems, $9.74$\,s cold build). The external SAT refutations total
+$444{,}069{,}562$ conflicts across $1{,}747$ leaves and cube-exhaustiveness
+proofs, archived as a $27.14$\,GB compressed LRAT dataset replayed end-to-end
+by \code{lrat-check} in $98.65$\,s on $16$ cores.
+\end{abstract}
+
+\maketitle
+
+%======================================================================
+\section{Introduction and main results}\label{sec:intro}
+
+Let $K$ be a commutative ring. A bilinear algorithm of rank $r$ for a
+$3$-tensor $T\in K^{d_0\times d_1\times d_2}$ expresses $T$ as a sum of $r$
+rank-$1$ tensors,
+\[
+  T_{a,b,c} \;=\; \sum_{m=0}^{r-1} u_{m,a}\,v_{m,b}\,w_{m,c}
+  \qquad (0\le a<d_0,\ 0\le b<d_1,\ 0\le c<d_2),
+\]
+and the tensor rank $\R_K(T)$ is the least such $r$. Upper bounds on $\R_K(T)$
+for products of structured $n\times n$ matrices---triangular, symmetric,
+skew-symmetric, and general---have been studied systematically using flip-graph
+search by Khoruzhii, Gel\ss{} and Pokutta~\cite{KGP26,flipcpd} for $2\le n\le
+5$, and extended to $n\le 10$ in our companion upper-bound
+papers~\cite{Mar26a,Mar26b}; earlier structured matrix rank results include
+\cite{AS81,YL18,DPS20,SD21}. By contrast, matching \emph{lower bounds} for
+these $19$ structured families have remained open even for $n=2$ and $n=3$.
+
+\subsection{The \texorpdfstring{$19$}{19} structured matrix multiplication families}
+
+We adopt the exact indexing conventions of~\cite{flipcpd} and of our Lean
+library \code{StructuredMM}~\cite{Mar26a,Mar26b}. For $n\ge 1$ and
+$0\le i\le j<n$, define the packed upper-triangle index
+\[
+  \mathrm{pk}(n,i,j) \;=\; \frac{i(2n-i-1)}{2} + j.
+\]
+For a parameter vector $p$, an $n\times n$ matrix $X(p)$ of kind
+$\kappa\in\{\fm g,\fm u,\fm l,\fm s,\fm w,\fm k\}$ has entries determined by
+$\mathrm{ent}(n,\kappa,r,c)$:
+\begin{itemize}[nosep]
+\item general ($\fm g$, $n^2$ parameters): $(rn+c,\,1)$;
+\item upper triangular ($\fm u$, $n(n+1)/2$): $(\mathrm{pk}(n,r,c),\,1)$ if
+  $r\le c$, else $0$; lower triangular ($\fm l$) is the transpose of $\fm u$;
+\item symmetric ($\fm s$, $n(n+1)/2$): $(\mathrm{pk}(n,\min(r,c),\max(r,c)),\,1)$;
+\item $w$-type ($\fm w$, $n(n+1)/2$): $(\mathrm{pk}(n,\min(r,c),\max(r,c)),\,1)$
+  for $r\le c$, and sign $-1$ for $r>c$ (skew-symmetric off the diagonal with
+  free diagonal);
+\item skew-symmetric ($\fm k$, $n(n-1)/2$): $0$ if $r=c$, else
+  $(\min(r,c)(2n-\min(r,c)-1)/2 + (\max(r,c)-\min(r,c)-1),\,\pm 1)$ with $+1$
+  for $r<c$ and $-1$ for $r>c$.
+\end{itemize}
+Writing $\mathrm{coef}(n,\kappa,r,c,q)\in\{-1,0,1\}$ for the coefficient of
+$p_q$ in $X(p)_{r,c}$, the $19$ families are defined by
+\[
+  T(n,\kappa,\mathrm{tr})_{\alpha,\beta,\gamma}
+  \;=\; \sum_{\substack{0\le i\le k<n\\ \mathrm{pk}(n,i,k)=\gamma}}
+        \sum_{j=0}^{n-1} \mathrm{coef}(n,\kappa,i,j,\alpha)\,
+        \begin{cases}
+          \mathrm{coef}(n,\kappa,k,j,\beta) & (\mathrm{tr}=\mathrm{true}),\\
+          \mathrm{coef}(n,\kappa,j,k,\beta) & (\mathrm{tr}=\mathrm{false}),
+        \end{cases}
+\]
+covering $\fm{ut},\fm{st},\fm{wt},\fm{kt},\fm{gt}$ ($\mathrm{tr}=\mathrm{true}$,
+i.e.\ upper triangle of $X(a)X(b)^{\mathsf T}$) and $\fm{uu}$
+($\kappa=\fm u$, $\mathrm{tr}=\mathrm{false}$), together with the full
+$n^2$-output products
+\[
+  \mathrm{TP}(n,\kappa_a,\kappa_b)_{\alpha,\beta,\gamma}
+  \;=\; \sum_{j=0}^{n-1}
+        \mathrm{coef}(n,\kappa_a,\lfloor\gamma/n\rfloor,j,\alpha)\,
+        \mathrm{coef}(n,\kappa_b,j,\gamma\bmod n,\beta)
+  \qquad (0\le \gamma<n^2),
+\]
+covering the remaining $13$ families $\fm{ul},\fm{ug},\fm{us},\fm{uk},\fm{uw},
+\fm{sg},\fm{ss},\fm{sw},\fm{sk},\fm{wg},\fm{ww},\fm{kg},\fm{kk}$. Every
+coefficient tensor has entries in $\{-1,0,1\}$, and every map is bilinear in
+two independent parameter vectors. Modulo $2$, signs vanish, so
+$\fm{st}_n\equiv\fm{wt}_n$, $\fm{us}_n\equiv\fm{uw}_n$,
+$\fm{sg}_n\equiv\fm{wg}_n$, and $\fm{ss}_n\equiv\fm{sw}_n\equiv\fm{ww}_n$ over
+$\FF_2$.
+
+\subsection{Main theorem and master scorecards}
+
+Any ring homomorphism $\varphi\colon R\to S$ satisfies
+$\R_S(\varphi(T))\le\R_R(T)$ (\cref{sec:peeling}), so for every integer tensor
+$T$ we have $\R_\ZZ(T)\ge \max\{\R_{\FF_2}(T),\,\R_{\FF_3}(T)\}$. Over $\QQ$,
+by contrast, an algorithm with denominator $2$ does not reduce modulo $2$, and
+an algorithm with denominator $3$ does not reduce modulo $3$. All $\QQ$-closed
+lower bounds claimed below therefore rest on characteristic-independent methods
+that remain valid in characteristic~$0$:
+\begin{enumerate}[nosep,label=\textup{(\alph*)}]
+\item arbitrary-field corner peeling (\cref{thm:peel});
+\item explicit integer flattening or Koszul $K_1$ submatrices that are
+  invertible modulo $3$ (hence have nonzero integer determinant and remain
+  invertible over $\QQ$); and
+\item peeling reductions to the classical base cores $\langle 2,2,2\rangle$
+  (rank~$7$ over every field) and $\langle 2,2,3\rangle$ (rank~$11$ over every
+  field), which we also re-prove over $\FF_2$ via self-contained LRAT
+  certificates so that no external theorem enters the $\FF_2/\ZZ$ proof chain.
+\end{enumerate}
+
+\begin{theorem}\label{thm:main}
+Across the $19$ structured matrix multiplication families of~\cite{KGP26,flipcpd}:
+\begin{enumerate}[nosep,label=\textup{(\roman*)}]
+\item \textbf{Size $n=2$ (\cref{tab:n2}):} All $19/19$ families are closed over
+  both $\ZZ$ and $\QQ$. For $\fm{ss}_2,\fm{sw}_2,\fm{ww}_2$,
+  $\R_\ZZ=\R_{\FF_2}=6 > 5=\R_{\FF_3}=\R_\QQ$; for the other $16$ families,
+  $\R_\ZZ=\R_\QQ$.
+\item \textbf{Size $n=3$ (\cref{tab:n3}):} $13/19$ families are closed over
+  $\ZZ$ and $9/19$ over $\QQ$:
+  \begin{itemize}[nosep]
+  \item over every field $K$: $\R_K(\fm{uu}_3)=\R_K(\fm{ut}_3)=10$,
+    $\R_K(\fm{ul}_3)=13$, $\R_K(\fm{ug}_3)=\R_K(\fm{gt}_3)=17$;
+  \item over $\QQ$ and $\FF_3$: $\R(\fm{kt}_3)=6$, $\R(\fm{kk}_3)=9$,
+    $\R(\fm{uk}_3)=10$, $\R(\fm{kg}_3)=14$;
+  \item over $\ZZ$ and $\FF_2$: $\R(\fm{kt}_3)=6$, $\R(\fm{uk}_3)=11$,
+    $\R(\fm{st}_3)=\R(\fm{wt}_3)=11$, $\R(\fm{sk}_3)=11$,
+    $\R(\fm{us}_3)=\R(\fm{uw}_3)=14$; and $\R_\ZZ(\fm{kk}_3)=9$ while
+    $\R_{\FF_2}(\fm{kk}_3)=8$.
+  \end{itemize}
+\item \textbf{Size $n=4$ (\cref{tab:n4}):} Two families are closed over every
+  field, $\R_K(\fm{uu}_4)=\R_K(\fm{ut}_4)=19$. Corner peeling beats standalone
+  Koszul flattenings on seven further families ($\fm{kt}_4,\fm{ul}_4,\fm{us}_4,
+  \fm{uw}_4,\fm{uk}_4,\fm{ug}_4,\fm{gt}_4$), and SAT/LRAT establishes the first
+  beyond-peeling $n=4$ bound, $\R_{\FF_2}(\fm{kt}_4)\ge 12$.
+\item \textbf{Characteristic-$2$ phenomena (\cref{sec:char2}):} Necessary
+  denominator $1/2$ holds for $\fm{ss}_2/\fm{sw}_2/\fm{ww}_2$ ($6>5$),
+  $\fm{uk}_3$ ($11>10$), and $\fm{st}_3$ ($11>10$), while $\fm{kk}_3$ exhibits
+  a strict characteristic-$2$ rank drop:
+  $\R_{\FF_2}(\fm{kk}_3)\le 8 < 9\le \R_{\FF_3}(\fm{kk}_3)\le \R_\ZZ(\fm{kk}_3)$.
+\end{enumerate}
+\end{theorem}
+
+\paragraph{Scope and novelty.}
+The upper bounds $\mathrm{UB}_\ZZ$ and $\mathrm{UB}_\QQ$ in
+\cref{tab:n2,tab:n3,tab:n4} are the catalogued ranks of~\cite{KGP26,flipcpd}
+(for $\fm{sw}_4$ we also note our sharper integer scheme of rank~$33$
+in~\cite{Mar26b}; the table follows the frozen baseline~\cite{flipcpd} for
+uniformity). The lower bounds in \cref{tab:n2,tab:n3,tab:n4}, the four
+characteristic-$2$ separations and drops, the Lean~4.36.0 formalization, and
+the replayable LRAT archive are new to this work. The classical base-core ranks
+$\R_K(\langle 2,2,2\rangle)=7$ (Winograd, 1971) and
+$\R_K(\langle 2,2,3\rangle)=11$ (Hopcroft and Kerr, 1971) are classical; we
+give self-contained LRAT refutations over $\FF_2$ in Theorem Group~2 so that
+every $\FF_2/\ZZ$ lower bound is independently machine-checked.
+
+\begin{table}[ht]
+\centering
+\caption{Master scorecard for $n=2$ ($19/19$ closed over $\ZZ$ and $\QQ$).
+Lower bounds come from peeling, flattenings, and self-contained LRAT
+refutations; upper bounds are from~\cite{flipcpd}.}
+\label{tab:n2}
+{\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrl@{\quad}lrrrrrl@{}}
+\toprule
+family & $\mathrm{LB}_{\FF_2}$ & $\mathrm{LB}_{\FF_3}$ & $\mathrm{LB}_{\ZZ}$ & $\mathrm{UB}_{\ZZ}$ & $\mathrm{UB}_{\QQ}$ & note &
+family & $\mathrm{LB}_{\FF_2}$ & $\mathrm{LB}_{\FF_3}$ & $\mathrm{LB}_{\ZZ}$ & $\mathrm{UB}_{\ZZ}$ & $\mathrm{UB}_{\QQ}$ & note\\
+\midrule
+$\fm{uu}_2$ & 4 & 4 & 4 & 4 & 4 & closed & $\fm{gt}_2$ & 6 & 6 & 6 & 6 & 6 & closed\\
+$\fm{ut}_2$ & 4 & 4 & 4 & 4 & 4 & closed & $\fm{sg}_2$ & 6 & 6 & 6 & 6 & 6 & closed\\
+$\fm{st}_2$ & 4 & 4 & 4 & 4 & 4 & closed & $\fm{wg}_2$ & 6 & 6 & 6 & 6 & 6 & closed\\
+$\fm{kt}_2$ & 1 & 1 & 1 & 1 & 1 & closed & $\fm{kg}_2$ & 4 & 4 & 4 & 4 & 4 & closed\\
+$\fm{wt}_2$ & 4 & 4 & 4 & 4 & 4 & closed & $\fm{ss}_2$ & 6 & 5 & 6 & 6 & 5 & $\ZZ>\QQ$\\
+$\fm{ul}_2$ & 5 & 5 & 5 & 5 & 5 & closed & $\fm{sw}_2$ & 6 & 5 & 6 & 6 & 5 & $\ZZ>\QQ$\\
+$\fm{us}_2$ & 5 & 5 & 5 & 5 & 5 & closed & $\fm{ww}_2$ & 6 & 5 & 6 & 6 & 5 & $\ZZ>\QQ$\\
+$\fm{uw}_2$ & 5 & 5 & 5 & 5 & 5 & closed & $\fm{sk}_2$ & 3 & 3 & 3 & 3 & 3 & closed\\
+$\fm{uk}_2$ & 3 & 3 & 3 & 3 & 3 & closed & $\fm{kk}_2$ & 1 & 1 & 1 & 1 & 1 & closed\\
+$\fm{ug}_2$ & 6 & 6 & 6 & 6 & 6 & closed & & & & & & & \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Master scorecard for $n=3$ ($13/19$ closed over $\ZZ$, $9/19$ over
+$\QQ$). ``Status'' lists closure or remaining gap $(\mathrm{gap}_{\ZZ}/\mathrm{gap}_{\QQ})$.}
+\label{tab:n3}
+{\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrll@{}}
+\toprule
+family & $\mathrm{LB}_{\FF_2}$ & $\mathrm{LB}_{\FF_3}$ & $\mathrm{LB}_{\ZZ}$ & $\mathrm{UB}_{\ZZ}$ & $\mathrm{UB}_{\QQ}$ & status & primary proof method\\
+\midrule
+$\fm{uu}_3$ & 10 & 10 & 10 & 10 & 10 & closed ($\ZZ,\QQ$) & peeling (any field; Lean)\\
+$\fm{ut}_3$ & 10 & 10 & 10 & 10 & 10 & closed ($\ZZ,\QQ$) & peeling (any field; Lean)\\
+$\fm{st}_3$ & 11 &  9 & 11 & 11 & 10 & closed ($\ZZ$), $\ZZ>\QQ$ & peel + LRAT ($\FF_2$); $r''=6$ LRAT ($\FF_3$)\\
+$\fm{kt}_3$ &  6 &  6 &  6 &  6 &  6 & closed ($\ZZ,\QQ$) & flat ($\FF_3$, Lean) + LRAT ($\FF_2$)\\
+$\fm{wt}_3$ & 11 &  9 & 11 & 11 & 11 & closed ($\ZZ$) & $\fm{wt}_3\equiv\fm{st}_3\pmod 2$; $r''=6$ ($\FF_3$)\\
+$\fm{ul}_3$ & 13 & 13 & 13 & 13 & 13 & closed ($\ZZ,\QQ$) & peel $+6 \to \langle 2,2,2\rangle$ (Lean + LRAT)\\
+$\fm{us}_3$ & 14 & 12 & 14 & 14 & 14 & closed ($\ZZ$) & peel $+4$ + LRAT ($\FF_2$, $|G|=144$)\\
+$\fm{uw}_3$ & 14 & 12 & 14 & 14 & 14 & closed ($\ZZ$) & $\fm{uw}_3\equiv\fm{us}_3\pmod 2$\\
+$\fm{uk}_3$ & 11 & 10 & 11 & 11 & 10 & closed ($\ZZ,\QQ$), $\ZZ>\QQ$ & peel $+2$ + LRAT ($\FF_2$) + $K_1$ ($\FF_3$, Lean)\\
+$\fm{ug}_3$ & 17 & 17 & 17 & 17 & 17 & closed ($\ZZ,\QQ$) & peel $+6 \to \langle 2,2,3\rangle$ (Lean + LRAT)\\
+$\fm{gt}_3$ & 17 & 17 & 17 & 17 & 17 & closed ($\ZZ,\QQ$) & peel $+6 \to \langle 2,2,3\rangle$ (Lean + LRAT)\\
+$\fm{sg}_3$ & 15 & 15 & 15 & 18 & 18 & gap $3/3$ & Koszul $K_2$ projection\\
+$\fm{wg}_3$ & 15 & 15 & 15 & 18 & 18 & gap $3/3$ & Koszul $K_2$ projection\\
+$\fm{kg}_3$ & 12 & 14 & 14 & 15 & 14 & closed ($\QQ$) & $27\times 27$ Koszul $K_1$ ($\FF_3$, Lean)\\
+$\fm{ss}_3$ & 10 & 10 & 10 & 15 & 14 & gap $5/4$ & $K_1$ ($1{,}938$ LRAT leaves at $r=10$)\\
+$\fm{sw}_3$ & 10 & 10 & 10 & 15 & 14 & gap $5/4$ & $K_1$ ($\fm{sw}_3\equiv\fm{ss}_3\pmod 2$)\\
+$\fm{ww}_3$ & 10 & 10 & 10 & 15 & 15 & gap $5/5$ & $K_1$ ($\fm{ww}_3\equiv\fm{ss}_3\pmod 2$)\\
+$\fm{sk}_3$ & 11 &  9 & 11 & 11 & 11 & closed ($\ZZ$) & LRAT ($\FF_2$, $|G|=168$)\\
+$\fm{kk}_3$ &  8 &  9 &  9 &  9 &  9 & closed ($\ZZ,\QQ$), $\FF_2<\FF_3$ & $9\times 9$ flat ($\FF_3$) + $\FF_2$ witness (Lean)\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Master scorecard for $n=4$ ($2/19$ closed over every field; $7$ further
+families beat standalone Koszul via peeling; $\fm{kt}_4$ reaches $12$ over
+$\FF_2$ via SAT/LRAT). Upper bounds are the frozen catalog baselines~\cite{flipcpd}.}
+\label{tab:n4}
+{\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrl@{\quad}lrrrrrl@{}}
+\toprule
+family & $\mathrm{LB}_{\FF_2}$ & $\mathrm{LB}_{\FF_3}$ & $\mathrm{LB}_{\ZZ}$ & $\mathrm{UB}_{\ZZ}$ & $\mathrm{UB}_{\QQ}$ & status &
+family & $\mathrm{LB}_{\FF_2}$ & $\mathrm{LB}_{\FF_3}$ & $\mathrm{LB}_{\ZZ}$ & $\mathrm{UB}_{\ZZ}$ & $\mathrm{UB}_{\QQ}$ & status\\
+\midrule
+$\fm{uu}_4$ & 19 & 19 & 19 & 19 & 19 & closed & $\fm{gt}_4$ & 28 & 28 & 28 & 34 & 34 & gap $6/6$\\
+$\fm{ut}_4$ & 19 & 19 & 19 & 19 & 19 & closed & $\fm{sg}_4$ & 27 & 27 & 27 & 40 & 40 & gap $13/13$\\
+$\fm{st}_4$ & 16 & 16 & 16 & 22 & 20 & gap $6/4$ & $\fm{wg}_4$ & 27 & 27 & 27 & 40 & 40 & gap $13/13$\\
+$\fm{kt}_4$ & 12 & 12 & 12 & 15 & 15 & gap $3/3$ & $\fm{kg}_4$ & 27 & 24 & 27 & 36 & 36 & gap $9/12$\\
+$\fm{wt}_4$ & 16 & 16 & 16 & 22 & 22 & gap $6/6$ & $\fm{ss}_4$ & 17 & 17 & 17 & 32 & 30 & gap $15/13$\\
+$\fm{ul}_4$ & 21 & 21 & 21 & 27 & 27 & gap $6/6$ & $\fm{sw}_4$ & 17 & 17 & 17 & 35 & 31 & gap $18/14$\\
+$\fm{us}_4$ & 20 & 20 & 20 & 29 & 28 & gap $9/8$ & $\fm{ww}_4$ & 17 & 17 & 17 & 35 & 33 & gap $18/16$\\
+$\fm{uw}_4$ & 20 & 20 & 20 & 29 & 29 & gap $9/9$ & $\fm{sk}_4$ & 17 & 17 & 17 & 26 & 24 & gap $9/7$\\
+$\fm{uk}_4$ & 20 & 20 & 20 & 24 & 24 & gap $4/4$ & $\fm{kk}_4$ & 15 & 16 & 16 & 22 & 20 & gap $6/4$\\
+$\fm{ug}_4$ & 28 & 28 & 28 & 34 & 34 & gap $6/6$ & & & & & & & \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+%======================================================================
+\section{Zero-garbage corner peeling and algebraic lower bounds}\label{sec:peeling}
+
+\subsection{Winograd corner peeling over any field}
+
+Let $K$ be a field and $T\in K^{d_0\times d_1\times d_2}$. Denote by
+$T|_{a=x\to 0}$ the tensor obtained from $T$ by setting the slice $a=x$ to zero.
+
+\begin{theorem}[Zero-garbage corner peeling; \lean{corner\_peeling\_lower\_bound}]\label{thm:peel}
+Suppose $x\in\{0,\dots,d_0-1\}$, $y_0,\dots,y_{r_0-1}\in\{0,\dots,d_1-1\}$, and
+$z_0,\dots,z_{r_0-1}\in\{0,\dots,d_2-1\}$ satisfy:
+\begin{enumerate}[nosep,label=\textup{(\arabic*)}]
+\item \emph{Corner condition:} $T_{a,y_s,c}=0$ for all $a\neq x$, all
+  $0\le s<r_0$, and all $0\le c<d_2$;
+\item \emph{Invertible submatrix:} the $r_0\times r_0$ matrix
+  $V_{s,q}=T_{x,y_s,z_q}$ admits a right inverse $N\in K^{r_0\times r_0}$ with
+  $VN=I_{r_0}$.
+\end{enumerate}
+Then unconditionally, even if slice $x$ has further nonzero entries
+outside $\{y_0,\dots,y_{r_0-1}\}$,
+\[
+  \R_K(T) \;\ge\; r_0 + \R_K(T|_{a=x\to 0}).
+\]
+Moreover, the analogous statement holds for all six ordered pairs of distinct
+modes $(m_x,m_y)$.
+\end{theorem}
+
+\begin{proof}[Proof idea]
+Given a rank-$r$ decomposition $T=\sum_{m=0}^{r-1} u_m\otimes v_m\otimes w_m$,
+condition~(2) supplies dual vectors $B_m\in K^{r_0}$ with
+$\sum_m v_m(y_s)\,B_m(p)=\delta_{s,p}$. Inducting on $r_0$, pick a pivot term
+$t_0$ with $v_{t_0}(y_0)\neq 0$. By condition~(1), on every slice $a\neq x$ we
+have $u_{t_0}(a)\,w_{t_0}(c)=-v_{t_0}(y_0)^{-1}\sum_{m\neq t_0}
+u_m(a)v_m(y_0)w_m(c)$. Substituting this into the remaining terms replaces
+each $v_m(b)$ by $v_m(b)-(v_{t_0}(b)/v_{t_0}(y_0))v_m(y_0)$, eliminating $t_0$
+without introducing any extra terms on $a\neq x$ while reducing the dual
+identity by a Schur complement to size $r_0-1$. At $r_0=0$, zeroing the
+$x$-coordinate of every $u_m$ yields a rank-$(r-r_0)$ decomposition of
+$T|_{a=x\to 0}$.
+\end{proof}
+
+When slice $x$ has \emph{no} nonzero entries outside $\{y_0,\dots,y_{r_0-1}\}$,
+the peel is \emph{lossless} and $\R_K(T)=r_0+\R_K(T|_{a=x\to 0})$ holds with
+equality. When slice $x$ has extra nonzero entries, the peel is \emph{lossy}:
+the lower bound $\R_K(T)\ge r_0+\R_K(T|_{a=x\to 0})$ remains unconditionally
+sound, even though the peeled core may have strictly smaller rank than
+$\R_K(T)-r_0$. In every peeling certificate in this paper, the right inverse
+$N$ is unimodular over $\ZZ$ (entries in $\{-1,0,1\}$), so the ring
+homomorphism $\ZZ\to K$ (\lean{intToRing}) transports the certificate verbatim
+to \emph{every} field $K$.
+
+\subsection{Flattenings and Koszul \texorpdfstring{$K_1$}{K1} certificates}
+
+For any $m\times n$ matrix $M$ over a field $K$ admitting a $k\times k$
+submatrix with right inverse $N$, Gaussian elimination on sums of rank-$1$
+matrices (\lean{identity\_rank\_ge}, \lean{mat\_rank\_ge\_of\_right\_inv})
+gives $\operatorname{rank}_K(M)\ge k$. Applied to the mode-$2$ flattening
+$c\mapsto (a,b)$ of $T$, this yields \lean{flattening\_rank\_lb\_m2}.
+
+For a $3\times d_1\times d_2$ tensor $T$ over any field $K$, the first Koszul
+flattening~\cite{LO15} replaces each $3$-vector $u=(u_0,u_1,u_2)$ along mode~$0$
+by its $3\times 3$ skew-symmetric cross-product matrix
+\[
+  \mathrm{skew}_3(u) \;=\;
+  \begin{pmatrix}
+    0 & -u_2 & u_1\\
+    u_2 & 0 & -u_0\\
+    -u_1 & u_0 & 0
+  \end{pmatrix}.
+\]
+Over \emph{every} field $K$ (including characteristic~$2$), $\mathrm{skew}_3(u)$
+is a sum of at most $2$ rank-$1$ matrices (\lean{skew3\_rank\_le\_2}). By
+linearity, the $3d_1\times 3d_2$ matrix $K_1(T)_{(i,b),(j,c)} =
+\mathrm{skew}_3(T_{\cdot,b,c})_{i,j}$ satisfies
+$\operatorname{rank}_K(K_1(T))\le 2\,\R_K(T)$. Exhibiting an $M\times M$
+submatrix of $K_1(T)$ with explicit right inverse $N$ therefore proves
+$\R_K(T)\ge \lceil M/2\rceil$ (\lean{koszul\_k1\_rank\_lb\_m0}, and along
+mode~$1$ via mode swap, \lean{koszul\_k1\_rank\_lb\_m1}).
+
+\subsection{Certified algebraic closures and peeling chains}
+
+\Cref{tab:peeling} summarizes all algebraic closures, base-core reductions,
+and peeling chains formalized in \code{Certificates.lean}. For $\fm{kg}_3$ and
+$\fm{uk}_3'$, the $K_1$ submatrices are extremely sparse ($36$ nonzeros in the
+$27\times 27$ submatrix for $\fm{kg}_3$, with $45$ nonzeros in its $\FF_3$
+inverse; $20$ nonzeros in the $15\times 15$ submatrix for $\fm{uk}_3'$). Using
+our sparse row-column reflection checker \lean{checkSparseMatInvF3}, the
+Lean~4 kernel verifies both certificates directly by \code{decide} in under
+one second.
+
+\begin{table}[ht]
+\centering
+\caption{Algebraic closures, base-core reductions, and peeling chains
+formalized in \code{StructuredMM/LowerBounds/Certificates.lean}. Every
+any-field theorem holds over an arbitrary field $[{\tt CField}\ K]$.}
+\label{tab:peeling}
+{\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lll>{\raggedright\arraybackslash}p{5.5cm}@{}}
+\toprule
+target & field & certified theorem & Lean identifier(s)\\
+\midrule
+$\fm{uu}_3,\,\fm{ut}_3$ & any $K$ & $\R_K\ge 10$ (4 lossless peels to $0$) & \lean{uu3\_rank\_ge\_10}, \lean{ut3\_rank\_ge\_10}\\
+$\fm{ul}_3$ & any $K$ & $\R_K(\fm{ul}_3)\ge 6+\R_K(\langle 2,2,2\rangle)$ & \lean{ul3\_rank\_ge\_of\_mm222}\\
+$\fm{ug}_3,\,\fm{gt}_3$ & any $K$ & $\R_K\ge 6+\R_K(\langle 2,2,3\rangle)$ & \lean{ug3\_rank\_ge\_of\_mm223}, \lean{gt3\_rank\_ge\_of\_mm223}\\
+$\fm{uu}_4,\,\fm{ut}_4$ & any $K$ & $\R_K\ge 12+\R_K(\langle 2,2,2\rangle)$ & \lean{uu4\_rank\_ge\_of\_mm222}, \lean{ut4\_rank\_ge\_of\_mm222}\\
+\midrule
+$\fm{kt}_3$ & $\FF_3,\ZZ,\QQ$ & $\R\ge 6$ ($6\times 6$ flattening) & \lean{kt3\_f3\_rank\_ge\_6}, \lean{kt3\_int\_rank\_ge\_6}\\
+$\fm{kk}_3$ & $\FF_3,\ZZ,\QQ$ & $\R\ge 9$ ($9\times 9$ flattening) & \lean{kk3\_f3\_rank\_ge\_9}, \lean{kk3\_int\_rank\_ge\_9}\\
+$\fm{kg}_3$ & $\FF_3,\ZZ,\QQ$ & $\R\ge 14$ ($27\times 27$ Koszul $K_1$) & \lean{kg3\_f3\_rank\_ge\_14}, \lean{kg3\_int\_rank\_ge\_14}\\
+$\fm{uk}_3$ & $\FF_3,\ZZ,\QQ$ & $\R\ge 2+8=10$ (peel $+2$, $15\times 15$ $K_1$) & \lean{uk3\_f3\_rank\_ge\_10}, \lean{uk3\_int\_rank\_ge\_10}\\
+\midrule
+$\fm{uk}_3$ & any $K$ & $\R_K(\fm{uk}_3)\ge 2+\R_K(\fm{uk}_3')$ & \lean{uk3\_peel\_to\_uk3\_core}\\
+$\fm{us}_3,\,\fm{uw}_3$ & any $K$ & $\R_K\ge 4+\R_K(\fm{us}_3'')$ & \lean{us3\_peel\_to\_us3\_core}, \lean{uw3\_peel\_to\_uw3\_core}\\
+$\fm{st}_3,\,\fm{wt}_3$ & any $K$ & $\R_K\ge 1+\R_K(\fm{st}_3')$, $\ge 2+\R_K(\fm{st}_3'')$ & \lean{st3\_peel\_to\_st3\_p1}, \lean{st3\_peel\_to\_st3\_core}\\
+$\fm{kt}_4$ & any $K$ & $\R_K(\fm{kt}_4)\ge 2+\R_K(\fm{kt}_4^{(2)})$ & \lean{kt4\_peel\_to\_kt4\_d2\_f2}, \lean{kt4\_peel\_to\_kt4\_d2\_f3}\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+%======================================================================
+\section{Symmetry-broken SAT encoding and adaptive cube-and-conquer}\label{sec:sat}
+
+To push lower bounds beyond algebraic flattenings and peeling, we encode
+$\R_{\FF_q}(T)\le r$ ($q\in\{2,3\}$) as a propositional CNF formula in
+\code{code/sat\_tensor\_rank.py} and refute it with \code{CaDiCaL}~\cite{CaDiCaL2024}
+emitting LRAT proofs checked independently by \code{lrat-check}~\cite{DRATtrim2014}.
+
+\subsection{Exact \texorpdfstring{$\FF_2$}{F2} and \texorpdfstring{$\FF_3$}{F3} CNF encodings}
+
+Before encoding, we apply concise reduction and permute modes so that
+$d_A\le d_B\le d_C$ (minimizing auxiliary product variables).
+
+\paragraph{Encoding over $\FF_2$.}
+Boolean variables $A_{a,m},B_{b,m},C_{c,m}$ represent the factor entries for
+$0\le m<r$. Auxiliary Tseitin variables encode $P_{a,b,m}=A_{a,m}\land B_{b,m}$
+and $Z_{a,b,c,m}=P_{a,b,m}\land C_{c,m}$ via three clauses each. For every
+entry $(a,b,c)$, the equation $\bigoplus_{m=0}^{r-1} Z_{a,b,c,m}=T_{a,b,c}$ is
+encoded by a balanced $3$/$4$-ary XOR tree: while more than four literals
+remain, consecutive triples $(x,y,z)$ are replaced by a fresh variable $w$
+constrained by the $8$-clause parity table $x\oplus y\oplus z\oplus w=0$,
+and the final $\le 4$ literals are constrained directly by their exact truth
+table.
+
+\paragraph{Encoding over $\FF_3$.}
+Each element of $\FF_3=\{0,1,-1\}$ is represented by two Boolean variables
+$(\mathrm{nz},\mathrm{neg})$ with the invariant clause $(\mathrm{nz}\lor
+\neg\mathrm{neg})$ forbidding $(0,1)$. Multiplication and ternary addition
+gates are synthesized by exact prime-implicate minimization (Quine--McCluskey)
+and exhaustively verified on all $2^6=64$ truth-table rows at startup.
+Projective normalization constrains the first nonzero entry of each column
+$A_{\cdot,m}$ and $B_{\cdot,m}$ to be $+1$, eliminating the $4^r$ scalar-rescaling
+symmetry.
+
+\paragraph{Minimality and lexicographical symmetry breaking.}
+Whenever $\R_{\FF_q}(T)\ge r$ has already been proved (via an algebraic lower
+bound or a prior LRAT refutation at rank $r-1$), any rank-$r$ decomposition
+must be minimal (\lean{assume\_minimal\_sound}): every column of $A,B,C$ is
+nonzero, and no two rank-$1$ terms share identical $(u,v)$, $(u,w)$, or $(v,w)$
+factor pairs. This justifies adding nonzero-column clauses and \emph{strict}
+lexicographical ordering $(A_{\cdot,m},B_{\cdot,m}) <_{\mathrm{lex}}
+(A_{\cdot,m+1},B_{\cdot,m+1})$ on the unconstrained tail columns
+$m\ge \mathrm{lex\_start}$, encoded by a compact equality-chain comparator
+(\lean{lexClauses\_sound}). When minimality has not been pre-certified, the
+flag \code{assume\_minimal=False} omits nonzero clauses and uses non-strict
+$\le_{\mathrm{lex}}$ ordering, which is sound unconditionally
+(\lean{f2\_encoding\_sound\_base}).
+
+\subsection{Verified automorphism groups and orbit splitting}
+
+A linear automorphism of $T\in\FF_q^{d_0\times d_1\times d_2}$ is a triple of
+invertible matrices $(P,Q,S)\in \GL_{d_0}(\FF_q)\times\GL_{d_1}(\FF_q)\times
+\GL_{d_2}(\FF_q)$ preserving $T$ under bilinear restriction. Given any finite
+subgroup $G\le\Aut(T)$ verified directly on $T$, we partition nonzero mode-$0$
+vectors (or pairs $(A_{\cdot,0},B_{\cdot,0})$ via $2$-level stabilizer orbits)
+into $G$-orbits $O_0,\dots,O_{k-1}$ with canonical representatives
+$r_0,\dots,r_{k-1}$ (\lean{aut\_orbit\_reduction},
+\lean{aut\_orbit\_reduction\_2level}). In branch $j$, we fix $A_{\cdot,0}=r_j$,
+forbid all earlier orbits $\bigcup_{i<j} O_i$ from appearing in columns
+$m\in\{1,\dots,r-1\}$ (which is sound because $\bigcup_{i<j} O_i$ is
+$G$-invariant), and restrict lexicographical ordering to columns $1\dots r-1$
+(\lean{f2\_orbit\_partition\_sound}).
+
+We combine explicit structural symmetries---such as $\GL_3$ congruence on
+symmetric/skew slices and $\GL_2(\FF_2)^2\times\GL_3(\FF_2)$ of order $6{,}048$
+on $\langle 2,2,3\rangle$---with an automated linear-shear and sign-symmetry
+discoverer verified by exact tensor evaluation. Notable verified automorphism
+groups include:
+\begin{itemize}[nosep]
+\item $\langle 2,2,3\rangle$ over $\FF_2$: $|G|=6{,}048$ ($2$ mode-$0$ orbits,
+  $5$ two-level stabilizer branches);
+\item $\fm{kt}_4^{(2)}$ ($4\times 5\times 8$) over $\FF_2$: $|G|=1{,}024$
+  ($10$ shear generators, $8$ orbits);
+\item $\fm{sk}_3$ ($6\times 3\times 8$) over $\FF_2$: $|G|=168$ ($1$ orbit);
+\item $\fm{us}_3''$ ($4\times 5\times 6$): $|G|=144$ over $\FF_2$ ($2$ orbits)
+  and $|G|=20{,}736$ ($(\GL_2\times\GL_2)\ltimes\FF_3^2$) over $\FF_3$
+  ($2$ orbits).
+\end{itemize}
+
+\subsection{Adaptive cube-and-conquer and solver implementation note}
+
+Orbit branches whose CNF instances exceed a single-core threshold are split
+adaptively using the lookahead cuber \code{march\_cu}~\cite{HeuleKullmannWieringaBiere2012}.
+For every split node $F$ producing cubes $c_1,\dots,c_k$, we emit and
+LRAT-verify both:
+\begin{enumerate}[nosep,label=\textup{(\arabic*)}]
+\item the \emph{cube-exhaustiveness refutation} of
+  $F \land \bigwedge_{i=1}^k \bigl(\bigvee_{\ell\in c_i} \neg\ell\bigr)$, and
+\item each \emph{leaf refutation} $F\land \bigwedge_{\ell\in c_i} \ell$
+  (recursively re-cubing any straggler leaf until every leaf finishes cleanly).
+\end{enumerate}
+By \lean{cube\_split\_sound} (\code{CNFSoundness.lean}), these refutations
+jointly imply $\mathrm{UnsatCNF}(F)$ without trusting \code{march\_cu}.
+
+\begin{remark}[Implementation note on \code{CaDiCaL~3.1.0}]
+During development we discovered that \code{CaDiCaL~3.1.0} omits eliminated
+variables from its printed \code{v}-line model output unless invoked with
+\code{-{}-modelalllits=true} (tracked upstream as
+\code{arminbiere/cadical\#229}). All SAT witness runs in our pipeline pass
+\code{-{}-modelalllits=true}, and every decoded witness is independently
+verified by multiplying out $T_{a,b,c}=\sum_m u_{m,a}v_{m,b}w_{m,c}$ on the
+original tensor. UNSAT LRAT proofs are unaffected by model printing and are
+checked solely by \code{lrat-check}.
+\end{remark}
+
+%======================================================================
+\section{Characteristic-\texorpdfstring{$2$}{2} separations and drops}\label{sec:char2}
+
+Over small dimensions, structured matrix products exhibit both directions of
+field-characteristic dependence.
+
+\subsection{Necessary denominator \texorpdfstring{$1/2$: $\R_{\ZZ}=\R_{\FF_2}>\R_{\QQ}$}{1/2: R(Z) = R(F2) > R(Q)}}
+
+A rational bilinear algorithm of rank $r$ with denominator $2$ (i.e.\ over
+$\ZZ[1/2]$) reduces modulo every odd prime, giving $\R_{\FF_3}(T)\le r$, but
+cannot be reduced modulo $2$. Whenever an LRAT refutation proves
+$\R_{\FF_2}(T)\ge r+1$, no integer algorithm of rank $r$ exists, so
+$\R_\ZZ(T)\ge r+1 > r\ge \R_\QQ(T)$ and division by~$2$ is provably
+unavoidable.
+
+We certify three instances of this separation:
+\begin{itemize}[nosep]
+\item \textbf{$\fm{ss}_2,\fm{sw}_2,\fm{ww}_2$ ($6>5$):} The published dyadic
+  ($D=2$) rank-$5$ schemes~\cite{flipcpd} establish $\R_\QQ\le 5$ (for
+  $\fm{ss}_2$, formalized in Lean as \lean{ss2\_Q\_hasRank\_5} and over $\FF_3$
+  as \lean{ss2\_f3\_hasRank\_5}). Over $\FF_2$, all three tensors coincide and
+  Theorem Group~3 refutes rank~$5$, giving $\R_\ZZ=\R_{\FF_2}=6 > 5=\R_\QQ$.
+\item \textbf{$\fm{uk}_3$ ($11>10$):} The published dyadic ($D=2$) rank-$10$
+  scheme~\cite{flipcpd} is formalized in Lean as \lean{uk3\_Q\_hasRank\_10}
+  (and \lean{uk3\_f3\_hasRank\_10}), while \lean{uk3\_f3\_rank\_ge\_10}
+  closes $\R_{\FF_3}(\fm{uk}_3)=\R_\QQ(\fm{uk}_3)=10$ completely inside Lean
+  (\lean{uk3\_f3\_exact\_rank\_10}). Over $\FF_2$, lossless peeling
+  (\lean{uk3\_peel\_to\_uk3\_core}, cost~$2$) followed by Theorem Group~5
+  ($26$ LRAT leaves+refs on the $5\times 3\times 6$ core at $r'=7,8$) proves
+  $\R_{\FF_2}(\fm{uk}_3)\ge 11$, matching $\mathrm{UB}_\ZZ=11$.
+\item \textbf{$\fm{st}_3$ ($11>10$):} The published dyadic ($D=2$) rank-$10$
+  scheme~\cite{flipcpd} is formalized in Lean as \lean{st3\_Q\_hasRank\_10}
+  (and \lean{st3\_f3\_hasRank\_10}). Over $\FF_2$, lossy peeling
+  (\lean{st3\_peel\_to\_st3\_p1}, cost~$1$, and \lean{st3\_peel\_to\_st3\_core},
+  cost~$2$) followed by Theorem Group~8 ($567$ LRAT leaves+refs refuting
+  $r''=7$ and $r'=9$) proves $\R_{\FF_2}(\fm{st}_3)\ge 11$, matching
+  $\mathrm{UB}_\ZZ=11$. Since $\fm{wt}_3\equiv\fm{st}_3\pmod 2$, the same
+  refutation also closes $\R_\ZZ(\fm{wt}_3)=\R_{\FF_2}(\fm{wt}_3)=11$.
+\end{itemize}
+
+\subsection{Reverse characteristic-\texorpdfstring{$2$ drop: $\R_{\FF_2}(\fm{kk}_3) < \R_{\FF_3}(\fm{kk}_3)$}{2 drop on kk3}}
+
+The skew-symmetric product $\fm{kk}_3$ ($3\times 3\times 9$) behaves in the
+opposite direction: modulo~$2$, the antisymmetric signs collapse, allowing an
+$8$-multiplication decomposition over $\FF_2$ that is impossible in
+characteristic $\neq 2$.
+
+\begin{theorem}[Category A; \lean{kk3\_char2\_drop}]\label{thm:kk3}
+The $3\times 3$ skew-symmetric matrix product tensor $\fm{kk}_3$ satisfies
+\[
+  \R_{\FF_2}(\fm{kk}_3) \;\le\; 8 \;<\; 9 \;\le\; \R_{\FF_3}(\fm{kk}_3)
+  \;\le\; \R_\ZZ(\fm{kk}_3),
+\]
+and likewise $\R_\QQ(\fm{kk}_3)=9$. Both inequalities in
+$\R_{\FF_2}(\fm{kk}_3)\le 8 < 9\le \R_{\FF_3}(\fm{kk}_3)$ are proved purely
+inside the Lean~4.36.0 kernel without external SAT proofs.
+\end{theorem}
+
+\begin{proof}
+The upper bound $\R_{\FF_2}(\fm{kk}_3)\le 8$ is proved by exhibiting an
+explicit $8$-term binary decomposition checked entry-by-entry by \code{decide}
+(\lean{kk3\_f2\_hasRank\_8}). The lower bound $\R_{\FF_3}(\fm{kk}_3)\ge 9$ is
+proved by an explicit sparse $9\times 9$ right inverse of the mode-$2$
+flattening over $\FF_3$ (\lean{kk3\_f3\_rank\_ge\_9}); because this integer
+submatrix is invertible modulo~$3$, its integer determinant is nonzero, so it
+is also invertible over $\QQ$, matching the catalogued rank~$9$. Together with
+\lean{kk3\_int\_rank\_ge\_9}, this yields $\R_\ZZ(\fm{kk}_3)=\R_\QQ(\fm{kk}_3)=9$.
+\end{proof}
+
+%======================================================================
+\section{Verification architecture, Lean 4 formalization, and reproducibility}\label{sec:verify}
+
+This work is a \textbf{Category~B} computer-assisted result in the Machina Mundi
+framework~\cite{Mar26a,Mar26b}: all algebraic reductions, tensor definitions,
+flattening and Koszul certificates, rational and finite-field witnesses, and
+the soundness of the $\FF_2$ SAT/cube-and-conquer reduction are proved inside
+the Lean~4 kernel, while the large SAT refutations are produced outside Lean
+and independently replayed by \code{lrat-check}.
+
+\subsection{Lean 4.36.0 formalization (zero Mathlib)}
+
+The Lean library \nolinkurl{formal/StructuredMM/LowerBounds/} is pinned to
+\nolinkurl{leanprover/lean4:v4.36.0}~\cite{Lean4} with zero external dependencies
+(no Mathlib) and consists of five modules plus an axiom-audit driver
+($8$ files, $5{,}225$ lines total):
+\begin{itemize}[nosep]
+\item \code{Algebra.lean} ($825$ lines): commutative rings and fields
+  (\code{CRing}, \code{CField}), verified instances for \code{Int}, \code{F2},
+  \code{F3}, and exact rationals \code{Q}, canonical \lean{intToRing},
+  homomorphism monotonicity (\lean{rank\_ge\_of\_hom}), and scaled rational
+  lifting (\lean{hasRank\_Q\_of\_scaled\_int}).
+\item \code{Reductions.lean} ($1{,}105$ lines): Gaussian elimination on sums of
+  rank-$1$ matrices (\lean{identity\_rank\_ge},
+  \lean{mat\_rank\_ge\_of\_right\_inv}), bilinear restrictions and mode swaps
+  (\lean{restrict\_rank\_le}), $1$- and $2$-level automorphism orbit reductions
+  (\lean{aut\_orbit\_reduction}, \lean{aut\_orbit\_reduction\_2level}),
+  minimality soundness (\lean{assume\_minimal\_sound}), Winograd corner peeling
+  (\lean{corner\_peeling\_lower\_bound} and all six mode pairs), mode-$2$
+  flattenings (\lean{flattening\_rank\_lb\_m2}), and Koszul $K_1$
+  (\lean{skew3\_rank\_le\_2}, \lean{koszul\_k1\_rank\_lb\_m0},
+  \lean{koszul\_k1\_rank\_lb\_m1}).
+\item \code{CNFSoundness.lean} ($1{,}794$ lines): DIMACS CNF semantics,
+  \lean{cube\_split\_sound}, Tseitin AND (\lean{andClauses\_sound}), balanced
+  $3$/$4$-ary XOR trees (\lean{xorTreeClauses\_sound}), Sinz/Knuth
+  equality-chain lex comparators (\lean{lexClauses\_sound}), and full $\FF_2$
+  encoder and sequential $G$-orbit partition soundness
+  (\lean{f2\_encoding\_sound\_base}, \lean{f2\_encoding\_sound\_minimal},
+  \lean{f2\_orbit\_partition\_sound}).
+\item \code{StructuredTensors.lean} ($825$ lines): exact Machina Mundi
+  definitions of \code{Kind}, \code{pk}, \code{ent}, \code{coef},
+  \code{T\_spec}, and \code{TP\_spec} for all $17$ headline structured tensors
+  plus \code{mm222} and \code{mm223}, together with kernel-checked reflection
+  bridges.
+\item \code{Certificates.lean} ($564$ lines): deterministically generated by
+  \code{tools/generate\_lean\_certificates.py}, proving all theorems of
+  \cref{tab:peeling}, \cref{thm:kk3}, \lean{uk3\_f3\_exact\_rank\_10}, the
+  dyadic rational schemes \lean{ss2\_Q\_hasRank\_5},
+  \lean{uk3\_Q\_hasRank\_10}, \lean{st3\_Q\_hasRank\_10}, and all six
+  finite-field witnesses (\lean{kk3\_f2\_hasRank\_8},
+  \lean{ss2\_f3\_hasRank\_5}, \lean{uk3\_f3\_hasRank\_10},
+  \lean{st3\_f3\_hasRank\_10}, \lean{kt4\_d2\_f2\_hasRank\_10},
+  \lean{kt4\_d2\_f3\_hasRank\_10}).
+\end{itemize}
+
+The automated audit \code{tools/audit\_lean.py -{}-clean} checks four
+conditions:
+(1)~toolchain \code{v4.36.0} and zero external dependencies;
+(2)~zero forbidden constructs (\code{sorry}, \code{admit}, \code{native\_decide},
+\code{implemented\_by}, \code{extern}, \code{unsafe}, \code{axiom},
+\code{Lean.ofReduceBool}, \code{Lean.trustCompiler}) across all $8$ Lean files;
+(3)~cold \code{lake build} completing in $9.74$\,s and \code{Audit.lean}
+confirming in $0.169$\,s that all $68$ audited theorems depend only on the
+standard Lean axioms \lean{propext}, \lean{Classical.choice}, and
+\lean{Quot.sound} ($7$ on \lean{propext} alone, $11$ on \lean{propext} and
+\lean{Quot.sound}, and $50$ on all three); and
+(4)~a direct \code{\#eval} cross-check confirming that all $19/19$ tensors in
+\code{StructuredTensors.lean} match \code{code/structured\_tensors.py} and
+\code{code/peeling.py} bit-for-bit.
+
+\subsection{Explicit trust boundary}
+
+\begin{itemize}[nosep]
+\item \textbf{Inside the Lean~4.36.0 kernel (Category~A subset):} all
+  algebraic machinery (\cref{thm:peel}, flattenings, Koszul $K_1$), all
+  peeling closures and chains of \cref{tab:peeling}, all finite-field and
+  dyadic rational witnesses, \cref{thm:kk3} (\lean{kk3\_char2\_drop}),
+  \lean{uk3\_f3\_exact\_rank\_10}, and the soundness theorems for the $\FF_2$
+  CNF encoder and cube-and-conquer splitting.
+\item \textbf{Outside the Lean kernel (Category~B boundary):} the CNF files
+  re-emitted by the standalone pure-stdlib Python verifier
+  \code{verify\_bundle.py}, the $\FF_3$ CNF encoding (used only for the
+  $n=2$ closures and $\fm{kt}_3$ at rank~$5$, where algebraic proofs already
+  close $\QQ$), and the C verifier \code{lrat-check} replaying the archived
+  ASCII LRAT refutations.
+\end{itemize}
+
+\subsection{Replayable Zenodo LRAT archive and CI verification}
+
+\Cref{tab:archive} summarizes the complete archived proof bundle across all
+nine theorem groups. Every UNSAT leaf and cube-exhaustiveness refutation was
+exported in ASCII LRAT format and compressed with \code{zstd -9} into per-theorem
+tar archives totaling $27.139$\,GB ($29$ files, $54.3\%$ of Zenodo's $50$\,GB
+record limit), archived on Zenodo as DOI \code{\zenododatasetdoi}.
+
+The standalone verifier \code{tools/verify\_proof\_bundle.py} uses only the
+Python~3 standard library (zero third-party imports) and executes six
+zero-trust checks per theorem group: (1)~streaming SHA-256 verification of
+every archive file; (2)~independent verification of all peeling certificates
+and base-core isomorphisms; (3)~independent verification of all symmetry
+generators and $100\%$ orbit coverage; (4)~cube-tree completeness checking;
+(5)~deterministic CNF re-emission from the JSON spec and \code{lrat-check}
+replay of every leaf and cube-exhaustiveness proof; and (6)~exact
+reconstruction verification of all six finite-field witnesses. On a $16$-core
+workstation, full end-to-end replay across all $1{,}747$ leaves and refutations
+($444{,}069{,}562$ conflicts) passes $6/6$ checks in $125.29$\,s total wall time
+($98.65$\,s parallel CNF re-emission + \code{lrat-check} replay at $15.95/16$
+effective core parallelism, plus streaming SHA-256 over all $27.14$\,GB).
+
+A lightweight Git-ready mirror (\code{data/}, $1.67$\,MB across $17$ files)
+contains all JSON proof specs, all six witnesses, \code{bundle\_manifest.json},
+\code{SHA256SUMS}, and \code{ZENODO\_SHA256SUMS}. A fast CI smoke test
+replaying Theorem Group~4 (\code{-{}-only thm4\_kt3\_and\_kk3 -{}-workers 2},
+$195{,}547$ conflicts) completes in $0.786$\,s wall time.
+
+\begin{table}[ht]
+\centering
+\caption{Archived proof bundle across all nine theorem groups (ASCII LRAT +
+\code{zstd -9}). Every group passes $6/6$ zero-trust replay checks.}
+\label{tab:archive}
+{\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+group & target theorems & leaves+refs & conflicts & archive & replay CPU\\
+\midrule
+Thm 1 & algebraic peeling closures ($27$ certs) & 27 certs & 0 & --- & 0.4\,s\\
+Thm 2 & $\langle 2,2,2\rangle=7$, $\langle 2,2,3\rangle=11$ ($\FF_2$) & 473 & 161{,}597{,}480 & 9.773\,GB & 552.5\,s\\
+Thm 3 & $n=2$ complete ($19/19$ families) & 14 & 487{,}211 & 38.7\,MB & 2.2\,s\\
+Thm 4 & $\fm{kt}_3=6$ ($\FF_2,\FF_3$) \& $\fm{kk}_3$ drop & 2 & 195{,}547 & 17.2\,MB & 0.9\,s\\
+Thm 5 & $\fm{uk}_3$ char-$2$ sep ($11>10$) & 26 & 1{,}195{,}416 & 76.4\,MB & 4.7\,s\\
+Thm 6 & $\fm{us}_3,\fm{uw}_3$: $\R_{\FF_2}=\R_\ZZ=14$ & 213 & 15{,}375{,}181 & 966.3\,MB & 60.8\,s\\
+Thm 7 & $\fm{sk}_3$: $\R_{\FF_2}=\R_\ZZ=11$ & 420 & 117{,}024{,}690 & 6.584\,GB & 396.2\,s\\
+Thm 8 & $\fm{st}_3,\fm{wt}_3$: $\R_{\FF_2}=\R_\ZZ=11$ & 567 & 146{,}545{,}305 & 9.574\,GB & 549.4\,s\\
+Thm 9 & $\fm{kt}_4$: $\R_{\FF_2}\ge 12$ (depth-$2$ core) & 32 & 1{,}648{,}732 & 107.4\,MB & 6.8\,s\\
+\midrule
+\textbf{Total} & \textbf{all 9 theorem groups ($29$ bundle files)} & \textbf{1{,}747 + 27} & \textbf{444{,}069{,}562} & \textbf{27.139\,GB} & \textbf{1{,}573.6\,s}\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+%======================================================================
+\section{Open gaps and scaling frontier}\label{sec:open}
+
+\Cref{tab:open} summarizes the remaining open lower-bound gaps at $n=3$ and
+the primary scaling barrier identified at $n=4$.
+
+\begin{table}[ht]
+\centering
+\caption{Principal open gaps at $n=3$ and scaling frontier at $n=4$.}
+\label{tab:open}
+{\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll>{\raggedright\arraybackslash}p{6.2cm}@{}}
+\toprule
+family & current bounds & next target & computational status / obstruction\\
+\midrule
+$\fm{ss}_3,\fm{sw}_3,\fm{ww}_3$ & $\FF_2\ge 10$, $\mathrm{UB}_\ZZ=15$ & $\R_{\FF_2}\ge 11$ & $1{,}938$ LRAT leaves verified at $r=10$; \code{b000} closed, $235$ leaves left\\
+$\fm{st}_3,\fm{wt}_3$ ($\FF_3$) & $\FF_3\ge 9$, $\mathrm{UB}_\QQ=10,11$ & $\R_{\FF_3}\ge 10$ & $r''=6$ certified UNSAT+LRAT; $r''=7$ hard over $\FF_3$ (2-bit encoding)\\
+$\fm{sg}_3,\fm{wg}_3$ & $\FF_2,\FF_3\ge 15$, $\mathrm{UB}=18$ & $\R_{\FF_2}\ge 16$ & dense ($6\times 9\times 9$), no coordinate-aligned solo corners\\
+$\fm{kg}_3$ ($\FF_2$) & $\FF_2\ge 12$, $\mathrm{UB}_\ZZ=15$ & $\R_{\FF_2}\ge 13$ & closed over $\QQ$ at $14$; char-$2$ gap $12\text{--}15$ open\\
+$\fm{kt}_4$ ($n=4$) & $\FF_2,\FF_3\ge 12$, $\mathrm{UB}=15$ & $\R_{\FF_2},\R_{\FF_3}\ge 13$ & depth-$2$ cores have exact rank $10$ (\lean{kt4\_d2\_f2\_hasRank\_10}, \lean{kt4\_d2\_f3\_hasRank\_10})\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Two structural observations emerge from our experiments at the frontier:
+\begin{enumerate}[nosep]
+\item \textbf{Depth-$2$ lossy peeling saturation on $\fm{kt}_4$:} Our
+  kernel-verified witnesses \lean{kt4\_d2\_f2\_hasRank\_10} and
+  \lean{kt4\_d2\_f3\_hasRank\_10} prove that the depth-$2$ peeled cores of
+  $\fm{kt}_4$ admit rank-$10$ decompositions over \emph{both} $\FF_2$ and
+  $\FF_3$. Since Theorem Group~9 already refuted rank~$9$ over $\FF_2$, the
+  exact rank of $\fm{kt}_4^{(2)}$ over $\FF_2$ is $10$, and no depth-$2$
+  lossy peeling chain can push $\R(\fm{kt}_4)$ above $2+10=12$. Reaching
+  $\R(\fm{kt}_4)\ge 13$ over $\FF_2$ or $\FF_3$ therefore requires refuting
+  rank~$11$ on a depth-$1$ core (cost~$1$, shape $5\times 5\times 9$) or
+  applying non-coordinate linear slice substitutions.
+\item \textbf{Progress on $\fm{ss}_3/\fm{sw}_3/\fm{ww}_3$ at $r=10$:} Under
+  the verified $\GL_3(\FF_2)$ congruence action, the heaviest orbit branch
+  (\code{b000}) of $\fm{ss}_3$ at $r=10$ was completely closed in our final
+  surgical run ($1{,}938$ verified UNSAT+LRAT leaves and cube refutations
+  checkpointed, leaving $235$ unfinished leaves across the remaining branches).
+  Closing those $235$ leaves would raise $\R_{\FF_2}$ and $\R_\ZZ$ simultaneously
+  for $\fm{ss}_3$, $\fm{sw}_3$, and $\fm{ww}_3$ from $10$ to $11$.
+\end{enumerate}
+
+%======================================================================
+\section*{Data availability and license}
+
+All source code, Lean~4 proofs, lightweight proof specs and witnesses
+(\code{data/}, $1.67$\,MB), and the standalone replay verifier are released
+into the public domain under CC0~1.0 and prepared for integration into the
+Machina Mundi repository \url{https://github.com/hipotures/conjectures}. The
+full $27.14$\,GB compressed ASCII LRAT proof archive is archived on Zenodo
+under DOI \code{\zenododatasetdoi}. Published upper-bound schemes used for
+comparison and dyadic rational verification are from~\cite{flipcpd} (MIT
+license).
+
+\section*{Use of AI tools}
+
+This work was carried out with substantial assistance from AI systems,
+principally Gemini (Google) used through the Antigravity environment. AI
+systems were used to write and run the peeling engine, SAT encoders,
+cube-and-conquer orchestration, LRAT bundle exporter and verifier, the Lean~4
+formalization, and the manuscript draft. Every mathematical claim rests on
+independent machine verification (the Lean~4.36.0 kernel and
+\code{lrat-check}). AI systems are not authors of this paper. The author takes
+responsibility for the content and for the attribution of prior work.
+
+\bibliographystyle{amsplain}
+\bibliography{references}
+
+\end{document}
