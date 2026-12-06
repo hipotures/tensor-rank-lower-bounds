@@ -1,0 +1,30 @@
+# Scratch & temporary work directories
+work/
+tmp/
+*.tmp
+*.bak
+*.swp
+*.swo
+*.log
+*.raw
+*.dump
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Julia local scratch / compiled caches
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+.julia_depot/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
