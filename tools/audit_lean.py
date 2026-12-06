@@ -212,6 +212,25 @@ def check_python_lean_tensor_agreement() -> Dict[str, object]:
     import structured_tensors as st
 
     targets = [
+        ("uu2", st.build_structured_tensor("uu", 2)),
+        ("ut2", st.build_structured_tensor("ut", 2)),
+        ("st2", st.build_structured_tensor("st", 2)),
+        ("kt2", st.build_structured_tensor("kt", 2)),
+        ("wt2", st.build_structured_tensor("wt", 2)),
+        ("ul2", st.build_structured_tensor("ul", 2)),
+        ("us2", st.build_structured_tensor("us", 2)),
+        ("uw2", st.build_structured_tensor("uw", 2)),
+        ("uk2", st.build_structured_tensor("uk", 2)),
+        ("ug2", st.build_structured_tensor("ug", 2)),
+        ("gt2", st.build_structured_tensor("gt", 2)),
+        ("sg2", st.build_structured_tensor("sg", 2)),
+        ("wg2", st.build_structured_tensor("wg", 2)),
+        ("kg2", st.build_structured_tensor("kg", 2)),
+        ("ss2", st.build_structured_tensor("ss", 2)),
+        ("sw2", st.build_structured_tensor("sw", 2)),
+        ("ww2", st.build_structured_tensor("ww", 2)),
+        ("sk2", st.build_structured_tensor("sk", 2)),
+        ("kk2", st.build_structured_tensor("kk", 2)),
         ("uu3", st.build_structured_tensor("uu", 3)),
         ("ut3", st.build_structured_tensor("ut", 3)),
         ("ul3", st.build_structured_tensor("ul", 3)),
@@ -227,7 +246,6 @@ def check_python_lean_tensor_agreement() -> Dict[str, object]:
         ("uw3", st.build_structured_tensor("uw", 3)),
         ("st3", st.build_structured_tensor("st", 3)),
         ("wt3", st.build_structured_tensor("wt", 3)),
-        ("ss2", st.build_structured_tensor("ss", 2)),
         ("kt4", st.build_structured_tensor("kt", 4)),
         ("mm222", peeling.MM_222),
         ("mm223", peeling.MM_223),
@@ -315,9 +333,9 @@ def main() -> None:
         f"{r3['theorems_audited']} theorems audited, ONLY {r3['allowed_axioms']}"
     )
 
-    print("=== [4/4] Python-to-Lean Tensor Cross-Check (19 Tensors) ===")
+    print("=== [4/4] Python-to-Lean Tensor Cross-Check (37 Tensors) ===")
     r4 = check_python_lean_tensor_agreement()
-    print(f"  PASS: {r4['tensors_cross_checked']}/19 tensors bit-for-bit identical to Python!")
+    print(f"  PASS: {r4['tensors_cross_checked']}/37 tensors bit-for-bit identical to Python!")
 
     summary = {
         "status": "PASS",

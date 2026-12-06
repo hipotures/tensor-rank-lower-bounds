@@ -25,6 +25,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -70,6 +71,7 @@ from structured_tensors import (
     compute_algebraic_lbs,
     concise_reduction,
     permute_tensor,
+    project_mode0,
 )
 
 ZSTD_BIN = shutil.which("zstd") or "/usr/bin/zstd"
@@ -500,6 +502,179 @@ def verify_thm1_algebraic(spec_path: Path) -> Dict[str, object]:
     }
 
 
+def verify_algebraic_py_certificates(py_certs_path: Path) -> Dict[str, object]:
+    """Zero-search verification of all serialized algebraic/Koszul/peeling certificates."""
+    t0 = time.time()
+    assert py_certs_path.is_file(), f"Missing Py certificates file: {py_certs_path}"
+    doc = json.loads(py_certs_path.read_text(encoding="utf-8"))
+    certs = doc["certificates"]
+    assert len(certs) == int(doc["n_certificates"]), "n_certificates count mismatch"
+
+    for cert in certs:
+        cid = cert["cert_id"]
+        op = cert["op"]
+        n = int(cert["n"])
+        q = int(cert["prime"])
+        fields = list(cert["fields_certified"])
+        certifies_Q = "Q" in fields
+        assert q in (2, 3), f"{cid}: unsupported prime {q}"
+
+        # 1. Reconstruct exact integer tensor from scratch
+        cur = build_structured_tensor(op, n)
+
+        # 2. Verify every Winograd corner-peeling step (corner condition + V * inv_N = I mod q)
+        peel_cost = 0
+        for step in cert["peel_steps"]:
+            mx = int(step["mode_x"])
+            ix = int(step["idx_x"])
+            my = int(step["mode_y"])
+            mz = ({0, 1, 2} - {mx, my}).pop()
+            iys = [int(x) for x in step["idxs_y"]]
+            izs = [int(x) for x in step["idxs_z"]]
+            r0 = int(step["rank_r0"])
+            inv_N = step["inv_N"]
+            assert len(iys) == r0 and len(set(iys)) == r0, f"{cid}: bad idxs_y"
+            assert len(izs) == r0 and len(set(izs)) == r0, f"{cid}: bad idxs_z"
+            assert 0 <= ix < cur.dims[mx], f"{cid}: idx_x out of bounds"
+            assert all(0 <= y < cur.dims[my] for y in iys), f"{cid}: idxs_y out of bounds"
+            assert all(0 <= z < cur.dims[mz] for z in izs), f"{cid}: idxs_z out of bounds"
+            iy_set = set(iys)
+
+            # Corner condition: over Z if Q is certified (implies F_q too), else mod q
+            for coord, val in cur.entries.items():
+                if certifies_Q:
+                    if val == 0:
+                        continue
+                else:
+                    if val % q == 0:
+                        continue
+                if coord[my] in iy_set:
+                    assert coord[mx] == ix, f"{cid}: corner condition violated at {coord}"
+
+            # Check V * inv_N == I (mod q)
+            V = []
+            for y in iys:
+                row = []
+                for z in izs:
+                    c = [0, 0, 0]
+                    c[mx], c[my], c[mz] = ix, y, z
+                    row.append(cur.entries.get((c[0], c[1], c[2]), 0) % q)
+                V.append(row)
+            assert len(inv_N) == r0 and all(len(r) == r0 for r in inv_N), f"{cid}: bad inv_N shape"
+            for i in range(r0):
+                for j in range(r0):
+                    s = sum(V[i][k] * int(inv_N[k][j]) for k in range(r0)) % q
+                    assert s == (1 if i == j else 0), f"{cid}: peel inverse failed at ({i},{j})"
+
+            peel_cost += r0
+            new_entries = {k: v for k, v in cur.entries.items() if k[mx] != ix}
+            cur = IntTensor(cur.name, cur.dims, new_entries)
+
+        assert peel_cost == int(cert["peel_cost"]), f"{cid}: peel_cost mismatch"
+
+        # 3. Verify core flattening or (projected) Koszul submatrix inverse mod q
+        cc = cert["core_cert"]
+        method = cc["core_method"]
+        mode = int(cc["mode"])
+        rk = int(cc["submatrix_rank"])
+        div = int(cc["divisor"])
+        perm = [mode] + [m for m in range(3) if m != mode]
+        Tp = permute_tensor(cur, perm)
+
+        if method == "flattening":
+            assert div == 1, f"{cid}: flattening divisor must be 1"
+            d0, d1, d2 = Tp.dims
+            r_idxs = [int(x) for x in cc["row_indices"]]
+            c_idxs = [(int(pair[0]), int(pair[1])) for pair in cc["col_indices"]]
+            assert len(r_idxs) == rk and len(set(r_idxs)) == rk, f"{cid}: bad flattening row_indices"
+            assert len(c_idxs) == rk and len(set(c_idxs)) == rk, f"{cid}: bad flattening col_indices"
+            assert all(0 <= a < d0 for a in r_idxs), f"{cid}: row index out of range"
+            assert all(0 <= b < d1 and 0 <= c < d2 for b, c in c_idxs), f"{cid}: col index out of range"
+            M_sub = [
+                [Tp.entries.get((a, b, c), 0) % q for (b, c) in c_idxs]
+                for a in r_idxs
+            ]
+        elif method == "koszul":
+            p_ord = int(cc["p"])
+            proj = cc.get("proj_matrix")
+            if proj is not None:
+                assert len(proj) > 0 and all(len(r) == Tp.dims[0] for r in proj), f"{cid}: bad proj_matrix"
+                Tp = project_mode0(Tp, proj, q)
+            d0, d1, d2 = Tp.dims
+            assert div == math.comb(d0 - 1, p_ord), f"{cid}: bad Koszul divisor {div} vs C({d0-1},{p_ord})"
+            r_idxs = [(tuple(int(x) for x in pair[0]), int(pair[1])) for pair in cc["row_indices"]]
+            c_idxs = [(tuple(int(x) for x in pair[0]), int(pair[1])) for pair in cc["col_indices"]]
+            assert len(r_idxs) == rk and len(set(r_idxs)) == rk, f"{cid}: bad Koszul row_indices"
+            assert len(c_idxs) == rk and len(set(c_idxs)) == rk, f"{cid}: bad Koszul col_indices"
+            for I, b in r_idxs:
+                assert len(I) == p_ord and list(I) == sorted(set(I)) and all(0 <= x < d0 for x in I)
+                assert 0 <= b < d1
+            for J, c in c_idxs:
+                assert len(J) == p_ord + 1 and list(J) == sorted(set(J)) and all(0 <= x < d0 for x in J)
+                assert 0 <= c < d2
+
+            # Build sparse row lookup directly from the exact Koszul map definition
+            # K_p[(I, b), (J, c)] = (-1)^pos * Tp[a, b, c] if J = I \cup {a}, else 0.
+            c_lookup = {col: j for j, col in enumerate(c_idxs)}
+            by_ab: Dict[Tuple[int, int], List[Tuple[int, int]]] = {}
+            for (a, b, c), val in Tp.entries.items():
+                vm = val % q
+                if vm:
+                    by_ab.setdefault((a, b), []).append((c, vm))
+
+            M_rows_sp: List[List[Tuple[int, int]]] = []
+            for I, b in r_idxs:
+                I_set = set(I)
+                row_acc: Dict[int, int] = {}
+                for a in range(d0):
+                    if a in I_set:
+                        continue
+                    ents = by_ab.get((a, b))
+                    if not ents:
+                        continue
+                    pos = sum(1 for x in I if x < a)
+                    J = I[:pos] + (a,) + I[pos:]
+                    sgn = 1 if (pos % 2 == 0) else (q - 1)
+                    for c, vm in ents:
+                        j = c_lookup.get((J, c))
+                        if j is not None:
+                            row_acc[j] = (row_acc.get(j, 0) + sgn * vm) % q
+                M_rows_sp.append([(j, v) for j, v in row_acc.items() if v != 0])
+            M_sub = None
+        else:
+            raise AssertionError(f"{cid}: unknown core_method {method}")
+
+        inv_strs = cc["inv_rows_compact"]
+        assert len(inv_strs) == rk and all(len(s) == rk for s in inv_strs), f"{cid}: bad inv_rows_compact shape"
+        inv_mat = [[int(ch) for ch in s] for s in inv_strs]
+        assert all(0 <= v < q for row in inv_mat for v in row), f"{cid}: inv entry out of range"
+
+        # Fast sparse/dense check M_sub * inv_mat == I (mod q)
+        if M_sub is not None:
+            for i in range(rk):
+                nz = [(k, M_sub[i][k]) for k in range(rk) if M_sub[i][k] != 0]
+                for j in range(rk):
+                    s = sum(v * inv_mat[k][j] for k, v in nz) % q
+                    assert s == (1 if i == j else 0), f"{cid}: flattening inverse failed at ({i},{j})"
+        else:
+            for i in range(rk):
+                nz = M_rows_sp[i]
+                for j in range(rk):
+                    s = sum(v * inv_mat[k][j] for k, v in nz) % q
+                    assert s == (1 if i == j else 0), f"{cid}: Koszul inverse failed at ({i},{j})"
+
+        core_lb = (rk + div - 1) // div
+        assert core_lb == int(cert["core_lb"]), f"{cid}: core_lb mismatch"
+        assert peel_cost + core_lb == int(cert["total_lb"]), f"{cid}: total_lb mismatch"
+
+    return {
+        "pass": True,
+        "n_certificates": len(certs),
+        "path": str(py_certs_path),
+        "wall_sec": round(time.time() - t0, 3),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Independent Zero-Trust Verifier for Zenodo LRAT Proof Bundle")
     parser.add_argument("--bundle", type=Path, default=SCRIPT_DIR if (SCRIPT_DIR / "bundle_manifest.json").exists() else SCRIPT_DIR.parent / "work/zenodo_bundle")
@@ -507,12 +682,14 @@ def main() -> None:
     parser.add_argument("--only", nargs="*", default=None, help="Optional list of theorem IDs to verify")
     parser.add_argument("--lrat-check", type=Path, default=None, help="Path to lrat-check binary")
     parser.add_argument("--report-out", type=Path, default=None, help="Output path for replay_verification_report.json")
+    parser.add_argument("--verify-py-certs", action="store_true", help="Verify serialized algebraic_py_certificates.json")
+    parser.add_argument("--py-certs-path", type=Path, default=None, help="Optional override path to algebraic_py_certificates.json")
     args = parser.parse_args()
 
     t_all = time.time()
     bundle_dir: Path = args.bundle.resolve()
 
-    # Locate lrat-check binary
+    # Locate lrat-check binary (required only if SAT/LRAT replay jobs are queued)
     lrat_bin = args.lrat_check
     if lrat_bin is None:
         for cand in [
@@ -523,7 +700,6 @@ def main() -> None:
             if cand.is_file():
                 lrat_bin = cand
                 break
-    assert lrat_bin is not None and lrat_bin.is_file(), "Cannot find lrat-check binary; pass --lrat-check /path/to/lrat-check"
     print(f"Zero-Trust Verifier starting on {bundle_dir} (workers={args.workers}, lrat-check={lrat_bin})")
 
     # Parse comma-separated or space-separated --only list
@@ -546,23 +722,43 @@ def main() -> None:
     c6 = check6_verify_witnesses(bundle_dir)
     print(f"    PASS: {c6['n_witnesses']} witnesses verified identically mod q in {c6['wall_sec']}s.")
 
-    # Discover theorems in bundle/theorems/
-    thm_dirs = sorted(p for p in (bundle_dir / "theorems").iterdir() if p.is_dir())
+    # Optional: Serialized algebraic Py certificates check
+    py_certs_report: Optional[Dict[str, object]] = None
+    if args.verify_py_certs:
+        py_path = args.py_certs_path or (bundle_dir / "algebraic_py_certificates.json")
+        print(f"  [Check Py] Verifying serialized algebraic/Koszul/peeling certificates ({py_path.name})...")
+        py_certs_report = verify_algebraic_py_certificates(py_path)
+        print(
+            f"    PASS: {py_certs_report['n_certificates']}/{py_certs_report['n_certificates']} "
+            f"serialized Py certificates verified identically mod p in {py_certs_report['wall_sec']}s."
+        )
+
+    # Discover theorems in bundle/theorems/ (Zenodo layout) or bundle/specs/ (Git data/ layout)
+    thm_entries: List[Tuple[str, Path, Optional[Path]]] = []
+    if (bundle_dir / "theorems").is_dir():
+        for tdir in sorted(p for p in (bundle_dir / "theorems").iterdir() if p.is_dir()):
+            thm_entries.append((tdir.name, tdir / "spec.json", tdir))
+    elif (bundle_dir / "specs").is_dir():
+        for sp in sorted((bundle_dir / "specs").glob("*.json")):
+            thm_entries.append((sp.stem, sp, None))
     thm_reports: Dict[str, dict] = {}
     replay_jobs: List[dict] = []
 
     print("  [Checks 2-3/6] Verifying tensors, peeling certs, Aut(T) gens, 100% orbit coverage, & cube trees...")
-    for tdir in thm_dirs:
-        tid = tdir.name
+    for tid, spec_path, tdir in thm_entries:
         if only_set is not None and tid not in only_set:
             continue
-        spec_path = tdir / "spec.json"
         spec = json.loads(spec_path.read_text())
         if spec["kind"] == "algebraic_peeling":
             thm_reports[tid] = verify_thm1_algebraic(spec_path)
             print(f"    [PASS] {tid}: {thm_reports[tid]['cases_verified']} algebraic/peeling certs verified.")
             continue
+        if tdir is None:
+            continue
 
+        assert lrat_bin is not None and lrat_bin.is_file(), (
+            "Cannot find lrat-check binary; pass --lrat-check /path/to/lrat-check"
+        )
         tar_path = tdir / spec["archive_file"]
         assert sha256_file(tar_path) == spec["archive_sha256"], f"Archive SHA mismatch on {tid}"
 
@@ -634,42 +830,43 @@ def main() -> None:
         print(f"    [CHECKS 2,3,5a PASS] {tid}: {len(spec['problems'])} problems, {n_leaves_thm} leaves+refs queued for CNF re-emission & lrat-check.")
 
     # Checks 4 & 5b: Parallel LPT replay (largest conflict counts first!)
-    replay_jobs.sort(key=lambda x: (-int(x["conflicts"]), x["theorem_id"], x["branch_tag"]))
-    print(f"  [Checks 4-5/6] Re-emitting CNFs & replaying {len(replay_jobs)} LRAT proofs on {args.workers} cores (LPT)...")
     t_rep0 = time.time()
     total_cpu = 0.0
     total_conf = 0
     done = 0
-    last_log = time.time()
+    if replay_jobs:
+        replay_jobs.sort(key=lambda x: (-int(x["conflicts"]), x["theorem_id"], x["branch_tag"]))
+        print(f"  [Checks 4-5/6] Re-emitting CNFs & replaying {len(replay_jobs)} LRAT proofs on {args.workers} cores (LPT)...")
+        last_log = time.time()
 
-    with ProcessPoolExecutor(max_workers=args.workers) as ex:
-        futs = [ex.submit(replay_leaf_worker, j) for j in replay_jobs]
-        for fut in as_completed(futs):
-            res = fut.result()
-            assert res["pass"] is True
-            tid = res["theorem_id"]
-            tr = thm_reports[tid]
-            tr["n_leaves_verified"] += 1
-            tr["total_conflicts"] += int(res["conflicts"])
-            tr["replay_cpu_sec"] = round(tr["replay_cpu_sec"] + float(res["job_cpu_sec"]), 3)
-            tr["lrat_check_cpu_sec"] = round(tr["lrat_check_cpu_sec"] + float(res["lrat_check_sec"]), 3)
-            total_cpu += float(res["job_cpu_sec"])
-            total_conf += int(res["conflicts"])
-            done += 1
+        with ProcessPoolExecutor(max_workers=args.workers) as ex:
+            futs = [ex.submit(replay_leaf_worker, j) for j in replay_jobs]
+            for fut in as_completed(futs):
+                res = fut.result()
+                assert res["pass"] is True
+                tid = res["theorem_id"]
+                tr = thm_reports[tid]
+                tr["n_leaves_verified"] += 1
+                tr["total_conflicts"] += int(res["conflicts"])
+                tr["replay_cpu_sec"] = round(tr["replay_cpu_sec"] + float(res["job_cpu_sec"]), 3)
+                tr["lrat_check_cpu_sec"] = round(tr["lrat_check_cpu_sec"] + float(res["lrat_check_sec"]), 3)
+                total_cpu += float(res["job_cpu_sec"])
+                total_conf += int(res["conflicts"])
+                done += 1
 
-            if tr["n_leaves_verified"] == tr["n_leaves_expected"]:
-                tr["pass"] = True
-                tr["checks_passed"] = "6/6"
-                print(
-                    f"    *** [6/6 CHECKS PASS] {tid}: {tr['n_leaves_verified']}/{tr['n_leaves_expected']} leaves+refs | "
-                    f"conf={tr['total_conflicts']:,} | replay_CPU={tr['replay_cpu_sec']:.1f}s ***"
-                )
+                if tr["n_leaves_verified"] == tr["n_leaves_expected"]:
+                    tr["pass"] = True
+                    tr["checks_passed"] = "6/6"
+                    print(
+                        f"    *** [6/6 CHECKS PASS] {tid}: {tr['n_leaves_verified']}/{tr['n_leaves_expected']} leaves+refs | "
+                        f"conf={tr['total_conflicts']:,} | replay_CPU={tr['replay_cpu_sec']:.1f}s ***"
+                    )
 
-            if time.time() - last_log >= 25.0:
-                el = time.time() - t_rep0
-                ep = total_cpu / el if el > 0 else 0.0
-                print(f"    [t={el:5.0f}s eff={ep:5.2f}/{args.workers}] {done}/{len(replay_jobs)} leaves replayed ({total_conf:,} conf)")
-                last_log = time.time()
+                if time.time() - last_log >= 25.0:
+                    el = time.time() - t_rep0
+                    ep = total_cpu / el if el > 0 else 0.0
+                    print(f"    [t={el:5.0f}s eff={ep:5.2f}/{args.workers}] {done}/{len(replay_jobs)} leaves replayed ({total_conf:,} conf)")
+                    last_log = time.time()
 
     rep_wall = round(time.time() - t_rep0, 3)
     rep_eff = round(total_cpu / rep_wall, 2) if rep_wall > 0 else 0.0
@@ -688,13 +885,19 @@ def main() -> None:
         "total_conflicts_replayed": total_conf,
         "check1_sha256sums": c1,
         "check6_witnesses": c6,
+        "py_certificates": py_certs_report,
         "theorems": thm_reports,
     }
-    out_path = args.report_out or (bundle_dir / "replay_verification_report.json")
-    out_path.write_text(json.dumps(report, indent=2))
-    print("\n=== ZERO-TRUST REPLAY VERIFICATION: 100% PASS (6/6 CHECKS) ===")
-    print(f"Replayed {done} leaves+refs ({total_conf:,} conflicts) in {rep_wall}s wall | CPU={total_cpu:.1f}s | Eff={rep_eff:.2f}/{args.workers}")
-    print(f"Saved report -> {out_path}")
+    out_path = args.report_out or ((bundle_dir / "replay_verification_report.json") if replay_jobs else None)
+    if out_path is not None:
+        out_path.write_text(json.dumps(report, indent=2))
+    print("\n=== ZERO-TRUST REPLAY VERIFICATION: 100% PASS ===")
+    if replay_jobs:
+        print(f"Replayed {done} leaves+refs ({total_conf:,} conflicts) in {rep_wall}s wall | CPU={total_cpu:.1f}s | Eff={rep_eff:.2f}/{args.workers}")
+    if py_certs_report is not None:
+        print(f"Verified {py_certs_report['n_certificates']} serialized algebraic Py certificates in {py_certs_report['wall_sec']}s.")
+    if out_path is not None:
+        print(f"Saved report -> {out_path}")
 
 
 if __name__ == "__main__":

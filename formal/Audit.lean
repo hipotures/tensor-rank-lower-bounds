@@ -68,21 +68,48 @@ open StructuredMM.LowerBounds
 #print axioms kt4_peel_to_kt4_d2_f2
 #print axioms kt4_peel_to_kt4_d2_f3
 
--- Concrete F3, Int, & Q flattening / Koszul K1 lower bounds (Certificates.lean)
+-- Concrete char != 2 (hence F3, Int, Q) & F2 flattening / Koszul K1 lower bounds (Certificates.lean)
+#print axioms kt3_charNe2_rank_ge_6
 #print axioms kt3_f3_rank_ge_6
 #print axioms kt3_int_rank_ge_6
 #print axioms kt3_Q_rank_ge_6
+#print axioms kk3_charNe2_rank_ge_9
 #print axioms kk3_f3_rank_ge_9
 #print axioms kk3_int_rank_ge_9
 #print axioms kk3_Q_rank_ge_9
+#print axioms kk3_f2_rank_ge_8
+#print axioms kg3_charNe2_rank_ge_14
 #print axioms kg3_f3_rank_ge_14
 #print axioms kg3_int_rank_ge_14
 #print axioms kg3_Q_rank_ge_14
+#print axioms uk3_core_charNe2_rank_ge_8
+#print axioms uk3_charNe2_rank_ge_10
 #print axioms uk3_core_f3_rank_ge_8
 #print axioms uk3_f3_rank_ge_10
 #print axioms uk3_int_rank_ge_10
 #print axioms uk3_core_Q_rank_ge_8
 #print axioms uk3_Q_rank_ge_10
+
+-- Complete n=2 arbitrary-field lower-bound classification (19/19, Certificates.lean)
+#print axioms uu2_rank_ge_4
+#print axioms ut2_rank_ge_4
+#print axioms st2_rank_ge_4
+#print axioms kt2_rank_ge_1
+#print axioms wt2_rank_ge_4
+#print axioms ul2_rank_ge_5
+#print axioms us2_rank_ge_5
+#print axioms uw2_rank_ge_5
+#print axioms uk2_rank_ge_3
+#print axioms ug2_rank_ge_6
+#print axioms gt2_rank_ge_6
+#print axioms sg2_rank_ge_6
+#print axioms wg2_rank_ge_6
+#print axioms kg2_rank_ge_4
+#print axioms ss2_rank_ge_5
+#print axioms sw2_rank_ge_5
+#print axioms ww2_rank_ge_5
+#print axioms sk2_rank_ge_3
+#print axioms kk2_rank_ge_1
 
 -- Concrete kernel-verified witnesses over F2, F3, and Q (Certificates.lean)
 #print axioms kk3_f2_hasRank_8
@@ -99,6 +126,7 @@ open StructuredMM.LowerBounds
 
 -- Headline self-contained Category A theorems (Certificates.lean)
 #print axioms kk3_char2_drop
+#print axioms kk3_f2_exact_rank_8
 #print axioms uk3_f3_exact_rank_10
 #print axioms uk3_Q_exact_rank_10
 #print axioms kg3_f3_exact_rank_14

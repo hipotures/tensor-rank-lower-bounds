@@ -212,36 +212,11 @@ theorem kt4_peel_to_kt4_d2_f3 {K : Type} [CField K] {r : Nat}
     exact hCore
   ))
 
-/-! ## 3. `F3`, `Int`, and `Q` Flattening and Koszul `K₁` Lower-Bound Certificates -/
+/-! ## 3. `char K ≠ 2` (`F3`, `Int`, `Q`) & `F2` Flattening and Koszul `K₁` Certificates -/
 
-private def kt3_flat_rowM : Fin 6 → List (Fin 6 × F3) :=
-  fun i : Fin 6 => match i.val with
-    | 0 => [(⟨0, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨3, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 1 => [(⟨4, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 2 => [(⟨2, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 3 => [(⟨0, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨5, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 4 => [(⟨1, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 5 => [(⟨3, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨5, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | _ => []
-private def kt3_flat_colN : Fin 6 → List (Fin 6 × F3) :=
-  fun i : Fin 6 => match i.val with
-    | 0 => [(⟨0, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨3, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨5, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 1 => [(⟨4, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 2 => [(⟨2, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 3 => [(⟨0, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨3, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨5, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 4 => [(⟨1, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 5 => [(⟨0, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨3, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨5, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | _ => []
-/-- Mode-2 flattening certificate over `F3`: `R_{F3}(kt3) ≥ 6`. -/
-theorem kt3_f3_rank_ge_6 : RankGE F3 (mapTensor intToF3 kt3) 6 :=
-  rankGE_sparse_flat_m2_F3 kt3
-    (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 6))
-    (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
-    (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨2, by decide⟩ | 5 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
-    kt3_flat_rowM kt3_flat_colN (by decide)
-/-- Integer rank lower bound via `intToF3`: `R_ℤ(kt3) ≥ 6`. -/
-theorem kt3_int_rank_ge_6 : RankGE Int kt3 6 :=
-  rank_ge_of_hom intToF3 kt3_f3_rank_ge_6
+private theorem intToRing_F3_two_ne_zero : (intToRing F3).toFun 2 ≠ CRing.zero := by
+  rw [intToRing_F3_eq]; decide
+
 private def kt3_flat_rowM_int : Fin 6 → List (Fin 6 × Int) :=
   fun i : Fin 6 => match i.val with
     | 0 => [(⟨0, by decide⟩, (1 : Int)), (⟨3, by decide⟩, (1 : Int))]
@@ -260,48 +235,24 @@ private def kt3_flat_colN_int : Fin 6 → List (Fin 6 × Int) :=
     | 4 => [(⟨1, by decide⟩, (2 : Int))]
     | 5 => [(⟨0, by decide⟩, (-1 : Int)), (⟨3, by decide⟩, (1 : Int)), (⟨5, by decide⟩, (1 : Int))]
     | _ => []
-/-- Direct rational mode-2 flattening certificate (`M * N = 2 • I`): `R_ℚ(kt3) ≥ 6`. -/
-theorem kt3_Q_rank_ge_6 : RankGE Q (mapTensor intToQ kt3) 6 :=
-  rankGE_sparse_flat_m2_Q kt3 2 (by omega)
+/-- Mode-2 flattening certificate (`M * N = 2 • I`) over ANY field `K` with `char K ≠ 2`: `R_K(kt3) ≥ 6`. -/
+theorem kt3_charNe2_rank_ge_6 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K kt3) 6 :=
+  rankGE_sparse_flat_m2_charNe kt3 2 h2
     (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 6))
     (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨2, by decide⟩ | 5 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     kt3_flat_rowM_int kt3_flat_colN_int (by decide)
+/-- Mode-2 flattening certificate over `F3`: `R_{F3}(kt3) ≥ 6`. -/
+theorem kt3_f3_rank_ge_6 : RankGE F3 (mapTensor intToF3 kt3) 6 := by
+  rw [← liftInt_F3_eq]; exact kt3_charNe2_rank_ge_6 intToRing_F3_two_ne_zero
+/-- Integer rank lower bound via `intToF3`: `R_ℤ(kt3) ≥ 6`. -/
+theorem kt3_int_rank_ge_6 : RankGE Int kt3 6 :=
+  rank_ge_of_hom intToF3 kt3_f3_rank_ge_6
+/-- Direct rational mode-2 flattening certificate: `R_ℚ(kt3) ≥ 6`. -/
+theorem kt3_Q_rank_ge_6 : RankGE Q (mapTensor intToQ kt3) 6 := by
+  rw [← liftInt_Q_eq]; exact kt3_charNe2_rank_ge_6 (intToRing_Q_ne_zero 2 (by omega))
 
-private def kk3_flat_rowM : Fin 9 → List (Fin 9 × F3) :=
-  fun i : Fin 9 => match i.val with
-    | 0 => [(⟨0, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨4, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 1 => [(⟨5, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 2 => [(⟨2, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 3 => [(⟨7, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 4 => [(⟨0, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨8, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 5 => [(⟨1, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 6 => [(⟨6, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 7 => [(⟨3, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 8 => [(⟨4, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨8, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | _ => []
-private def kk3_flat_colN : Fin 9 → List (Fin 9 × F3) :=
-  fun i : Fin 9 => match i.val with
-    | 0 => [(⟨0, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨4, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨8, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 1 => [(⟨5, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 2 => [(⟨2, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 3 => [(⟨7, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 4 => [(⟨0, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨4, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨8, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 5 => [(⟨1, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 6 => [(⟨6, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 7 => [(⟨3, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 8 => [(⟨0, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨4, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨8, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | _ => []
-/-- Mode-2 flattening certificate over `F3`: `R_{F3}(kk3) ≥ 9`. -/
-theorem kk3_f3_rank_ge_9 : RankGE F3 (mapTensor intToF3 kk3) 9 :=
-  rankGE_sparse_flat_m2_F3 kk3
-    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
-    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
-    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
-    kk3_flat_rowM kk3_flat_colN (by decide)
-/-- Integer rank lower bound via `intToF3`: `R_ℤ(kk3) ≥ 9`. -/
-theorem kk3_int_rank_ge_9 : RankGE Int kk3 9 :=
-  rank_ge_of_hom intToF3 kk3_f3_rank_ge_9
 private def kk3_flat_rowM_int : Fin 9 → List (Fin 9 × Int) :=
   fun i : Fin 9 => match i.val with
     | 0 => [(⟨0, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (-1 : Int))]
@@ -326,85 +277,54 @@ private def kk3_flat_colN_int : Fin 9 → List (Fin 9 × Int) :=
     | 7 => [(⟨3, by decide⟩, (-2 : Int))]
     | 8 => [(⟨0, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (-1 : Int))]
     | _ => []
-/-- Direct rational mode-2 flattening certificate (`M * N = 2 • I`): `R_ℚ(kk3) ≥ 9`. -/
-theorem kk3_Q_rank_ge_9 : RankGE Q (mapTensor intToQ kk3) 9 :=
-  rankGE_sparse_flat_m2_Q kk3 2 (by omega)
+/-- Mode-2 flattening certificate (`M * N = 2 • I`) over ANY field `K` with `char K ≠ 2`: `R_K(kk3) ≥ 9`. -/
+theorem kk3_charNe2_rank_ge_9 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K kk3) 9 :=
+  rankGE_sparse_flat_m2_charNe kk3 2 h2
     (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
     (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     kk3_flat_rowM_int kk3_flat_colN_int (by decide)
+/-- Mode-2 flattening certificate over `F3`: `R_{F3}(kk3) ≥ 9`. -/
+theorem kk3_f3_rank_ge_9 : RankGE F3 (mapTensor intToF3 kk3) 9 := by
+  rw [← liftInt_F3_eq]; exact kk3_charNe2_rank_ge_9 intToRing_F3_two_ne_zero
+/-- Integer rank lower bound via `intToF3`: `R_ℤ(kk3) ≥ 9`. -/
+theorem kk3_int_rank_ge_9 : RankGE Int kk3 9 :=
+  rank_ge_of_hom intToF3 kk3_f3_rank_ge_9
+/-- Direct rational mode-2 flattening certificate: `R_ℚ(kk3) ≥ 9`. -/
+theorem kk3_Q_rank_ge_9 : RankGE Q (mapTensor intToQ kk3) 9 := by
+  rw [← liftInt_Q_eq]; exact kk3_charNe2_rank_ge_9 (intToRing_Q_ne_zero 2 (by omega))
 
-private def kg3_k1_rowM : Fin 27 → List (Fin 27 × F3) :=
-  fun i : Fin 27 => match i.val with
-    | 0 => [(⟨24, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 1 => [(⟨25, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 2 => [(⟨26, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 3 => [(⟨15, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 4 => [(⟨16, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 5 => [(⟨17, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 6 => [(⟨12, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨18, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 7 => [(⟨13, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨19, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 8 => [(⟨14, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨20, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 9 => [(⟨21, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 10 => [(⟨22, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 11 => [(⟨23, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 12 => [(⟨6, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨18, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 13 => [(⟨7, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨19, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 14 => [(⟨8, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨20, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 15 => [(⟨3, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 16 => [(⟨4, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 17 => [(⟨5, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 18 => [(⟨6, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 19 => [(⟨7, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨13, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 20 => [(⟨8, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨14, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 21 => [(⟨9, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 22 => [(⟨10, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 23 => [(⟨11, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 24 => [(⟨0, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 25 => [(⟨1, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 26 => [(⟨2, by decide⟩, (⟨2, by decide⟩ : F3))]
+private def kk3_f2_flat_rowM : Fin 8 → List (Fin 8 × Int) :=
+  fun i : Fin 8 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (1 : Int))]
+    | 2 => [(⟨2, by decide⟩, (1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (1 : Int))]
+    | 4 => [(⟨0, by decide⟩, (1 : Int))]
+    | 5 => [(⟨1, by decide⟩, (1 : Int))]
+    | 6 => [(⟨6, by decide⟩, (1 : Int))]
+    | 7 => [(⟨3, by decide⟩, (1 : Int))]
     | _ => []
-private def kg3_k1_colN : Fin 27 → List (Fin 27 × F3) :=
-  fun i : Fin 27 => match i.val with
-    | 0 => [(⟨24, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 1 => [(⟨25, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 2 => [(⟨26, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 3 => [(⟨15, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 4 => [(⟨16, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 5 => [(⟨17, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 6 => [(⟨6, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨18, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 7 => [(⟨7, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨13, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨19, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 8 => [(⟨8, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨14, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨20, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 9 => [(⟨21, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 10 => [(⟨22, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 11 => [(⟨23, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 12 => [(⟨6, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨18, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 13 => [(⟨7, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨13, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨19, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 14 => [(⟨8, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨14, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨20, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 15 => [(⟨3, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 16 => [(⟨4, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 17 => [(⟨5, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 18 => [(⟨6, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨18, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 19 => [(⟨7, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨13, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨19, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 20 => [(⟨8, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨14, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨20, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 21 => [(⟨9, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 22 => [(⟨10, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 23 => [(⟨11, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 24 => [(⟨0, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 25 => [(⟨1, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 26 => [(⟨2, by decide⟩, (⟨2, by decide⟩ : F3))]
+private def kk3_f2_flat_colN : Fin 8 → List (Fin 8 × Int) :=
+  fun i : Fin 8 => match i.val with
+    | 0 => [(⟨4, by decide⟩, (1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (1 : Int))]
+    | 2 => [(⟨2, by decide⟩, (1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (1 : Int))]
+    | 4 => [(⟨0, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 5 => [(⟨1, by decide⟩, (1 : Int))]
+    | 6 => [(⟨6, by decide⟩, (1 : Int))]
+    | 7 => [(⟨3, by decide⟩, (1 : Int))]
     | _ => []
-/-- Koszul `K₁` (`27 × 27`, `d = 3`) certificate over `F3`: `R_{F3}(kg3) ≥ 14`. -/
-theorem kg3_f3_rank_ge_14 : RankGE F3 (mapTensor intToF3 kg3) 14 :=
-  rankGE_sparse_koszul_m0_F3 kg3
-    (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨1, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨1, by decide⟩ | 15 => ⟨1, by decide⟩ | 16 => ⟨1, by decide⟩ | 17 => ⟨1, by decide⟩ | 18 => ⟨2, by decide⟩ | 19 => ⟨2, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨2, by decide⟩ | 22 => ⟨2, by decide⟩ | 23 => ⟨2, by decide⟩ | 24 => ⟨2, by decide⟩ | 25 => ⟨2, by decide⟩ | 26 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
-    (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | 9 => ⟨0, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨3, by decide⟩ | 13 => ⟨4, by decide⟩ | 14 => ⟨5, by decide⟩ | 15 => ⟨6, by decide⟩ | 16 => ⟨7, by decide⟩ | 17 => ⟨8, by decide⟩ | 18 => ⟨0, by decide⟩ | 19 => ⟨1, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨3, by decide⟩ | 22 => ⟨4, by decide⟩ | 23 => ⟨5, by decide⟩ | 24 => ⟨6, by decide⟩ | 25 => ⟨7, by decide⟩ | 26 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
-    (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨1, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨1, by decide⟩ | 15 => ⟨1, by decide⟩ | 16 => ⟨1, by decide⟩ | 17 => ⟨1, by decide⟩ | 18 => ⟨2, by decide⟩ | 19 => ⟨2, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨2, by decide⟩ | 22 => ⟨2, by decide⟩ | 23 => ⟨2, by decide⟩ | 24 => ⟨2, by decide⟩ | 25 => ⟨2, by decide⟩ | 26 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
-    (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | 9 => ⟨0, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨3, by decide⟩ | 13 => ⟨4, by decide⟩ | 14 => ⟨5, by decide⟩ | 15 => ⟨6, by decide⟩ | 16 => ⟨7, by decide⟩ | 17 => ⟨8, by decide⟩ | 18 => ⟨0, by decide⟩ | 19 => ⟨1, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨3, by decide⟩ | 22 => ⟨4, by decide⟩ | 23 => ⟨5, by decide⟩ | 24 => ⟨6, by decide⟩ | 25 => ⟨7, by decide⟩ | 26 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
-    kg3_k1_rowM kg3_k1_colN (by decide)
-/-- Integer rank lower bound via `intToF3`: `R_ℤ(kg3) ≥ 14`. -/
-theorem kg3_int_rank_ge_14 : RankGE Int kg3 14 :=
-  rank_ge_of_hom intToF3 kg3_f3_rank_ge_14
+/-- Mode-2 flattening certificate (`8 × 8`) over `F2`: `R_{F2}(kk3) ≥ 8`. -/
+theorem kk3_f2_rank_ge_8 : RankGE F2 (mapTensor intToF2 kk3) 8 :=
+  rankGE_sparse_flat_m2_F2 kk3
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    kk3_f2_flat_rowM kk3_f2_flat_colN (by decide)
+
 private def kg3_k1_rowM_int : Fin 27 → List (Fin 27 × Int) :=
   fun i : Fin 27 => match i.val with
     | 0 => [(⟨24, by decide⟩, (-1 : Int))]
@@ -465,68 +385,25 @@ private def kg3_k1_colN_int : Fin 27 → List (Fin 27 × Int) :=
     | 25 => [(⟨1, by decide⟩, (-2 : Int))]
     | 26 => [(⟨2, by decide⟩, (-2 : Int))]
     | _ => []
-/-- Direct rational Koszul `K₁` (`27 × 27`, `M * N = 2 • I`) certificate: `R_ℚ(kg3) ≥ 14`. -/
-theorem kg3_Q_rank_ge_14 : RankGE Q (mapTensor intToQ kg3) 14 :=
-  rankGE_sparse_koszul_m0_Q kg3 2 (by omega)
+/-- Koszul `K₁` (`27 × 27`, `M * N = 2 • I`) over ANY field `K` with `char K ≠ 2`: `R_K(kg3) ≥ 14`. -/
+theorem kg3_charNe2_rank_ge_14 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K kg3) 14 :=
+  rankGE_sparse_koszul_m0_charNe kg3 2 h2
     (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨1, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨1, by decide⟩ | 15 => ⟨1, by decide⟩ | 16 => ⟨1, by decide⟩ | 17 => ⟨1, by decide⟩ | 18 => ⟨2, by decide⟩ | 19 => ⟨2, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨2, by decide⟩ | 22 => ⟨2, by decide⟩ | 23 => ⟨2, by decide⟩ | 24 => ⟨2, by decide⟩ | 25 => ⟨2, by decide⟩ | 26 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | 9 => ⟨0, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨3, by decide⟩ | 13 => ⟨4, by decide⟩ | 14 => ⟨5, by decide⟩ | 15 => ⟨6, by decide⟩ | 16 => ⟨7, by decide⟩ | 17 => ⟨8, by decide⟩ | 18 => ⟨0, by decide⟩ | 19 => ⟨1, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨3, by decide⟩ | 22 => ⟨4, by decide⟩ | 23 => ⟨5, by decide⟩ | 24 => ⟨6, by decide⟩ | 25 => ⟨7, by decide⟩ | 26 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
     (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨1, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨1, by decide⟩ | 15 => ⟨1, by decide⟩ | 16 => ⟨1, by decide⟩ | 17 => ⟨1, by decide⟩ | 18 => ⟨2, by decide⟩ | 19 => ⟨2, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨2, by decide⟩ | 22 => ⟨2, by decide⟩ | 23 => ⟨2, by decide⟩ | 24 => ⟨2, by decide⟩ | 25 => ⟨2, by decide⟩ | 26 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | 9 => ⟨0, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨3, by decide⟩ | 13 => ⟨4, by decide⟩ | 14 => ⟨5, by decide⟩ | 15 => ⟨6, by decide⟩ | 16 => ⟨7, by decide⟩ | 17 => ⟨8, by decide⟩ | 18 => ⟨0, by decide⟩ | 19 => ⟨1, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨3, by decide⟩ | 22 => ⟨4, by decide⟩ | 23 => ⟨5, by decide⟩ | 24 => ⟨6, by decide⟩ | 25 => ⟨7, by decide⟩ | 26 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
     kg3_k1_rowM_int kg3_k1_colN_int (by decide)
+/-- Koszul `K₁` certificate over `F3`: `R_{F3}(kg3) ≥ 14`. -/
+theorem kg3_f3_rank_ge_14 : RankGE F3 (mapTensor intToF3 kg3) 14 := by
+  rw [← liftInt_F3_eq]; exact kg3_charNe2_rank_ge_14 intToRing_F3_two_ne_zero
+/-- Integer rank lower bound via `intToF3`: `R_ℤ(kg3) ≥ 14`. -/
+theorem kg3_int_rank_ge_14 : RankGE Int kg3 14 :=
+  rank_ge_of_hom intToF3 kg3_f3_rank_ge_14
+/-- Direct rational Koszul `K₁` certificate: `R_ℚ(kg3) ≥ 14`. -/
+theorem kg3_Q_rank_ge_14 : RankGE Q (mapTensor intToQ kg3) 14 := by
+  rw [← liftInt_Q_eq]; exact kg3_charNe2_rank_ge_14 (intToRing_Q_ne_zero 2 (by omega))
 
-private def uk3_core_k1_rowM : Fin 15 → List (Fin 15 × F3) :=
-  fun i : Fin 15 => match i.val with
-    | 0 => [(⟨14, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 1 => [(⟨8, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 2 => [(⟨7, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 3 => [(⟨11, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 4 => [(⟨10, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 5 => [(⟨13, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 6 => [(⟨2, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 7 => [(⟨1, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 8 => [(⟨5, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 9 => [(⟨4, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 10 => [(⟨2, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨7, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 11 => [(⟨6, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 12 => [(⟨0, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 13 => [(⟨9, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 14 => [(⟨3, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | _ => []
-private def uk3_core_k1_colN : Fin 15 → List (Fin 15 × F3) :=
-  fun i : Fin 15 => match i.val with
-    | 0 => [(⟨14, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 1 => [(⟨8, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 2 => [(⟨2, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨7, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 3 => [(⟨11, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 4 => [(⟨10, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 5 => [(⟨13, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 6 => [(⟨2, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨7, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 7 => [(⟨1, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 8 => [(⟨5, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 9 => [(⟨4, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 10 => [(⟨2, by decide⟩, (⟨1, by decide⟩ : F3)), (⟨7, by decide⟩, (⟨2, by decide⟩ : F3)), (⟨12, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 11 => [(⟨6, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 12 => [(⟨0, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | 13 => [(⟨9, by decide⟩, (⟨2, by decide⟩ : F3))]
-    | 14 => [(⟨3, by decide⟩, (⟨1, by decide⟩ : F3))]
-    | _ => []
-/-- Koszul `K₁` (`15 × 15`, mode 1, `d = 3`) certificate over `F3`: `R_{F3}(uk3_core) ≥ 8`. -/
-theorem uk3_core_f3_rank_ge_8 : RankGE F3 (mapTensor intToF3 uk3_core) 8 :=
-  rankGE_sparse_koszul_m1_F3 uk3_core
-    (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨1, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨2, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
-    (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨3, by decide⟩ | 9 => ⟨4, by decide⟩ | 10 => ⟨0, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨3, by decide⟩ | 14 => ⟨4, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 6))
-    (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨1, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨2, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
-    (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | 9 => ⟨3, by decide⟩ | 10 => ⟨4, by decide⟩ | 11 => ⟨5, by decide⟩ | 12 => ⟨0, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
-    uk3_core_k1_rowM uk3_core_k1_colN (by decide)
-/-- Combined peeling + Koszul `K₁` theorem over `F3`: `R_{F3}(uk3) ≥ 10`. -/
-theorem uk3_f3_rank_ge_10 : RankGE F3 (mapTensor intToF3 uk3) 10 := by
-  rw [← liftInt_F3_eq]
-  apply uk3_peel_to_uk3_core (K := F3) (r := 8)
-  rw [liftInt_F3_eq]
-  exact uk3_core_f3_rank_ge_8
-/-- Integer rank lower bound via `intToF3`: `R_ℤ(uk3) ≥ 10`. -/
-theorem uk3_int_rank_ge_10 : RankGE Int uk3 10 :=
-  rank_ge_of_hom intToF3 uk3_f3_rank_ge_10
 private def uk3_core_k1_rowM_int : Fin 15 → List (Fin 15 × Int) :=
   fun i : Fin 15 => match i.val with
     | 0 => [(⟨14, by decide⟩, (1 : Int))]
@@ -563,20 +440,399 @@ private def uk3_core_k1_colN_int : Fin 15 → List (Fin 15 × Int) :=
     | 13 => [(⟨9, by decide⟩, (-2 : Int))]
     | 14 => [(⟨3, by decide⟩, (2 : Int))]
     | _ => []
-/-- Direct rational Koszul `K₁` (`15 × 15`, `M * N = 2 • I`) certificate: `R_ℚ(uk3_core) ≥ 8`. -/
-theorem uk3_core_Q_rank_ge_8 : RankGE Q (mapTensor intToQ uk3_core) 8 :=
-  rankGE_sparse_koszul_m1_Q uk3_core 2 (by omega)
+/-- Koszul `K₁` (`15 × 15`, `M * N = 2 • I`) over ANY field `K` with `char K ≠ 2`: `R_K(uk3_core) ≥ 8`. -/
+theorem uk3_core_charNe2_rank_ge_8 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K uk3_core) 8 :=
+  rankGE_sparse_koszul_m1_charNe uk3_core 2 h2
     (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨1, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨2, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨3, by decide⟩ | 9 => ⟨4, by decide⟩ | 10 => ⟨0, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨3, by decide⟩ | 14 => ⟨4, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 6))
     (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨1, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨2, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | 9 => ⟨3, by decide⟩ | 10 => ⟨4, by decide⟩ | 11 => ⟨5, by decide⟩ | 12 => ⟨0, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
     uk3_core_k1_rowM_int uk3_core_k1_colN_int (by decide)
+/-- Combined peeling + Koszul `K₁` over ANY field `K` with `char K ≠ 2`: `R_K(uk3) ≥ 10`. -/
+theorem uk3_charNe2_rank_ge_10 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K uk3) 10 :=
+  uk3_peel_to_uk3_core (K := K) (r := 8) (uk3_core_charNe2_rank_ge_8 h2)
+/-- Koszul `K₁` certificate over `F3`: `R_{F3}(uk3_core) ≥ 8`. -/
+theorem uk3_core_f3_rank_ge_8 : RankGE F3 (mapTensor intToF3 uk3_core) 8 := by
+  rw [← liftInt_F3_eq]; exact uk3_core_charNe2_rank_ge_8 intToRing_F3_two_ne_zero
+/-- Combined peeling + Koszul `K₁` theorem over `F3`: `R_{F3}(uk3) ≥ 10`. -/
+theorem uk3_f3_rank_ge_10 : RankGE F3 (mapTensor intToF3 uk3) 10 := by
+  rw [← liftInt_F3_eq]; exact uk3_charNe2_rank_ge_10 intToRing_F3_two_ne_zero
+/-- Integer rank lower bound via `intToF3`: `R_ℤ(uk3) ≥ 10`. -/
+theorem uk3_int_rank_ge_10 : RankGE Int uk3 10 :=
+  rank_ge_of_hom intToF3 uk3_f3_rank_ge_10
+/-- Direct rational Koszul `K₁` certificate: `R_ℚ(uk3_core) ≥ 8`. -/
+theorem uk3_core_Q_rank_ge_8 : RankGE Q (mapTensor intToQ uk3_core) 8 := by
+  rw [← liftInt_Q_eq]; exact uk3_core_charNe2_rank_ge_8 (intToRing_Q_ne_zero 2 (by omega))
 /-- Combined peeling + Koszul `K₁` theorem directly over `Q`: `R_ℚ(uk3) ≥ 10`. -/
 theorem uk3_Q_rank_ge_10 : RankGE Q (mapTensor intToQ uk3) 10 := by
-  rw [← liftInt_Q_eq]
-  apply uk3_peel_to_uk3_core (K := Q) (r := 8)
-  rw [liftInt_Q_eq]
-  exact uk3_core_Q_rank_ge_8
+  rw [← liftInt_Q_eq]; exact uk3_charNe2_rank_ge_10 (intToRing_Q_ne_zero 2 (by omega))
+
+/-! ## 3d. Complete `n = 2` Arbitrary-Field (`[CField K]`) Lower-Bound Classification (19/19) -/
+
+/-- Over ANY field `K`, `R_K(uu2) ≥ 4` (complete Winograd peeling closure). -/
+theorem uu2_rank_ge_4 {K : Type} [CField K] : RankGE K (liftInt K uu2) 4 := by
+  change RankGE K (liftInt K uu2) (2 + (2 + 0))
+  exact rankGE_peel_int_m01 ⟨0, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+  exact rankGE_peel_int_m10 ⟨2, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  ))
+
+/-- Over ANY field `K`, `R_K(ut2) ≥ 4` (complete Winograd peeling closure). -/
+theorem ut2_rank_ge_4 {K : Type} [CField K] : RankGE K (liftInt K ut2) 4 := by
+  change RankGE K (liftInt K ut2) (2 + (2 + 0))
+  exact rankGE_peel_int_m12 ⟨2, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+  exact rankGE_peel_int_m20 ⟨0, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  ))
+
+/-- Over ANY field `K`, `R_K(kt2) ≥ 1` (complete Winograd peeling closure). -/
+theorem kt2_rank_ge_1 {K : Type} [CField K] : RankGE K (liftInt K kt2) 1 := by
+  change RankGE K (liftInt K kt2) (1 + 0)
+  exact rankGE_peel_int_m01 ⟨0, by decide⟩ (fun i : Fin 1 => (match i.val with | 0 => ⟨0, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 1)) (fun i : Fin 1 => (match i.val with | 0 => ⟨0, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 1 => match i.val, j.val with | 0, 0 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  )
+
+/-- Over ANY field `K`, `R_K(ul2) ≥ 5` (complete Winograd peeling closure). -/
+theorem ul2_rank_ge_5 {K : Type} [CField K] : RankGE K (liftInt K ul2) 5 := by
+  change RankGE K (liftInt K ul2) (2 + (2 + (1 + 0)))
+  exact rankGE_peel_int_m02 ⟨2, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨2, by decide⟩ | 1 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+  exact rankGE_peel_int_m01 ⟨1, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+  exact rankGE_peel_int_m01 ⟨0, by decide⟩ (fun i : Fin 1 => (match i.val with | 0 => ⟨0, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i : Fin 1 => (match i.val with | 0 => ⟨0, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 1 => match i.val, j.val with | 0, 0 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  )))
+
+/-- Over ANY field `K`, `R_K(uk2) ≥ 3` (complete Winograd peeling closure). -/
+theorem uk2_rank_ge_3 {K : Type} [CField K] : RankGE K (liftInt K uk2) 3 := by
+  change RankGE K (liftInt K uk2) (3 + 0)
+  exact rankGE_peel_int_m10 ⟨0, by decide⟩ (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 3 => match i.val, j.val with | 0, 1 => (-1 : Int) | 1, 0 => (1 : Int) | 2, 2 => (-1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  )
+
+/-- Over ANY field `K`, `R_K(ug2) ≥ 6` (complete Winograd peeling closure). -/
+theorem ug2_rank_ge_6 {K : Type} [CField K] : RankGE K (liftInt K ug2) 6 := by
+  change RankGE K (liftInt K ug2) (2 + (2 + (2 + 0)))
+  exact rankGE_peel_int_m01 ⟨0, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+  exact rankGE_peel_int_m02 ⟨1, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨2, by decide⟩ | 1 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+  exact rankGE_peel_int_m01 ⟨2, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨2, by decide⟩ | 1 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨2, by decide⟩ | 1 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  )))
+
+/-- Over ANY field `K`, `R_K(gt2) ≥ 6` (complete Winograd peeling closure). -/
+theorem gt2_rank_ge_6 {K : Type} [CField K] : RankGE K (liftInt K gt2) 6 := by
+  change RankGE K (liftInt K gt2) (2 + (2 + (2 + 0)))
+  exact rankGE_peel_int_m21 ⟨0, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+  exact rankGE_peel_int_m10 ⟨2, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+  exact rankGE_peel_int_m10 ⟨3, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  )))
+
+/-- Over ANY field `K`, `R_K(kg2) ≥ 4` (complete Winograd peeling closure). -/
+theorem kg2_rank_ge_4 {K : Type} [CField K] : RankGE K (liftInt K kg2) 4 := by
+  change RankGE K (liftInt K kg2) (4 + 0)
+  exact rankGE_peel_int_m01 ⟨0, by decide⟩ (fun i : Fin 4 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 4 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 4 => match i.val, j.val with | 0, 2 => (1 : Int) | 1, 3 => (1 : Int) | 2, 0 => (-1 : Int) | 3, 1 => (-1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  )
+
+/-- Over ANY field `K`, `R_K(sk2) ≥ 3` (complete Winograd peeling closure). -/
+theorem sk2_rank_ge_3 {K : Type} [CField K] : RankGE K (liftInt K sk2) 3 := by
+  change RankGE K (liftInt K sk2) (3 + 0)
+  exact rankGE_peel_int_m10 ⟨0, by decide⟩ (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 3 => match i.val, j.val with | 0, 1 => (-1 : Int) | 1, 0 => (1 : Int) | 2, 2 => (-1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  )
+
+/-- Over ANY field `K`, `R_K(kk2) ≥ 1` (complete Winograd peeling closure). -/
+theorem kk2_rank_ge_1 {K : Type} [CField K] : RankGE K (liftInt K kk2) 1 := by
+  change RankGE K (liftInt K kk2) (1 + 0)
+  exact rankGE_peel_int_m01 ⟨0, by decide⟩ (fun i : Fin 1 => (match i.val with | 0 => ⟨0, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 1)) (fun i : Fin 1 => (match i.val with | 0 => ⟨0, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i j : Fin 1 => match i.val, j.val with | 0, 0 => (-1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_zero _
+  )
+
+private def us2_core_rowM_int : Fin 3 → List (Fin 3 × Int) :=
+  fun i : Fin 3 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (1 : Int))]
+    | 1 => [(⟨1, by decide⟩, (1 : Int))]
+    | 2 => [(⟨2, by decide⟩, (1 : Int))]
+    | _ => []
+private def us2_core_colN_int : Fin 3 → List (Fin 3 × Int) :=
+  fun i : Fin 3 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (1 : Int))]
+    | 1 => [(⟨1, by decide⟩, (1 : Int))]
+    | 2 => [(⟨2, by decide⟩, (1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(us2) ≥ 5` (lossless peel +2 and unimodular `3 × 3` mode-1 flattening). -/
+theorem us2_rank_ge_5 {K : Type} [CField K] : RankGE K (liftInt K us2) 5 := by
+  change RankGE K (liftInt K us2) (2 + 3)
+  exact rankGE_peel_int_m02 ⟨2, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨2, by decide⟩ | 1 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_sparse_flat_m1_charNe _ 1 (intToRing_one_ne_zero K)
+      (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+      (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+      (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+      us2_core_rowM_int us2_core_colN_int (by decide)
+  )
+
+private def uw2_core_rowM_int : Fin 3 → List (Fin 3 × Int) :=
+  fun i : Fin 3 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (1 : Int))]
+    | 1 => [(⟨1, by decide⟩, (1 : Int))]
+    | 2 => [(⟨2, by decide⟩, (1 : Int))]
+    | _ => []
+private def uw2_core_colN_int : Fin 3 → List (Fin 3 × Int) :=
+  fun i : Fin 3 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (1 : Int))]
+    | 1 => [(⟨1, by decide⟩, (1 : Int))]
+    | 2 => [(⟨2, by decide⟩, (1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(uw2) ≥ 5` (lossless peel +2 and unimodular `3 × 3` mode-1 flattening). -/
+theorem uw2_rank_ge_5 {K : Type} [CField K] : RankGE K (liftInt K uw2) 5 := by
+  change RankGE K (liftInt K uw2) (2 + 3)
+  exact rankGE_peel_int_m02 ⟨2, by decide⟩ (fun i : Fin 2 => (match i.val with | 0 => ⟨2, by decide⟩ | 1 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4)) (fun i : Fin 2 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3)) (fun i j : Fin 2 => match i.val, j.val with | 0, 0 => (-1 : Int) | 1, 1 => (1 : Int) | _, _ => (0 : Int)) (by decide) (by
+    exact rankGE_sparse_flat_m1_charNe _ 1 (intToRing_one_ne_zero K)
+      (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+      (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+      (fun i : Fin 3 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+      uw2_core_rowM_int uw2_core_colN_int (by decide)
+  )
+
+private def st2_k1_rowM_int : Fin 8 → List (Fin 8 × Int) :=
+  fun i : Fin 8 => match i.val with
+    | 0 => [(⟨5, by decide⟩, (1 : Int)), (⟨7, by decide⟩, (1 : Int))]
+    | 1 => [(⟨4, by decide⟩, (-1 : Int)), (⟨6, by decide⟩, (1 : Int))]
+    | 2 => [(⟨5, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨2, by decide⟩, (1 : Int))]
+    | 5 => [(⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨0, by decide⟩, (-1 : Int)), (⟨2, by decide⟩, (-1 : Int))]
+    | 7 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+private def st2_k1_colN_int : Fin 8 → List (Fin 8 × Int) :=
+  fun i : Fin 8 => match i.val with
+    | 0 => [(⟨7, by decide⟩, (1 : Int))]
+    | 1 => [(⟨4, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨5, by decide⟩, (-1 : Int)), (⟨7, by decide⟩, (1 : Int))]
+    | 3 => [(⟨4, by decide⟩, (-1 : Int)), (⟨6, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨0, by decide⟩, (-1 : Int)), (⟨2, by decide⟩, (1 : Int))]
+    | 5 => [(⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨0, by decide⟩, (-1 : Int))]
+    | 7 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(st2) ≥ 4` (unimodular `8 × 8` Koszul `K₁`). -/
+theorem st2_rank_ge_4 {K : Type} [CField K] : RankGE K (liftInt K st2) 4 :=
+  rankGE_sparse_koszul_m0_charNe st2 1 (intToRing_one_ne_zero K)
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨1, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨2, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨2, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    st2_k1_rowM_int st2_k1_colN_int (by decide)
+
+private def wt2_k1_rowM_int : Fin 8 → List (Fin 8 × Int) :=
+  fun i : Fin 8 => match i.val with
+    | 0 => [(⟨5, by decide⟩, (1 : Int)), (⟨7, by decide⟩, (1 : Int))]
+    | 1 => [(⟨4, by decide⟩, (-1 : Int)), (⟨6, by decide⟩, (1 : Int))]
+    | 2 => [(⟨5, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨6, by decide⟩, (1 : Int))]
+    | 4 => [(⟨2, by decide⟩, (1 : Int))]
+    | 5 => [(⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨0, by decide⟩, (-1 : Int)), (⟨2, by decide⟩, (-1 : Int))]
+    | 7 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+private def wt2_k1_colN_int : Fin 8 → List (Fin 8 × Int) :=
+  fun i : Fin 8 => match i.val with
+    | 0 => [(⟨7, by decide⟩, (1 : Int))]
+    | 1 => [(⟨4, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨5, by decide⟩, (-1 : Int)), (⟨7, by decide⟩, (1 : Int))]
+    | 3 => [(⟨4, by decide⟩, (1 : Int)), (⟨6, by decide⟩, (1 : Int))]
+    | 4 => [(⟨0, by decide⟩, (-1 : Int)), (⟨2, by decide⟩, (1 : Int))]
+    | 5 => [(⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨0, by decide⟩, (-1 : Int))]
+    | 7 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(wt2) ≥ 4` (unimodular `8 × 8` Koszul `K₁`). -/
+theorem wt2_rank_ge_4 {K : Type} [CField K] : RankGE K (liftInt K wt2) 4 :=
+  rankGE_sparse_koszul_m0_charNe wt2 1 (intToRing_one_ne_zero K)
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨1, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨1, by decide⟩ | 1 => ⟨2, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨2, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨2, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    wt2_k1_rowM_int wt2_k1_colN_int (by decide)
+
+private def sg2_k1_rowM_int : Fin 12 → List (Fin 12 × Int) :=
+  fun i : Fin 12 => match i.val with
+    | 0 => [(⟨10, by decide⟩, (1 : Int))]
+    | 1 => [(⟨11, by decide⟩, (1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-1 : Int)), (⟨9, by decide⟩, (1 : Int))]
+    | 4 => [(⟨8, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨9, by decide⟩, (-1 : Int))]
+    | 6 => [(⟨2, by decide⟩, (1 : Int))]
+    | 7 => [(⟨3, by decide⟩, (1 : Int))]
+    | 8 => [(⟨2, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 9 => [(⟨3, by decide⟩, (-1 : Int)), (⟨5, by decide⟩, (1 : Int))]
+    | 10 => [(⟨0, by decide⟩, (-1 : Int))]
+    | 11 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+private def sg2_k1_colN_int : Fin 12 → List (Fin 12 × Int) :=
+  fun i : Fin 12 => match i.val with
+    | 0 => [(⟨10, by decide⟩, (1 : Int))]
+    | 1 => [(⟨11, by decide⟩, (1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨6, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨7, by decide⟩, (-1 : Int)), (⟨9, by decide⟩, (-1 : Int))]
+    | 6 => [(⟨2, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 7 => [(⟨3, by decide⟩, (1 : Int)), (⟨5, by decide⟩, (1 : Int))]
+    | 8 => [(⟨4, by decide⟩, (1 : Int))]
+    | 9 => [(⟨5, by decide⟩, (1 : Int))]
+    | 10 => [(⟨0, by decide⟩, (-1 : Int))]
+    | 11 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(sg2) ≥ 6` (unimodular `12 × 12` Koszul `K₁`). -/
+theorem sg2_rank_ge_6 {K : Type} [CField K] : RankGE K (liftInt K sg2) 6 :=
+  rankGE_sparse_koszul_m0_charNe sg2 1 (intToRing_one_ne_zero K)
+    (fun i : Fin 12 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | 9 => ⟨2, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 12 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨3, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+    (fun i : Fin 12 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | 9 => ⟨2, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 12 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨3, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+    sg2_k1_rowM_int sg2_k1_colN_int (by decide)
+
+private def wg2_k1_rowM_int : Fin 12 → List (Fin 12 × Int) :=
+  fun i : Fin 12 => match i.val with
+    | 0 => [(⟨10, by decide⟩, (-1 : Int))]
+    | 1 => [(⟨11, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-1 : Int)), (⟨9, by decide⟩, (1 : Int))]
+    | 4 => [(⟨8, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨9, by decide⟩, (-1 : Int))]
+    | 6 => [(⟨2, by decide⟩, (1 : Int))]
+    | 7 => [(⟨3, by decide⟩, (1 : Int))]
+    | 8 => [(⟨2, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 9 => [(⟨3, by decide⟩, (1 : Int)), (⟨5, by decide⟩, (1 : Int))]
+    | 10 => [(⟨0, by decide⟩, (-1 : Int))]
+    | 11 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+private def wg2_k1_colN_int : Fin 12 → List (Fin 12 × Int) :=
+  fun i : Fin 12 => match i.val with
+    | 0 => [(⟨10, by decide⟩, (-1 : Int))]
+    | 1 => [(⟨11, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨6, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨7, by decide⟩, (-1 : Int)), (⟨9, by decide⟩, (-1 : Int))]
+    | 6 => [(⟨2, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (-1 : Int))]
+    | 7 => [(⟨3, by decide⟩, (1 : Int)), (⟨5, by decide⟩, (-1 : Int))]
+    | 8 => [(⟨4, by decide⟩, (1 : Int))]
+    | 9 => [(⟨5, by decide⟩, (1 : Int))]
+    | 10 => [(⟨0, by decide⟩, (-1 : Int))]
+    | 11 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(wg2) ≥ 6` (unimodular `12 × 12` Koszul `K₁`). -/
+theorem wg2_rank_ge_6 {K : Type} [CField K] : RankGE K (liftInt K wg2) 6 :=
+  rankGE_sparse_koszul_m0_charNe wg2 1 (intToRing_one_ne_zero K)
+    (fun i : Fin 12 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | 9 => ⟨2, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 12 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨3, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+    (fun i : Fin 12 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | 9 => ⟨2, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 12 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨3, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨3, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+    wg2_k1_rowM_int wg2_k1_colN_int (by decide)
+
+private def ss2_k1_rowM_int : Fin 9 → List (Fin 9 × Int) :=
+  fun i : Fin 9 => match i.val with
+    | 0 => [(⟨8, by decide⟩, (1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (-1 : Int)), (⟨7, by decide⟩, (1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨2, by decide⟩, (1 : Int))]
+    | 5 => [(⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨2, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 7 => [(⟨0, by decide⟩, (-1 : Int)), (⟨3, by decide⟩, (-1 : Int))]
+    | 8 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+private def ss2_k1_colN_int : Fin 9 → List (Fin 9 × Int) :=
+  fun i : Fin 9 => match i.val with
+    | 0 => [(⟨8, by decide⟩, (1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨5, by decide⟩, (-1 : Int)), (⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨2, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 5 => [(⟨0, by decide⟩, (-1 : Int)), (⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨4, by decide⟩, (1 : Int))]
+    | 7 => [(⟨0, by decide⟩, (-1 : Int))]
+    | 8 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(ss2) ≥ 5` (unimodular `9 × 9` Koszul `K₁`). -/
+theorem ss2_rank_ge_5 {K : Type} [CField K] : RankGE K (liftInt K ss2) 5 :=
+  rankGE_sparse_koszul_m0_charNe ss2 1 (intToRing_one_ne_zero K)
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨3, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+    ss2_k1_rowM_int ss2_k1_colN_int (by decide)
+
+private def sw2_k1_rowM_int : Fin 9 → List (Fin 9 × Int) :=
+  fun i : Fin 9 => match i.val with
+    | 0 => [(⟨8, by decide⟩, (1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (1 : Int)), (⟨7, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨2, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨2, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 7 => [(⟨0, by decide⟩, (1 : Int)), (⟨3, by decide⟩, (-1 : Int))]
+    | 8 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+private def sw2_k1_colN_int : Fin 9 → List (Fin 9 × Int) :=
+  fun i : Fin 9 => match i.val with
+    | 0 => [(⟨8, by decide⟩, (1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨5, by decide⟩, (-1 : Int)), (⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨2, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨0, by decide⟩, (1 : Int)), (⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨4, by decide⟩, (1 : Int))]
+    | 7 => [(⟨0, by decide⟩, (1 : Int))]
+    | 8 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(sw2) ≥ 5` (unimodular `9 × 9` Koszul `K₁`). -/
+theorem sw2_rank_ge_5 {K : Type} [CField K] : RankGE K (liftInt K sw2) 5 :=
+  rankGE_sparse_koszul_m0_charNe sw2 1 (intToRing_one_ne_zero K)
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨3, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+    sw2_k1_rowM_int sw2_k1_colN_int (by decide)
+
+private def ww2_k1_rowM_int : Fin 9 → List (Fin 9 × Int) :=
+  fun i : Fin 9 => match i.val with
+    | 0 => [(⟨8, by decide⟩, (-1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (1 : Int)), (⟨7, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨2, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨2, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 7 => [(⟨0, by decide⟩, (1 : Int)), (⟨3, by decide⟩, (1 : Int))]
+    | 8 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+private def ww2_k1_colN_int : Fin 9 → List (Fin 9 × Int) :=
+  fun i : Fin 9 => match i.val with
+    | 0 => [(⟨8, by decide⟩, (-1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (1 : Int))]
+    | 2 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨5, by decide⟩, (-1 : Int)), (⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨2, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (1 : Int))]
+    | 5 => [(⟨0, by decide⟩, (-1 : Int)), (⟨3, by decide⟩, (1 : Int))]
+    | 6 => [(⟨4, by decide⟩, (1 : Int))]
+    | 7 => [(⟨0, by decide⟩, (1 : Int))]
+    | 8 => [(⟨1, by decide⟩, (-1 : Int))]
+    | _ => []
+/-- Over ANY field `K`, `R_K(ww2) ≥ 5` (unimodular `9 × 9` Koszul `K₁`). -/
+theorem ww2_rank_ge_5 {K : Type} [CField K] : RankGE K (liftInt K ww2) 5 :=
+  rankGE_sparse_koszul_m0_charNe ww2 1 (intToRing_one_ne_zero K)
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨3, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
+    ww2_k1_rowM_int ww2_k1_colN_int (by decide)
 
 /-! ## 4. Kernel-Checked Rank Witnesses (`F2`, `F3`, and Dyadic `Q`) -/
 
@@ -770,6 +1026,12 @@ theorem kg3_f3_hasRank_14 : HasRank F3 (mapTensor intToF3 kg3) 14 :=
 theorem kk3_char2_drop :
     HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F3 (mapTensor intToF3 kk3) 9 :=
   ⟨kk3_f2_hasRank_8, kk3_f3_rank_ge_9⟩
+
+/-- **Category A Exact `F2` Rank Closure (`kk3_f2_exact_rank_8`)**:
+100% kernel-verified exact rank over `F2`: `R_{F2}(kk3) = 8` (8×8 flattening + explicit rank-8 witness). -/
+theorem kk3_f2_exact_rank_8 :
+    HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F2 (mapTensor intToF2 kk3) 8 :=
+  ⟨kk3_f2_hasRank_8, kk3_f2_rank_ge_8⟩
 
 /-- **Category A Exact `F3` Rank Closure (`uk3_f3_exact_rank_10`)**:
 100% kernel-verified exact rank over `F3`: `R_{F3}(uk3) = 10` (peeling + Koszul `K₁` + explicit rank-10 scheme). -/

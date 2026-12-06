@@ -2,43 +2,50 @@
 
 Concise handoff guide for integrating this Category B result into
 `https://github.com/hipotures/machina-mundi` (`../machina-mundi/` was kept strictly
-read-only during Phases B1–B3.5).
+read-only during Phases B1–B3.6).
 
-## 1. Upload Heavy LRAT Proof Bundle & Reserve Zenodo Dataset DOI
+## 1. Upload Heavy LRAT Proof Bundle & Publish Zenodo Dataset DOI
 
 1. Upload the verified local bundle `work/zenodo_bundle/` (`29` SHA-256-indexed
    payload files + `SHA256SUMS` + generated `ZENODO_FILENAME_MAP.json`;
    `27.14 GB < 50 GB`) as a **DRAFT** Zenodo Dataset record using the safe
-   streaming uploader:
+   streaming uploader (never put tokens on the command line or shell history —
+   read interactively via `read -rs`):
    ```bash
-   export ZENODO_TOKEN='<your-production-token>'
-   python3 tools/upload_zenodo_bundle.py --bundle work/zenodo_bundle
+   read -rs ZENODO_TOKEN && export ZENODO_TOKEN
+   python3 tools/upload_zenodo_bundle.py --bundle work/zenodo_bundle --deposition-id 24905754 --chunk-mb 1024 --parallel 8
    ```
    The script pre-fills CC0 1.0 metadata, ORCID `0009-0006-6148-2965`, and
    `related_identifiers` (`isSupplementTo` -> `10.5281/zenodo.24588312`), sets
    `prereserve_doi: true`, verifies MD5 + size after every `PUT`, and prints
    the reserved DOI and draft URL without auto-publishing.
-2. Reserved Zenodo Dataset DOI (already updated in `paper/paper.tex`):
+2. Reserved Zenodo Dataset DOI (already pinned in `paper/paper.tex` and
+   `paper/references.bib` as `@misc{Mar26data}`):
    ```latex
    \newcommand{\zenododatasetdoi}{10.5281/zenodo.24905754}
    ```
-   (Draft URL: `https://zenodo.org/deposit/24905754`; if upload is interrupted, resume with `--deposition-id 24905754`.)
+   (Draft URL: `https://zenodo.org/deposit/24905754`.)
 3. Recompile `paper/paper.pdf` and run the hardened audit with `--strict-doi`:
    ```bash
    python3 tools/audit_paper.py --clean-aux --strict-doi
    ```
-4. Inspect the draft on Zenodo in the browser and publish manually when ready.
+4. **IMPORTANT — Publish Zenodo draft `24905754` BEFORE publishing the GitHub
+   release or distributing `paper.pdf`**, so that `https://doi.org/10.5281/zenodo.24905754`
+   resolves immediately for every reader. Once the preprint / GitHub release DOI
+   is minted, add it to the Zenodo dataset record's `related_identifiers`
+   (e.g., `isSupplementTo` -> the new release/preprint DOI alongside the Machina
+   Mundi concept DOI `10.5281/zenodo.24588312`).
 
 ## 2. Copy Files into `../machina-mundi/`
 
-Choose a result slug, e.g. `results/structured-matrix-products-lower-bounds/`:
+Choose the result slug `results/structured-matrix-products-lower-bounds/`:
 
-1. **Preprint & lightweight data (`< 2 MB` total in Git):**
+1. **Preprint & lightweight data (`2.17 MiB` total in Git):**
    - Copy `paper/paper.tex`, `paper/references.bib`, `paper/paper.pdf` into
      `../machina-mundi/results/structured-matrix-products-lower-bounds/`.
-   - Copy `runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/` (`1.67 MB`,
-     `17` files: `bundle_manifest.json`, `specs/*.json`, `witnesses/*.json`,
-     `SHA256SUMS`, `ZENODO_SHA256SUMS`) into
+   - Copy `runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/` (`2.17 MiB`,
+     `19` files: `bundle_manifest.json`, `algebraic_py_certificates.json`,
+     `specs/*.json`, `witnesses/*.json`, `SHA256SUMS`, `ZENODO_SHA256SUMS`) into
      `../machina-mundi/results/structured-matrix-products-lower-bounds/data/`.
 2. **Verifier, generators, and audit scripts:**
    - Copy `tools/verify_proof_bundle.py` ->
@@ -46,23 +53,24 @@ Choose a result slug, e.g. `results/structured-matrix-products-lower-bounds/`:
      (pure Python 3 stdlib, zero third-party deps), together with
      `code/structured_tensors.py`, `code/peeling.py`, and
      `code/sat_tensor_rank.py` into `src/`.
-   - Copy `tools/generate_lean_certificates.py`, `tools/audit_lean.py`, and
-     `tools/audit_paper.py` into `src/` (or `scripts/`), updating the repo-relative
-     paths (`REPO_ROOT`, `FORMAL_DIR`, `PAPER_DIR`, JSON paths, and `q_dir` for
-     `flip-cpd` schemes) to match the `../machina-mundi/` directory layout.
+   - Copy `tools/generate_lean_certificates.py`, `tools/export_py_certificates.py`,
+     `tools/audit_lean.py`, and `tools/audit_paper.py` into `src/` (or `scripts/`),
+     updating the repo-relative paths (`REPO_ROOT`, `FORMAL_DIR`, `PAPER_DIR`,
+     JSON paths, and `q_dir` for `flip-cpd` schemes) to match the
+     `../machina-mundi/` directory layout.
 3. **Lean 4.36.0 formalization (zero Mathlib, drop-in compatible):**
    - Confirm `../machina-mundi/lean/lean-toolchain` matches
      `leanprover/lean4:v4.36.0` (identical to `formal/lean-toolchain`).
    - Copy `formal/StructuredMM/LowerBounds.lean` and
      `formal/StructuredMM/LowerBounds/` (`Algebra.lean`, `Reductions.lean`,
      `CNFSoundness.lean`, `StructuredTensors.lean`, `Certificates.lean`;
-     `5,712` total lines across `8` `.lean` files including `Audit.lean` and
+     `6,215` total lines across `8` `.lean` files including `Audit.lean` and
      root imports) into `../machina-mundi/lean/StructuredMM/`.
    - Add `import StructuredMM.LowerBounds` to `../machina-mundi/lean/StructuredMM.lean`
-     and append the `78` `#print axioms` lines from `formal/Audit.lean` to
+     and append the `104` `#print axioms` lines from `formal/Audit.lean` to
      `../machina-mundi/lean/Audit.lean`.
    - Verify inside `../machina-mundi/lean/`:
-     - `lake build` (`+11.34s` cold build for `LowerBounds`)
+     - `lake build` (`+12.35s` cold build for `LowerBounds`)
      - `python3 ../scripts/check_forbidden.py`
      - `python3 ../scripts/check_axioms.py`
 
@@ -73,12 +81,14 @@ Separate the two CI modes cleanly using the exact `--bundle` CLI flag of
 
 - **Mode A — Offline Git-only check (zero external downloads, runs on every PR):**
   Verifies `SHA256SUMS`, `bundle_manifest.json`, all `6` JSON witnesses in
-  `data/witnesses/`, and all `27` algebraic peeling certificates in group `G1`
-  (`thm1_algebraic_peeling`) using only the committed `1.67 MB` `data/` mirror:
+  `data/witnesses/`, all `27` algebraic peeling/Koszul certificates in group `G1`
+  (`thm1_algebraic_peeling`), AND all `46` serialized algebraic/Koszul/peeling
+  certificates in `data/algebraic_py_certificates.json` (`--verify-py-certs`,
+  `0.15s` wall) using only the committed `2.17 MiB` `data/` mirror:
   ```bash
   python3 results/structured-matrix-products-lower-bounds/src/verify_proof_bundle.py \
     --bundle results/structured-matrix-products-lower-bounds/data \
-    --only thm1_algebraic_peeling --workers 2
+    --only thm1_algebraic_peeling --verify-py-certs --workers 2
   ```
 - **Mode B — Fast `G4` LRAT smoke test (`0.786s` wall, requires `lrat-check` + `17.2 MB` `G4` archive):**
   When `lrat-check` and the `17.2 MB` `thm4_kt3_and_kk3/proofs.tar` archive

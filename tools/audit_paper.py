@@ -52,7 +52,8 @@ LOG_PATH = PAPER_DIR / "paper.log"
 SCORECARD_JSON = REPO_ROOT / "runs/2026-12-06-final-surgical-closers/results/final_frozen_scorecard.json"
 MANIFEST_JSON = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/bundle_manifest.json"
 REPLAY_JSON = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/replay_verification_report.json"
-LEAN_JSON = REPO_ROOT / "runs/2026-12-06-phase-b35-revision-pass/results/lean_audit_v2.json"
+LEAN_JSON = REPO_ROOT / "runs/2026-12-06-phase-b36-final-polish/results/lean_audit_v3.json"
+PY_CERTS_JSON = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/algebraic_py_certificates.json"
 FORMAL_DIR = REPO_ROOT / "formal"
 
 STANDARD_AXIOMS: Set[str] = {"propext", "Classical.choice", "Quot.sound"}
@@ -60,6 +61,8 @@ OVERFULL_THRESHOLD_PT = 1.0
 
 
 def check1_latex_build_and_log(clean_aux: bool = False) -> Dict[str, object]:
+    # Always purge stale .aux/.bbl/.out before compiling so cleveref/aliascnt labels stay fresh
+    subprocess.run(["latexmk", "-C", "paper.tex"], cwd=PAPER_DIR, capture_output=True, text=True)
     res = subprocess.run(
         ["latexmk", "-pdf", "-g", "-interaction=nonstopmode", "paper.tex"],
         cwd=PAPER_DIR,
@@ -121,6 +124,39 @@ def _decompress_pdf_objects(pdf_bytes: bytes) -> bytes:
         except Exception:
             pass
     return b"\n".join(chunks)
+
+
+def _extract_pdf_text(pdf_path: Path) -> Tuple[str, str]:
+    """Extract readable text from PDF via `pdftotext` if available, else pure-Python stream parser."""
+    if shutil.which("pdftotext"):
+        res = subprocess.run(["pdftotext", str(pdf_path), "-"], capture_output=True, text=True, check=True)
+        return "pdftotext", re.sub(r"\s+", " ", res.stdout)
+    raw = pdf_path.read_bytes()
+    chunks: List[str] = []
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw, re.DOTALL):
+        try:
+            dec = zlib.decompress(m.group(1))
+        except Exception:
+            dec = m.group(1)
+        for bt in re.finditer(rb"BT(.*?)ET", dec, re.DOTALL):
+            body = bt.group(1)
+            out: List[str] = []
+            for tok in re.finditer(rb"\((?:\\.|[^\\()])*\)|-?\d+(?:\.\d+)?|\b(?:Td|TD|T\*|Tm)\b", body):
+                b = tok.group(0)
+                if b.startswith(b"("):
+                    s = b[1:-1].replace(b"\\(", b"(").replace(b"\\)", b")").replace(b"\\\\", b"\\")
+                    out.append(s.decode("latin1", errors="ignore"))
+                elif b in (b"Td", b"TD", b"T*", b"Tm"):
+                    out.append(" ")
+                else:
+                    try:
+                        if float(b) <= -180:
+                            out.append(" ")
+                    except ValueError:
+                        pass
+            if out:
+                chunks.append("".join(out))
+    return "python-pdf-text", re.sub(r"\s+", " ", " ".join(chunks))
 
 
 def check2_pdf_fonts_and_metadata() -> Dict[str, object]:
@@ -189,6 +225,18 @@ def check2_pdf_fonts_and_metadata() -> Dict[str, object]:
     missing_meta = [k for k in ("Title", "Author", "Keywords") if not meta.get(k)]
     assert not missing_meta, f"Empty PDF metadata fields: {missing_meta}"
 
+    # 2c. PDF Text Regression Check (cleveref Proposition labels must not render as Theorem!)
+    text_backend, pdf_text = _extract_pdf_text(PDF_PATH)
+    for forbidden in ("Theorem 2.1", "Theorem 4.1"):
+        assert forbidden not in pdf_text, (
+            f"cleveref regression in paper.pdf: found {forbidden!r} (should be Proposition)!"
+        )
+    prop_counts = {}
+    for req_prop in ("Proposition 2.1", "Proposition 4.1"):
+        cnt = len(re.findall(re.escape(req_prop), pdf_text))
+        assert cnt >= 2, f"Expected >= 2 occurrences of {req_prop!r} in paper.pdf, found {cnt}"
+        prop_counts[req_prop] = cnt
+
     return {
         "font_backend": font_backend,
         "font_count": font_count,
@@ -196,6 +244,9 @@ def check2_pdf_fonts_and_metadata() -> Dict[str, object]:
         "type3_fonts": type3_count,
         "meta_backend": meta_backend,
         "metadata": meta,
+        "text_backend": text_backend,
+        "proposition_label_counts": prop_counts,
+        "forbidden_theorem_labels_found": 0,
     }
 
 
@@ -231,6 +282,14 @@ def check4_numeric_ground_truth() -> Dict[str, object]:
     sc = json.loads(SCORECARD_JSON.read_text())
     rp = json.loads(REPLAY_JSON.read_text())
     la = json.loads(LEAN_JSON.read_text())
+    pyc = json.loads(PY_CERTS_JSON.read_text())
+
+    # Index serialized Py Q-certificates (e.g., kg4_f2_q proving LB_Q(kg4) = 27 via mod-2 det_Z != 0)
+    py_q_lbs: Dict[str, int] = {}
+    for cert in pyc["certificates"]:
+        if "Q" in cert["fields_certified"]:
+            fam = cert["family"]
+            py_q_lbs[fam] = max(py_q_lbs.get(fam, 0), int(cert["total_lb"]))
 
     # 1. Verify all 57 rows across n=2, 3, 4 (all 6 numeric columns including LB_Q)
     total_rows_checked = 0
@@ -244,8 +303,8 @@ def check4_numeric_ground_truth() -> Dict[str, object]:
             fam = row["family"]
             assert fam in parsed, f"Missing {fam} in {label}"
             got = parsed[fam]
-            exp_lb_q = row["ub_q"] - row.get("gap_q", 0) if "gap_q" in row else row["lb_f3"]
-            assert exp_lb_q == row["lb_f3"], f"Internal scorecard inconsistency on {fam}: lb_q={exp_lb_q} vs lb_f3={row['lb_f3']}"
+            base_lb_q = row["ub_q"] - row.get("gap_q", 0) if "gap_q" in row else row["lb_f3"]
+            exp_lb_q = max(base_lb_q, py_q_lbs.get(fam, 0))
             exp = (row["lb_f2"], row["lb_f3"], exp_lb_q, row["lb_z"], row["ub_z"], row["ub_q"])
             assert got == exp, f"{label} mismatch for {fam}: paper={got} vs json={exp}"
             total_rows_checked += 1
@@ -268,21 +327,24 @@ def check4_numeric_ground_truth() -> Dict[str, object]:
     ]
     for tag, tid in thm_order:
         rth = rp["theorems"][tid]
-        m_row = re.search(rf"^{re.escape(tag)}\s*&([^\n]+?)\\\\", arc_body, re.M)
+        m_row = re.search(rf"^(?:\\grp\{{{re.escape(tag)}\}}|{re.escape(tag)})\s*&([^\n]+?)\\\\", arc_body, re.M)
         assert m_row, f"Missing {tag} in tab:archive"
         cols = [c.strip() for c in re.split(r"(?<!\\)&", m_row.group(1))]
         # cols: [target, leaves+refs, conflicts, archive, replay CPU]
         leaves_tex = int(re.sub(r"[^0-9]", "", cols[1]))
         conf_tex = int(re.sub(r"[^0-9]", "", cols[2]))
-        cpu_tex = float(re.sub(r"[^0-9.]", "", cols[4]))
         exp_leaves = rth.get("n_leaves_verified", rth.get("cases_verified", 0))
         exp_conf = rth.get("total_conflicts", 0)
         exp_cpu = round(float(rth.get("replay_cpu_sec", 0.0)), 1)
         assert leaves_tex == exp_leaves, f"{tag} leaves mismatch: paper={leaves_tex} vs json={exp_leaves}"
         assert conf_tex == exp_conf, f"{tag} conflicts mismatch: paper={conf_tex} vs json={exp_conf}"
-        assert abs(cpu_tex - exp_cpu) < 1e-6, f"{tag} CPU mismatch: paper={cpu_tex} vs json={exp_cpu}"
+        if tag == "G1" and cols[4] in ("---", "--"):
+            assert exp_cpu == 0.0
+        else:
+            cpu_tex = float(re.sub(r"[^0-9.]", "", cols[4]))
+            assert abs(cpu_tex - exp_cpu) < 1e-6, f"{tag} CPU mismatch: paper={cpu_tex} vs json={exp_cpu}"
 
-    # 3. Verify headline prose numbers against ground-truth JSONs (including lean_audit_v2.json)
+    # 3. Verify headline prose numbers against ground-truth JSONs (including lean_audit_v3.json)
     tot_conf = rp["total_conflicts_replayed"]
     tot_leaves = rp["total_leaves_replayed"]
     assert tot_conf == 444_069_562 and tot_leaves == 1747
@@ -291,13 +353,14 @@ def check4_numeric_ground_truth() -> Dict[str, object]:
     lean_audit_sec = f"{la['build_and_axioms']['audit_lean_sec']:.3f}"
     lean_lines = la["forbidden_scan"]["total_lines"]
     lean_lines_tex = f"{lean_lines:,}".replace(",", "{,}")
+    lean_tensors = la["tensor_crosscheck"]["tensors_cross_checked"]
 
     required_substrings = [
         "444{,}069{,}562",
         "1{,}747",
         "27.139",
         "27.14",
-        "1.67",
+        "2.17",
         "98.65",
         "125.29",
         "15.95/16",
@@ -306,6 +369,8 @@ def check4_numeric_ground_truth() -> Dict[str, object]:
         lean_build_2dp,
         lean_audit_sec,
         lean_lines_tex,
+        f"{lean_tensors}/{lean_tensors}",
+        f"{pyc['n_certificates']}",
         "19/19",
         "13/19",
         "9/19",
@@ -342,7 +407,7 @@ def check5_lean_identifiers() -> Dict[str, object]:
     defined_set = set(re.findall(r"(?:theorem|def|abbrev|structure|inductive|class)\s+([A-Za-z0-9_']+)", lean_corpus))
     known_ids = audited_set | defined_set | STANDARD_AXIOMS
 
-    raw_lean_tokens = re.findall(r"\\lean\{([^}]+)\}", tex)
+    raw_lean_tokens = re.findall(r"\\lean(?:id)?\{([^}]+)\}", tex)
     checked_ids: Set[str] = set()
     unknown_ids: List[str] = []
     for raw in raw_lean_tokens:
@@ -413,11 +478,12 @@ def main() -> None:
         f"0 overfull > {OVERFULL_THRESHOLD_PT}pt (total={r1['overfull_total']})"
     )
 
-    print("=== [2/6] PDF Fonts (Zero Type-3) & Metadata Audit ===")
+    print("=== [2/6] PDF Fonts (Zero Type-3), Metadata & Proposition Label Audit ===")
     r2 = check2_pdf_fonts_and_metadata()
     print(
         f"  PASS: {r2['font_count']} fonts ({r2['font_subtypes']}, 0 Type 3 via {r2['font_backend']}); "
-        f"metadata Title/Author/Keywords present ({r2['meta_backend']})"
+        f"metadata Title/Author/Keywords present ({r2['meta_backend']}); "
+        f"labels {r2['proposition_label_counts']} verified ({r2['text_backend']})"
     )
 
     print("=== [3/6] Zenodo Dataset DOI Check ===")

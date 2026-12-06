@@ -85,6 +85,52 @@ def int_inv_unimodular(mat: List[List[int]]) -> List[List[int]]:
     return inv
 
 
+def find_submatrix_inv_f2(
+    entries: Dict[Tuple[int, int], int], n_rows: int, n_cols: int, target_rank: int
+) -> Tuple[List[int], List[int], List[List[int]], List[List[int]]]:
+    M = [[entries.get((r, c), 0) % 2 for c in range(n_cols)] for r in range(n_rows)]
+    A = [row[:] for row in M]
+    piv_cols: List[int] = []
+    r = 0
+    for c in range(n_cols):
+        piv = next((i for i in range(r, n_rows) if A[i][c] % 2 != 0), None)
+        if piv is None:
+            continue
+        A[r], A[piv] = A[piv], A[r]
+        for i in range(n_rows):
+            if i != r and A[i][c] != 0:
+                A[i] = [(A[i][j] ^ A[r][j]) for j in range(n_cols)]
+        piv_cols.append(c)
+        r += 1
+        if len(piv_cols) == target_rank:
+            break
+    assert len(piv_cols) == target_rank
+    B = [[M[i][c] for c in piv_cols] for i in range(n_rows)]
+    BT = [[B[i][j] for i in range(n_rows)] for j in range(target_rank)]
+    piv_rows: List[int] = []
+    r = 0
+    for c in range(n_rows):
+        piv = next((i for i in range(r, target_rank) if BT[i][c] % 2 != 0), None)
+        if piv is None:
+            continue
+        BT[r], BT[piv] = BT[piv], BT[r]
+        for i in range(target_rank):
+            if i != r and BT[i][c] != 0:
+                BT[i] = [(BT[i][j] ^ BT[r][j]) for j in range(n_rows)]
+        piv_rows.append(c)
+        r += 1
+        if len(piv_rows) == target_rank:
+            break
+    assert len(piv_rows) == target_rank
+    sub = [[M[i][c] for c in piv_cols] for i in piv_rows]
+    inv = gf_inv(sub, 2)
+    for i in range(target_rank):
+        for j in range(target_rank):
+            s = sum(sub[i][k] * inv[k][j] for k in range(target_rank)) % 2
+            assert s == (1 if i == j else 0)
+    return piv_rows, piv_cols, sub, inv
+
+
 def find_submatrix_inv_f3(
     entries: Dict[Tuple[int, int], int], n_rows: int, n_cols: int, target_rank: int
 ) -> Tuple[List[int], List[int], List[List[int]], List[List[int]]]:
@@ -661,49 +707,69 @@ def main() -> None:
         out.append("")
 
     # =========================================================================
-    # SECTION 3: F3, Int, and Q Flattening & Koszul K1 Lower-Bound Certificates
+    # SECTION 3: char ≠ 2 (hence F3, Int, Q) & F2 Flattening / Koszul K1 Certs
     # =========================================================================
-    out.append("/-! ## 3. `F3`, `Int`, and `Q` Flattening and Koszul `K₁` Lower-Bound Certificates -/")
+    out.append("/-! ## 3. `char K ≠ 2` (`F3`, `Int`, `Q`) & `F2` Flattening and Koszul `K₁` Certificates -/")
+    out.append("")
+    out.append("private theorem intToRing_F3_two_ne_zero : (intToRing F3).toFun 2 ≠ CRing.zero := by")
+    out.append("  rw [intToRing_F3_eq]; decide")
     out.append("")
 
-    # 3a. kt3 >= 6, kk3 >= 9 via mode-2 flattening over F3, Int, and Q
+    # 3a. kt3 >= 6, kk3 >= 9 over ANY field of char != 2 (M * N = 2 • I), plus F3, Int, Q corollaries
     for name, op, target_k in [("kt3", "kt", 6), ("kk3", "kk", 9)]:
         T = st.build_structured_tensor(op, 3)
         d0, d1, d2 = T.dims
         rows_d = {(c, a * d1 + b): v for (a, b, c), v in T.entries.items()}
-        pr, pc, sub, inv = find_submatrix_inv_f3(rows_d, d2, d0 * d1, target_k)
+        pr, pc, _, _ = find_submatrix_inv_f3(rows_d, d2, d0 * d1, target_k)
         sub_z = [[rows_d.get((r, c), 0) for c in pc] for r in pr]
         D_q, inv_z = int_scaled_inv(sub_z)
+        assert D_q == 2, f"Expected D=2 for {name}, got {D_q}"
         colA = [c // d1 for c in pc]
         colB = [c % d1 for c in pc]
-        out.append(f"private def {name}_flat_rowM : Fin {target_k} → List (Fin {target_k} × F3) :=")
-        out.append("  " + lean_sparse_f3_rows(sub, transpose=False).replace("\n", "\n  "))
-        out.append(f"private def {name}_flat_colN : Fin {target_k} → List (Fin {target_k} × F3) :=")
-        out.append("  " + lean_sparse_f3_rows(inv, transpose=True).replace("\n", "\n  "))
-        out.append(f"/-- Mode-2 flattening certificate over `F3`: `R_{{F3}}({name}) ≥ {target_k}`. -/")
-        out.append(f"theorem {name}_f3_rank_ge_{target_k} : RankGE F3 (mapTensor intToF3 {name}) {target_k} :=")
-        out.append(f"  rankGE_sparse_flat_m2_F3 {name}")
-        out.append(f"    {lean_fin_vec(pr, target_k, d2)}")
-        out.append(f"    {lean_fin_vec(colA, target_k, d0)}")
-        out.append(f"    {lean_fin_vec(colB, target_k, d1)}")
-        out.append(f"    {name}_flat_rowM {name}_flat_colN (by decide)")
-        out.append(f"/-- Integer rank lower bound via `intToF3`: `R_ℤ({name}) ≥ {target_k}`. -/")
-        out.append(f"theorem {name}_int_rank_ge_{target_k} : RankGE Int {name} {target_k} :=")
-        out.append(f"  rank_ge_of_hom intToF3 {name}_f3_rank_ge_{target_k}")
         out.append(f"private def {name}_flat_rowM_int : Fin {target_k} → List (Fin {target_k} × Int) :=")
         out.append("  " + lean_sparse_int_rows(sub_z, transpose=False).replace("\n", "\n  "))
         out.append(f"private def {name}_flat_colN_int : Fin {target_k} → List (Fin {target_k} × Int) :=")
         out.append("  " + lean_sparse_int_rows(inv_z, transpose=True).replace("\n", "\n  "))
-        out.append(f"/-- Direct rational mode-2 flattening certificate (`M * N = {D_q} • I`): `R_ℚ({name}) ≥ {target_k}`. -/")
-        out.append(f"theorem {name}_Q_rank_ge_{target_k} : RankGE Q (mapTensor intToQ {name}) {target_k} :=")
-        out.append(f"  rankGE_sparse_flat_m2_Q {name} {D_q} (by omega)")
+        out.append(f"/-- Mode-2 flattening certificate (`M * N = 2 • I`) over ANY field `K` with `char K ≠ 2`: `R_K({name}) ≥ {target_k}`. -/")
+        out.append(f"theorem {name}_charNe2_rank_ge_{target_k} {{K : Type}} [CField K]")
+        out.append(f"    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K {name}) {target_k} :=")
+        out.append(f"  rankGE_sparse_flat_m2_charNe {name} 2 h2")
         out.append(f"    {lean_fin_vec(pr, target_k, d2)}")
         out.append(f"    {lean_fin_vec(colA, target_k, d0)}")
         out.append(f"    {lean_fin_vec(colB, target_k, d1)}")
         out.append(f"    {name}_flat_rowM_int {name}_flat_colN_int (by decide)")
+        out.append(f"/-- Mode-2 flattening certificate over `F3`: `R_{{F3}}({name}) ≥ {target_k}`. -/")
+        out.append(f"theorem {name}_f3_rank_ge_{target_k} : RankGE F3 (mapTensor intToF3 {name}) {target_k} := by")
+        out.append(f"  rw [← liftInt_F3_eq]; exact {name}_charNe2_rank_ge_{target_k} intToRing_F3_two_ne_zero")
+        out.append(f"/-- Integer rank lower bound via `intToF3`: `R_ℤ({name}) ≥ {target_k}`. -/")
+        out.append(f"theorem {name}_int_rank_ge_{target_k} : RankGE Int {name} {target_k} :=")
+        out.append(f"  rank_ge_of_hom intToF3 {name}_f3_rank_ge_{target_k}")
+        out.append(f"/-- Direct rational mode-2 flattening certificate: `R_ℚ({name}) ≥ {target_k}`. -/")
+        out.append(f"theorem {name}_Q_rank_ge_{target_k} : RankGE Q (mapTensor intToQ {name}) {target_k} := by")
+        out.append(f"  rw [← liftInt_Q_eq]; exact {name}_charNe2_rank_ge_{target_k} (intToRing_Q_ne_zero 2 (by omega))")
         out.append("")
 
-    # 3b. kg3 >= 14 via 27x27 Koszul K1 (mode 0, dim 3) over F3, Int, and Q
+    # 3a-bis. kk3 >= 8 over F2 (8x8 mode-2 flattening mod 2)
+    Tkk = st.build_structured_tensor("kk", 3)
+    d0, d1, d2 = Tkk.dims
+    rows_kk = {(c, a * d1 + b): v for (a, b, c), v in Tkk.entries.items()}
+    pr2, pc2, sub2, inv2 = find_submatrix_inv_f2(rows_kk, d2, d0 * d1, 8)
+    colA2 = [c // d1 for c in pc2]
+    colB2 = [c % d1 for c in pc2]
+    out.append("private def kk3_f2_flat_rowM : Fin 8 → List (Fin 8 × Int) :=")
+    out.append("  " + lean_sparse_int_rows(sub2, transpose=False).replace("\n", "\n  "))
+    out.append("private def kk3_f2_flat_colN : Fin 8 → List (Fin 8 × Int) :=")
+    out.append("  " + lean_sparse_int_rows(inv2, transpose=True).replace("\n", "\n  "))
+    out.append("/-- Mode-2 flattening certificate (`8 × 8`) over `F2`: `R_{F2}(kk3) ≥ 8`. -/")
+    out.append("theorem kk3_f2_rank_ge_8 : RankGE F2 (mapTensor intToF2 kk3) 8 :=")
+    out.append("  rankGE_sparse_flat_m2_F2 kk3")
+    out.append(f"    {lean_fin_vec(pr2, 8, d2)}")
+    out.append(f"    {lean_fin_vec(colA2, 8, d0)}")
+    out.append(f"    {lean_fin_vec(colB2, 8, d1)}")
+    out.append("    kk3_f2_flat_rowM kk3_f2_flat_colN (by decide)")
+    out.append("")
+
+    # 3b. kg3 >= 14 via 27x27 Koszul K1 (mode 0, dim 3) over ANY field of char != 2
     def skew3_entries(u0: int, u1: int, u2: int) -> List[Tuple[int, int, int]]:
         return [(0, 1, -u2), (0, 2, u1), (1, 0, u2), (1, 2, -u0), (2, 0, -u1), (2, 1, u0)]
 
@@ -720,41 +786,37 @@ def main() -> None:
                         k1_kg_z[(i * d1 + b, j * d2 + c)] = val
                     if val % 3 != 0:
                         k1_kg[(i * d1 + b, j * d2 + c)] = val % 3
-    pr, pc, sub, inv = find_submatrix_inv_f3(k1_kg, 3 * d1, 3 * d2, 27)
+    pr, pc, _, _ = find_submatrix_inv_f3(k1_kg, 3 * d1, 3 * d2, 27)
     sub_z = [[k1_kg_z.get((r, c), 0) for c in pc] for r in pr]
     D_kg, inv_z = int_scaled_inv(sub_z)
+    assert D_kg == 2
     rI, rB = [r // d1 for r in pr], [r % d1 for r in pr]
     cJ, cC = [c // d2 for c in pc], [c % d2 for c in pc]
-    out.append("private def kg3_k1_rowM : Fin 27 → List (Fin 27 × F3) :=")
-    out.append("  " + lean_sparse_f3_rows(sub, transpose=False).replace("\n", "\n  "))
-    out.append("private def kg3_k1_colN : Fin 27 → List (Fin 27 × F3) :=")
-    out.append("  " + lean_sparse_f3_rows(inv, transpose=True).replace("\n", "\n  "))
-    out.append("/-- Koszul `K₁` (`27 × 27`, `d = 3`) certificate over `F3`: `R_{F3}(kg3) ≥ 14`. -/")
-    out.append("theorem kg3_f3_rank_ge_14 : RankGE F3 (mapTensor intToF3 kg3) 14 :=")
-    out.append("  rankGE_sparse_koszul_m0_F3 kg3")
-    out.append(f"    {lean_fin_vec(rI, 27, 3)}")
-    out.append(f"    {lean_fin_vec(rB, 27, 9)}")
-    out.append(f"    {lean_fin_vec(cJ, 27, 3)}")
-    out.append(f"    {lean_fin_vec(cC, 27, 9)}")
-    out.append("    kg3_k1_rowM kg3_k1_colN (by decide)")
-    out.append("/-- Integer rank lower bound via `intToF3`: `R_ℤ(kg3) ≥ 14`. -/")
-    out.append("theorem kg3_int_rank_ge_14 : RankGE Int kg3 14 :=")
-    out.append("  rank_ge_of_hom intToF3 kg3_f3_rank_ge_14")
     out.append("private def kg3_k1_rowM_int : Fin 27 → List (Fin 27 × Int) :=")
     out.append("  " + lean_sparse_int_rows(sub_z, transpose=False).replace("\n", "\n  "))
     out.append("private def kg3_k1_colN_int : Fin 27 → List (Fin 27 × Int) :=")
     out.append("  " + lean_sparse_int_rows(inv_z, transpose=True).replace("\n", "\n  "))
-    out.append(f"/-- Direct rational Koszul `K₁` (`27 × 27`, `M * N = {D_kg} • I`) certificate: `R_ℚ(kg3) ≥ 14`. -/")
-    out.append("theorem kg3_Q_rank_ge_14 : RankGE Q (mapTensor intToQ kg3) 14 :=")
-    out.append(f"  rankGE_sparse_koszul_m0_Q kg3 {D_kg} (by omega)")
+    out.append("/-- Koszul `K₁` (`27 × 27`, `M * N = 2 • I`) over ANY field `K` with `char K ≠ 2`: `R_K(kg3) ≥ 14`. -/")
+    out.append("theorem kg3_charNe2_rank_ge_14 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K kg3) 14 :=")
+    out.append("  rankGE_sparse_koszul_m0_charNe kg3 2 h2")
     out.append(f"    {lean_fin_vec(rI, 27, 3)}")
     out.append(f"    {lean_fin_vec(rB, 27, 9)}")
     out.append(f"    {lean_fin_vec(cJ, 27, 3)}")
     out.append(f"    {lean_fin_vec(cC, 27, 9)}")
     out.append("    kg3_k1_rowM_int kg3_k1_colN_int (by decide)")
+    out.append("/-- Koszul `K₁` certificate over `F3`: `R_{F3}(kg3) ≥ 14`. -/")
+    out.append("theorem kg3_f3_rank_ge_14 : RankGE F3 (mapTensor intToF3 kg3) 14 := by")
+    out.append("  rw [← liftInt_F3_eq]; exact kg3_charNe2_rank_ge_14 intToRing_F3_two_ne_zero")
+    out.append("/-- Integer rank lower bound via `intToF3`: `R_ℤ(kg3) ≥ 14`. -/")
+    out.append("theorem kg3_int_rank_ge_14 : RankGE Int kg3 14 :=")
+    out.append("  rank_ge_of_hom intToF3 kg3_f3_rank_ge_14")
+    out.append("/-- Direct rational Koszul `K₁` certificate: `R_ℚ(kg3) ≥ 14`. -/")
+    out.append("theorem kg3_Q_rank_ge_14 : RankGE Q (mapTensor intToQ kg3) 14 := by")
+    out.append("  rw [← liftInt_Q_eq]; exact kg3_charNe2_rank_ge_14 (intToRing_Q_ne_zero 2 (by omega))")
     out.append("")
 
-    # 3c. uk3_core >= 8 via 15x15 Koszul K1 (mode 1, dim 3) over F3, Int, and Q -> uk3 >= 10!
+    # 3c. uk3_core >= 8 -> uk3 >= 10 over ANY field of char != 2
     Tuk_z = zero_slice(st.build_structured_tensor("uk", 3), 0, 5)
     d0, _, d2 = Tuk_z.dims
     k1_uk_z: Dict[Tuple[int, int], int] = {}
@@ -768,51 +830,147 @@ def main() -> None:
                         k1_uk_z[(i * d0 + a, j * d2 + c)] = val
                     if val % 3 != 0:
                         k1_uk[(i * d0 + a, j * d2 + c)] = val % 3
-    pr, pc, sub, inv = find_submatrix_inv_f3(k1_uk, 3 * d0, 3 * d2, 15)
+    pr, pc, _, _ = find_submatrix_inv_f3(k1_uk, 3 * d0, 3 * d2, 15)
     sub_z = [[k1_uk_z.get((r, c), 0) for c in pc] for r in pr]
     D_uk, inv_z = int_scaled_inv(sub_z)
+    assert D_uk == 2
     rI, rA = [r // d0 for r in pr], [r % d0 for r in pr]
     cJ, cC = [c // d2 for c in pc], [c % d2 for c in pc]
-    out.append("private def uk3_core_k1_rowM : Fin 15 → List (Fin 15 × F3) :=")
-    out.append("  " + lean_sparse_f3_rows(sub, transpose=False).replace("\n", "\n  "))
-    out.append("private def uk3_core_k1_colN : Fin 15 → List (Fin 15 × F3) :=")
-    out.append("  " + lean_sparse_f3_rows(inv, transpose=True).replace("\n", "\n  "))
-    out.append("/-- Koszul `K₁` (`15 × 15`, mode 1, `d = 3`) certificate over `F3`: `R_{F3}(uk3_core) ≥ 8`. -/")
-    out.append("theorem uk3_core_f3_rank_ge_8 : RankGE F3 (mapTensor intToF3 uk3_core) 8 :=")
-    out.append("  rankGE_sparse_koszul_m1_F3 uk3_core")
-    out.append(f"    {lean_fin_vec(rI, 15, 3)}")
-    out.append(f"    {lean_fin_vec(rA, 15, 6)}")
-    out.append(f"    {lean_fin_vec(cJ, 15, 3)}")
-    out.append(f"    {lean_fin_vec(cC, 15, 9)}")
-    out.append("    uk3_core_k1_rowM uk3_core_k1_colN (by decide)")
-    out.append("/-- Combined peeling + Koszul `K₁` theorem over `F3`: `R_{F3}(uk3) ≥ 10`. -/")
-    out.append("theorem uk3_f3_rank_ge_10 : RankGE F3 (mapTensor intToF3 uk3) 10 := by")
-    out.append("  rw [← liftInt_F3_eq]")
-    out.append("  apply uk3_peel_to_uk3_core (K := F3) (r := 8)")
-    out.append("  rw [liftInt_F3_eq]")
-    out.append("  exact uk3_core_f3_rank_ge_8")
-    out.append("/-- Integer rank lower bound via `intToF3`: `R_ℤ(uk3) ≥ 10`. -/")
-    out.append("theorem uk3_int_rank_ge_10 : RankGE Int uk3 10 :=")
-    out.append("  rank_ge_of_hom intToF3 uk3_f3_rank_ge_10")
     out.append("private def uk3_core_k1_rowM_int : Fin 15 → List (Fin 15 × Int) :=")
     out.append("  " + lean_sparse_int_rows(sub_z, transpose=False).replace("\n", "\n  "))
     out.append("private def uk3_core_k1_colN_int : Fin 15 → List (Fin 15 × Int) :=")
     out.append("  " + lean_sparse_int_rows(inv_z, transpose=True).replace("\n", "\n  "))
-    out.append(f"/-- Direct rational Koszul `K₁` (`15 × 15`, `M * N = {D_uk} • I`) certificate: `R_ℚ(uk3_core) ≥ 8`. -/")
-    out.append("theorem uk3_core_Q_rank_ge_8 : RankGE Q (mapTensor intToQ uk3_core) 8 :=")
-    out.append(f"  rankGE_sparse_koszul_m1_Q uk3_core {D_uk} (by omega)")
+    out.append("/-- Koszul `K₁` (`15 × 15`, `M * N = 2 • I`) over ANY field `K` with `char K ≠ 2`: `R_K(uk3_core) ≥ 8`. -/")
+    out.append("theorem uk3_core_charNe2_rank_ge_8 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K uk3_core) 8 :=")
+    out.append("  rankGE_sparse_koszul_m1_charNe uk3_core 2 h2")
     out.append(f"    {lean_fin_vec(rI, 15, 3)}")
     out.append(f"    {lean_fin_vec(rA, 15, 6)}")
     out.append(f"    {lean_fin_vec(cJ, 15, 3)}")
     out.append(f"    {lean_fin_vec(cC, 15, 9)}")
     out.append("    uk3_core_k1_rowM_int uk3_core_k1_colN_int (by decide)")
+    out.append("/-- Combined peeling + Koszul `K₁` over ANY field `K` with `char K ≠ 2`: `R_K(uk3) ≥ 10`. -/")
+    out.append("theorem uk3_charNe2_rank_ge_10 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : RankGE K (liftInt K uk3) 10 :=")
+    out.append("  uk3_peel_to_uk3_core (K := K) (r := 8) (uk3_core_charNe2_rank_ge_8 h2)")
+    out.append("/-- Koszul `K₁` certificate over `F3`: `R_{F3}(uk3_core) ≥ 8`. -/")
+    out.append("theorem uk3_core_f3_rank_ge_8 : RankGE F3 (mapTensor intToF3 uk3_core) 8 := by")
+    out.append("  rw [← liftInt_F3_eq]; exact uk3_core_charNe2_rank_ge_8 intToRing_F3_two_ne_zero")
+    out.append("/-- Combined peeling + Koszul `K₁` theorem over `F3`: `R_{F3}(uk3) ≥ 10`. -/")
+    out.append("theorem uk3_f3_rank_ge_10 : RankGE F3 (mapTensor intToF3 uk3) 10 := by")
+    out.append("  rw [← liftInt_F3_eq]; exact uk3_charNe2_rank_ge_10 intToRing_F3_two_ne_zero")
+    out.append("/-- Integer rank lower bound via `intToF3`: `R_ℤ(uk3) ≥ 10`. -/")
+    out.append("theorem uk3_int_rank_ge_10 : RankGE Int uk3 10 :=")
+    out.append("  rank_ge_of_hom intToF3 uk3_f3_rank_ge_10")
+    out.append("/-- Direct rational Koszul `K₁` certificate: `R_ℚ(uk3_core) ≥ 8`. -/")
+    out.append("theorem uk3_core_Q_rank_ge_8 : RankGE Q (mapTensor intToQ uk3_core) 8 := by")
+    out.append("  rw [← liftInt_Q_eq]; exact uk3_core_charNe2_rank_ge_8 (intToRing_Q_ne_zero 2 (by omega))")
     out.append("/-- Combined peeling + Koszul `K₁` theorem directly over `Q`: `R_ℚ(uk3) ≥ 10`. -/")
     out.append("theorem uk3_Q_rank_ge_10 : RankGE Q (mapTensor intToQ uk3) 10 := by")
-    out.append("  rw [← liftInt_Q_eq]")
-    out.append("  apply uk3_peel_to_uk3_core (K := Q) (r := 8)")
-    out.append("  rw [liftInt_Q_eq]")
-    out.append("  exact uk3_core_Q_rank_ge_8")
+    out.append("  rw [← liftInt_Q_eq]; exact uk3_charNe2_rank_ge_10 (intToRing_Q_ne_zero 2 (by omega))")
     out.append("")
+
+    # =========================================================================
+    # SECTION 3d: Complete n=2 Classification (19/19 families over ANY field K!)
+    # =========================================================================
+    out.append("/-! ## 3d. Complete `n = 2` Arbitrary-Field (`[CField K]`) Lower-Bound Classification (19/19) -/")
+    out.append("")
+
+    # 10 lossless peeling closures to 0
+    for op, target_lb in [
+        ("uu", 4), ("ut", 4), ("kt", 1), ("ul", 5), ("uk", 3),
+        ("ug", 6), ("gt", 6), ("kg", 4), ("sk", 3), ("kk", 1),
+    ]:
+        T = st.build_structured_tensor(op, 2)
+        _, cost, steps, _ = peeling.recursive_lossless_peel(T, q=3)
+        assert cost == target_lb, f"{op}2 peel cost {cost} != {target_lb}"
+        cur = T
+        peel_calls = []
+        for s in steps:
+            zs, N = find_peel_z_and_inv(cur, s.mode_x, s.idx_x, s.mode_y, s.idxs_y)
+            peel_calls.append(emit_peel_step_apply(s.mode_x, s.idx_x, s.mode_y, s.idxs_y, zs, N, cur.dims))
+            cur = zero_slice(cur, s.mode_x, s.idx_x)
+        assert len(cur.entries) == 0
+        nested_expr = "0"
+        for s in reversed(steps):
+            nested_expr = f"({s.rank_r0} + {nested_expr})"
+        out.append(f"/-- Over ANY field `K`, `R_K({op}2) ≥ {target_lb}` (complete Winograd peeling closure). -/")
+        out.append(f"theorem {op}2_rank_ge_{target_lb} {{K : Type}} [CField K] : RankGE K (liftInt K {op}2) {target_lb} := by")
+        out.append(f"  change RankGE K (liftInt K {op}2) {nested_expr}")
+        for call in peel_calls:
+            out.append(f"  exact {call} (by")
+        out.append("    exact rankGE_zero _")
+        out.append("  " + ")" * len(peel_calls))
+        out.append("")
+
+    # 2 lossless peel (+2) + unimodular 3x3 mode-1 flattening closures (us2, uw2)
+    for op in ("us", "uw"):
+        T = st.build_structured_tensor(op, 2)
+        _, cost, steps, _ = peeling.recursive_lossless_peel(T, q=3)
+        assert cost == 2 and len(steps) == 1
+        s = steps[0]
+        zs, N = find_peel_z_and_inv(T, s.mode_x, s.idx_x, s.mode_y, s.idxs_y)
+        peel_call = emit_peel_step_apply(s.mode_x, s.idx_x, s.mode_y, s.idxs_y, zs, N, T.dims)
+        cur = zero_slice(T, s.mode_x, s.idx_x)
+        d0, d1, d2 = cur.dims
+        rows_m1 = {(b, a * d2 + c): v for (a, b, c), v in cur.entries.items()}
+        pr, pc, _, _ = find_submatrix_inv_f3(rows_m1, d1, d0 * d2, 3)
+        sub_z = [[rows_m1.get((r, c), 0) for c in pc] for r in pr]
+        D_u, inv_z = int_scaled_inv(sub_z)
+        assert D_u == 1
+        colA = [c // d2 for c in pc]
+        colC = [c % d2 for c in pc]
+        out.append(f"private def {op}2_core_rowM_int : Fin 3 → List (Fin 3 × Int) :=")
+        out.append("  " + lean_sparse_int_rows(sub_z, transpose=False).replace("\n", "\n  "))
+        out.append(f"private def {op}2_core_colN_int : Fin 3 → List (Fin 3 × Int) :=")
+        out.append("  " + lean_sparse_int_rows(inv_z, transpose=True).replace("\n", "\n  "))
+        out.append(f"/-- Over ANY field `K`, `R_K({op}2) ≥ 5` (lossless peel +2 and unimodular `3 × 3` mode-1 flattening). -/")
+        out.append(f"theorem {op}2_rank_ge_5 {{K : Type}} [CField K] : RankGE K (liftInt K {op}2) 5 := by")
+        out.append(f"  change RankGE K (liftInt K {op}2) (2 + 3)")
+        out.append(f"  exact {peel_call} (by")
+        out.append(f"    exact rankGE_sparse_flat_m1_charNe _ 1 (intToRing_one_ne_zero K)")
+        out.append(f"      {lean_fin_vec(pr, 3, d1)}")
+        out.append(f"      {lean_fin_vec(colA, 3, d0)}")
+        out.append(f"      {lean_fin_vec(colC, 3, d2)}")
+        out.append(f"      {op}2_core_rowM_int {op}2_core_colN_int (by decide)")
+        out.append("  )")
+        out.append("")
+
+    # 7 unimodular (D=1) Koszul K1 closures (st2, wt2, sg2, wg2, ss2, sw2, ww2)
+    for op, target_M, target_lb in [
+        ("st", 8, 4), ("wt", 8, 4), ("sg", 12, 6), ("wg", 12, 6),
+        ("ss", 9, 5), ("sw", 9, 5), ("ww", 9, 5),
+    ]:
+        T = st.build_structured_tensor(op, 2)
+        d0, d1, d2 = T.dims
+        assert d0 == 3
+        k1_z: Dict[Tuple[int, int], int] = {}
+        for b in range(d1):
+            for c in range(d2):
+                u = [T.entries.get((a, b, c), 0) for a in range(3)]
+                if any(u):
+                    for i, j, val in skew3_entries(*u):
+                        if val != 0:
+                            k1_z[(i * d1 + b, j * d2 + c)] = val
+        pr, pc, _, _ = find_submatrix_inv_f3({k: v % 3 for k, v in k1_z.items() if v % 3 != 0}, 3 * d1, 3 * d2, target_M)
+        sub_z = [[k1_z.get((r, c), 0) for c in pc] for r in pr]
+        D_k, inv_z = int_scaled_inv(sub_z)
+        assert D_k == 1
+        rI, rB = [r // d1 for r in pr], [r % d1 for r in pr]
+        cJ, cC = [c // d2 for c in pc], [c % d2 for c in pc]
+        out.append(f"private def {op}2_k1_rowM_int : Fin {target_M} → List (Fin {target_M} × Int) :=")
+        out.append("  " + lean_sparse_int_rows(sub_z, transpose=False).replace("\n", "\n  "))
+        out.append(f"private def {op}2_k1_colN_int : Fin {target_M} → List (Fin {target_M} × Int) :=")
+        out.append("  " + lean_sparse_int_rows(inv_z, transpose=True).replace("\n", "\n  "))
+        out.append(f"/-- Over ANY field `K`, `R_K({op}2) ≥ {target_lb}` (unimodular `{target_M} × {target_M}` Koszul `K₁`). -/")
+        out.append(f"theorem {op}2_rank_ge_{target_lb} {{K : Type}} [CField K] : RankGE K (liftInt K {op}2) {target_lb} :=")
+        out.append(f"  rankGE_sparse_koszul_m0_charNe {op}2 1 (intToRing_one_ne_zero K)")
+        out.append(f"    {lean_fin_vec(rI, target_M, 3)}")
+        out.append(f"    {lean_fin_vec(rB, target_M, d1)}")
+        out.append(f"    {lean_fin_vec(cJ, target_M, 3)}")
+        out.append(f"    {lean_fin_vec(cC, target_M, d2)}")
+        out.append(f"    {op}2_k1_rowM_int {op}2_k1_colN_int (by decide)")
+        out.append("")
 
     # =========================================================================
     # SECTION 4: Kernel-Checked Witnesses over F2, F3, and Q
@@ -883,6 +1041,12 @@ def main() -> None:
     out.append("theorem kk3_char2_drop :")
     out.append("    HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F3 (mapTensor intToF3 kk3) 9 :=")
     out.append("  ⟨kk3_f2_hasRank_8, kk3_f3_rank_ge_9⟩")
+    out.append("")
+    out.append("/-- **Category A Exact `F2` Rank Closure (`kk3_f2_exact_rank_8`)**:")
+    out.append("100% kernel-verified exact rank over `F2`: `R_{F2}(kk3) = 8` (8×8 flattening + explicit rank-8 witness). -/")
+    out.append("theorem kk3_f2_exact_rank_8 :")
+    out.append("    HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F2 (mapTensor intToF2 kk3) 8 :=")
+    out.append("  ⟨kk3_f2_hasRank_8, kk3_f2_rank_ge_8⟩")
     out.append("")
     out.append("/-- **Category A Exact `F3` Rank Closure (`uk3_f3_exact_rank_10`)**:")
     out.append("100% kernel-verified exact rank over `F3`: `R_{F3}(uk3) = 10` (peeling + Koszul `K₁` + explicit rank-10 scheme). -/")
