@@ -5,7 +5,7 @@ Deterministic Zenodo LRAT Proof Bundle Exporter (Phase B1 — Machina Mundi Comp
 Regenerates, verifies (`work/bin/lrat-check`), compresses (`zstd -9` on ASCII LRAT),
 and packages all 9 headline theorem groups across n = 2, 3, 4 into a self-contained,
 zero-trust replayable archive under `work/zenodo_bundle/` (plus a compact Git-ready
-metadata mirror for `conjectures/results/<slug>/data/`).
+metadata mirror for `machina-mundi/results/<slug>/data/`).
 
 Supports `--only <thm_id...>` for fast CI smoke tests (e.g. `--only thm9_kt4_f2_ge_12`).
 """
@@ -956,7 +956,7 @@ def write_bundle_readme(bundle_dir: Path, manifest: dict) -> None:
 
 **Author:** Andrzej Marszałek (Independent Researcher, ORCID [0009-0006-6148-2965](https://orcid.org/0009-0006-6148-2965))  
 **License:** CC0 1.0 Universal (Public Domain)  
-**Repository:** [https://github.com/hipotures/conjectures](https://github.com/hipotures/conjectures) (concept DOI `10.5281/zenodo.24588312`)  
+**Repository:** [https://github.com/hipotures/machina-mundi](https://github.com/hipotures/machina-mundi) (concept DOI `10.5281/zenodo.24588312`)  
 **Generated:** {manifest['generated_utc']}  
 **LRAT Format & Compression:** ASCII LRAT (`cadical 3.1.0 --lrat --binary=false --modelalllits=true`), verified by `lrat-check` (from `drat-trim`), compressed with `zstd -9` inside per-theorem `proofs.tar` containers.
 
@@ -1172,7 +1172,7 @@ def main() -> None:
             total_bundle_bytes += p.stat().st_size
     (bundle_dir / "SHA256SUMS").write_text("\n".join(sha_lines) + "\n")
 
-    # Optional compact Git-ready metadata mirror (for conjectures/results/<slug>/data/)
+    # Optional compact Git-ready metadata mirror (for machina-mundi/results/<slug>/data/)
     if args.compact_out is not None:
         cdir: Path = args.compact_out.resolve()
         if cdir.exists():

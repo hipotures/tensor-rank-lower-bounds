@@ -4,7 +4,7 @@ import StructuredMM.LowerBounds
 # Machina Mundi Category B Axiom Audit (`Audit.lean`)
 
 Prints the axiom dependencies of EVERY headline theorem in `StructuredMM.LowerBounds`.
-Verified by `tools/audit_lean.py` (matching `conjectures/scripts/check_axioms.py`):
+Verified by `tools/audit_lean.py` (matching `machina-mundi/scripts/check_axioms.py`):
 ONLY `{propext, Classical.choice, Quot.sound}` are permitted.
 -/
 

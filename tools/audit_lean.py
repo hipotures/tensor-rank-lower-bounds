@@ -2,8 +2,8 @@
 """
 Zero-Trust Machina Mundi Lean 4.36.0 Audit Harness (`tools/audit_lean.py`).
 
-Performs four independent checks matching `conjectures/scripts/check_forbidden.py`
-and `conjectures/scripts/check_axioms.py`:
+Performs four independent checks matching `machina-mundi/scripts/check_forbidden.py`
+and `machina-mundi/scripts/check_axioms.py`:
   1. Toolchain & Zero-Mathlib check (`formal/lean-toolchain` == `leanprover/lean4:v4.36.0`,
      no external dependencies in `formal/lakefile.toml`).
   2. Forbidden-construct scan across all `.lean` files in `formal/` (strip comments & strings,

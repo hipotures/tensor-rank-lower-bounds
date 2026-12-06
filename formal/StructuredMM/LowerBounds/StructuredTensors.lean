@@ -21,7 +21,7 @@ open CRing
 
 /-! ## 1. Exact Machina Mundi Structured Matrix Multiplication Definitions -/
 
-/-- Exact mirror of `StructuredMM.Kind` (`../conjectures/lean/StructuredMM/Basic.lean`). -/
+/-- Exact mirror of `StructuredMM.Kind` (`../machina-mundi/lean/StructuredMM/Basic.lean`). -/
 inductive Kind where
   | general
   | upper

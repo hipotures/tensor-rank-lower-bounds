@@ -1,7 +1,7 @@
-# Machina Mundi Integration Checklist (`../conjectures/`)
+# Machina Mundi Integration Checklist (`../machina-mundi/`)
 
 Concise handoff guide for integrating this Category B result into
-`https://github.com/hipotures/conjectures` (`../conjectures/` was kept strictly
+`https://github.com/hipotures/machina-mundi` (`../machina-mundi/` was kept strictly
 read-only during Phases B1–B3.5).
 
 ## 1. Upload Heavy LRAT Proof Bundle & Reserve Zenodo Dataset DOI
@@ -28,39 +28,39 @@ read-only during Phases B1–B3.5).
    ```
 4. Inspect the draft on Zenodo in the browser and publish manually when ready.
 
-## 2. Copy Files into `../conjectures/`
+## 2. Copy Files into `../machina-mundi/`
 
 Choose a result slug, e.g. `results/structured-matrix-products-lower-bounds/`:
 
 1. **Preprint & lightweight data (`< 2 MB` total in Git):**
    - Copy `paper/paper.tex`, `paper/references.bib`, `paper/paper.pdf` into
-     `../conjectures/results/structured-matrix-products-lower-bounds/`.
+     `../machina-mundi/results/structured-matrix-products-lower-bounds/`.
    - Copy `runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/` (`1.67 MB`,
      `17` files: `bundle_manifest.json`, `specs/*.json`, `witnesses/*.json`,
      `SHA256SUMS`, `ZENODO_SHA256SUMS`) into
-     `../conjectures/results/structured-matrix-products-lower-bounds/data/`.
+     `../machina-mundi/results/structured-matrix-products-lower-bounds/data/`.
 2. **Verifier, generators, and audit scripts:**
    - Copy `tools/verify_proof_bundle.py` ->
-     `../conjectures/results/structured-matrix-products-lower-bounds/src/verify_proof_bundle.py`
+     `../machina-mundi/results/structured-matrix-products-lower-bounds/src/verify_proof_bundle.py`
      (pure Python 3 stdlib, zero third-party deps), together with
      `code/structured_tensors.py`, `code/peeling.py`, and
      `code/sat_tensor_rank.py` into `src/`.
    - Copy `tools/generate_lean_certificates.py`, `tools/audit_lean.py`, and
      `tools/audit_paper.py` into `src/` (or `scripts/`), updating the repo-relative
      paths (`REPO_ROOT`, `FORMAL_DIR`, `PAPER_DIR`, JSON paths, and `q_dir` for
-     `flip-cpd` schemes) to match the `../conjectures/` directory layout.
+     `flip-cpd` schemes) to match the `../machina-mundi/` directory layout.
 3. **Lean 4.36.0 formalization (zero Mathlib, drop-in compatible):**
-   - Confirm `../conjectures/lean/lean-toolchain` matches
+   - Confirm `../machina-mundi/lean/lean-toolchain` matches
      `leanprover/lean4:v4.36.0` (identical to `formal/lean-toolchain`).
    - Copy `formal/StructuredMM/LowerBounds.lean` and
      `formal/StructuredMM/LowerBounds/` (`Algebra.lean`, `Reductions.lean`,
      `CNFSoundness.lean`, `StructuredTensors.lean`, `Certificates.lean`;
      `5,712` total lines across `8` `.lean` files including `Audit.lean` and
-     root imports) into `../conjectures/lean/StructuredMM/`.
-   - Add `import StructuredMM.LowerBounds` to `../conjectures/lean/StructuredMM.lean`
+     root imports) into `../machina-mundi/lean/StructuredMM/`.
+   - Add `import StructuredMM.LowerBounds` to `../machina-mundi/lean/StructuredMM.lean`
      and append the `78` `#print axioms` lines from `formal/Audit.lean` to
-     `../conjectures/lean/Audit.lean`.
-   - Verify inside `../conjectures/lean/`:
+     `../machina-mundi/lean/Audit.lean`.
+   - Verify inside `../machina-mundi/lean/`:
      - `lake build` (`+11.34s` cold build for `LowerBounds`)
      - `python3 ../scripts/check_forbidden.py`
      - `python3 ../scripts/check_axioms.py`
@@ -88,7 +88,7 @@ Separate the two CI modes cleanly using the exact `--bundle` CLI flag of
     --only thm4_kt3_and_kk3 --workers 2 --lrat-check /path/to/lrat-check
   ```
 
-## 4. Update Top-Level `../conjectures/README.md` & Cross-Link Zenodo Records
+## 4. Update Top-Level `../machina-mundi/README.md` & Cross-Link Zenodo Records
 
 1. Add a Category B row under **Structured matrix multiplication** linking to
    the PDF, TeX, Lean (`lean/StructuredMM/LowerBounds`), Python verifier,
