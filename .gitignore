@@ -39,6 +39,10 @@ paper/*.fdb_latexmk
 paper/*.bbl
 paper/*.blg
 
+# Local environment secrets (e.g. Zenodo API tokens)
+.env
+.env.*
+
 # OS / editor noise
 .DS_Store
 Thumbs.db

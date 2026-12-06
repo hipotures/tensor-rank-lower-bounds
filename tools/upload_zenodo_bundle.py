@@ -22,12 +22,14 @@ Security & safety guarantees:
 from __future__ import annotations
 
 import argparse
+import ast
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import html
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -247,6 +249,68 @@ def collect_and_validate_bundle(
     return manifest, file_records, filename_map_doc
 
 
+def discover_machina_mundi_links() -> list[dict[str, str]]:
+    """Read upstream Machina Mundi repo URL and concept DOI (read-only) if present."""
+    repo_url = "https://github.com/hipotures/machina-mundi"
+    concept_doi = "10.5281/zenodo.24588312"
+
+    mm_dir = Path(__file__).resolve().parents[2] / "machina-mundi"
+    zenodo_json = mm_dir / ".zenodo.json"
+    if zenodo_json.is_file():
+        try:
+            zdoc = json.loads(zenodo_json.read_text(encoding="utf-8"))
+            for rel in zdoc.get("related_identifiers", []) or []:
+                ident = str(rel.get("identifier", "")).strip()
+                if ident.startswith("https://github.com/"):
+                    repo_url = ident
+                    break
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    citation_cff = mm_dir / "CITATION.cff"
+    if citation_cff.is_file():
+        try:
+            cff_txt = citation_cff.read_text(encoding="utf-8")
+            m_doi = re.search(r"10\.5281/zenodo\.\d+", cff_txt)
+            if m_doi:
+                concept_doi = m_doi.group(0)
+        except OSError:
+            pass
+
+    links = [
+        {
+            "identifier": repo_url,
+            "relation": "isSupplementTo",
+            "resource_type": "software",
+        }
+    ]
+    if concept_doi:
+        links.append(
+            {
+                "identifier": concept_doi,
+                "relation": "isSupplementTo",
+                "resource_type": "software",
+            }
+        )
+    return links
+
+
+def verify_zero_non_stdlib_imports() -> list[str]:
+    """AST-verify that this script imports ONLY Python 3 standard-library modules."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    mods: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                mods.add(alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            mods.add(node.module.split(".")[0])
+    non_stdlib = sorted(mods - sys.stdlib_module_names)
+    if non_stdlib:
+        raise RuntimeError(f"Forbidden non-stdlib imports detected: {non_stdlib}")
+    return sorted(mods)
+
+
 def build_zenodo_metadata(manifest: dict, total_upload_bytes: int) -> dict:
     """Build pre-filled Machina Mundi Zenodo Dataset metadata from bundle_manifest.json."""
     theorems = manifest.get("theorems", {})
@@ -260,25 +324,26 @@ def build_zenodo_metadata(manifest: dict, total_upload_bytes: int) -> dict:
     compression = manifest.get("compression", "zstd-9")
 
     theorem_lines = []
-    for tid, info in theorems.items():
+    for idx, (tid, info) in enumerate(theorems.items(), 1):
         conflicts = int(info.get("total_conflicts", 0))
         stmt_html = html.escape(str(info.get("statement", "")))
         tid_html = html.escape(str(tid))
+        gtag = f"G{idx}"
         if info.get("kind") == "sat_lrat":
             theorem_lines.append(
-                f"<li><code>{tid_html}</code> ({conflicts:,} conflicts): {stmt_html}</li>"
+                f"<li><strong>{gtag}</strong> (<code>{tid_html}</code>, {conflicts:,} conflicts): {stmt_html}</li>"
             )
         else:
             n_cases = info.get("n_cases", 0)
             theorem_lines.append(
-                f"<li><code>{tid_html}</code> ({n_cases} algebraic peeling cases): {stmt_html}</li>"
+                f"<li><strong>{gtag}</strong> (<code>{tid_html}</code>, {n_cases} algebraic peeling cases): {stmt_html}</li>"
             )
 
     description_html = (
         "<p>Supplementary replayable LRAT proof archive for the Machina Mundi "
         "(Category B) paper <em>Machine-checked tensor rank lower bounds for small "
         "structured matrix products</em>. This archive contains "
-        f"{n_theorems} theorem groups ({n_peeling_theorems} algebraic Winograd corner "
+        f"{n_theorems} theorem groups (G1&ndash;G{n_theorems}: {n_peeling_theorems} algebraic Winograd corner "
         f"peeling chain + {n_sat_theorems} SAT/LRAT theorem packages), "
         f"{total_unsat_leaves:,} checked LRAT UNSAT leaf and cube-exhaustiveness proofs, "
         f"{total_conflicts:,} total CDCL conflicts, and {len(witnesses)} exact bilinear "
@@ -315,13 +380,7 @@ def build_zenodo_metadata(manifest: dict, total_upload_bytes: int) -> dict:
         "description": description_html,
         "license": "cc-zero",
         "prereserve_doi": True,
-        "related_identifiers": [
-            {
-                "identifier": "10.5281/zenodo.24588312",
-                "relation": "isSupplementTo",
-                "resource_type": "software",
-            }
-        ],
+        "related_identifiers": discover_machina_mundi_links(),
         "keywords": [
             "tensor rank",
             "structured matrix multiplication",
@@ -619,7 +678,9 @@ def main() -> int:
     upload_plan = sorted(file_records, key=lambda r: (r["size_bytes"], r["zenodo_filename"]))
 
     if args.dry_run:
+        stdlib_mods = verify_zero_non_stdlib_imports()
         curl_path = shutil.which("curl")
+        print(f"[DRY-RUN] Stdlib imports:  {len(stdlib_mods)} stdlib modules (0 third-party)")
         print(f"[DRY-RUN] Target API:      {api_base}")
         print(f"[DRY-RUN] Token env var:   {token_env} (not required for --dry-run)")
         print(f"[DRY-RUN] curl binary:     {curl_path or 'NOT FOUND'}")
