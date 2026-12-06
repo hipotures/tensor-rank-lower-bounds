@@ -14,16 +14,18 @@ Security & safety guarantees:
     and prints the reserved DOI and draft inspection URL for manual review.
   - Verifies local `SHA256SUMS` before any upload, checks Zenodo file-count
     (<= 100) and total-size (< 50 GB) caps, flattens nested paths cleanly with
-    `ZENODO_FILENAME_MAP.json`, supports idempotent resume via `--deposition-id`,
-    and asserts `remote_checksum == f"md5:{local_md5}"` and `remote_size == local_size`
-    after every file upload.
+    `ZENODO_FILENAME_MAP.json`, supports optional on-the-fly chunking
+    (`--chunk-mb`) with zero extra disk usage, supports concurrent uploads
+    (`--parallel`), supports idempotent resume via `--deposition-id`, and
+    asserts `remote_checksum == f"md5:{local_md5}"` and `remote_size == local_size`
+    after every file/chunk upload.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import html
 import json
@@ -34,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -49,6 +52,7 @@ ZENODO_MAX_FILES = 100
 ZENODO_MAX_BYTES = 50_000_000_000  # 50 GB (decimal) free dataset cap
 FILENAME_MAP_NAME = "ZENODO_FILENAME_MAP.json"
 HASH_CHUNK_BYTES = 4 * 1024 * 1024  # 4 MiB streaming chunks
+PIPE_CHUNK_BYTES = 1 * 1024 * 1024  # 1 MiB pipe chunks for sliced uploads
 
 
 def format_bytes(n: int) -> str:
@@ -60,6 +64,20 @@ def format_bytes(n: int) -> str:
     if n >= 1_000:
         return f"{n / 1_000:.2f} KB"
     return f"{n} B"
+
+
+def format_eta(seconds: float) -> str:
+    """Format an ETA duration cleanly."""
+    if seconds <= 0 or seconds > 100 * 3600:
+        return "--"
+    sec = int(seconds)
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    if h > 0:
+        return f"{h}h{m:02d}m"
+    if m > 0:
+        return f"{m}m{s:02d}s"
+    return f"{s}s"
 
 
 def map_relative_path_to_flat_name(rel_path: str) -> str:
@@ -99,28 +117,75 @@ def parse_sha256sums(path: Path) -> dict[str, str]:
     return entries
 
 
-def hash_file_sha256_and_md5(path: Path) -> tuple[int, str, str]:
-    """Stream a file once and return `(size_bytes, sha256_hex, md5_hex)`."""
-    sha = hashlib.sha256()
-    md5 = hashlib.md5()
+def hash_file_with_optional_chunks(
+    path: Path, chunk_bytes: int
+) -> tuple[int, str, str, list[dict]]:
+    """Single-pass streaming SHA-256 + MD5 of a file, plus per-chunk MD5/SHA-256 if split."""
+    full_sha = hashlib.sha256()
+    full_md5 = hashlib.md5()
+    file_size = path.stat().st_size
+    do_split = chunk_bytes > 0 and file_size > chunk_bytes
+
+    parts: list[dict] = []
+    part_sha = hashlib.sha256()
+    part_md5 = hashlib.md5()
+    part_offset = 0
+    part_len = 0
     total = 0
+
     with path.open("rb") as fh:
         while True:
-            chunk = fh.read(HASH_CHUNK_BYTES)
-            if not chunk:
+            to_read = HASH_CHUNK_BYTES
+            if do_split:
+                rem = chunk_bytes - part_len
+                if rem < to_read:
+                    to_read = rem
+            data = fh.read(to_read)
+            if not data:
                 break
-            total += len(chunk)
-            sha.update(chunk)
-            md5.update(chunk)
-    return total, sha.hexdigest(), md5.hexdigest()
+            total += len(data)
+            full_sha.update(data)
+            full_md5.update(data)
+            if do_split:
+                part_sha.update(data)
+                part_md5.update(data)
+                part_len += len(data)
+                if part_len == chunk_bytes:
+                    parts.append(
+                        {
+                            "part_index": len(parts),
+                            "offset": part_offset,
+                            "size_bytes": part_len,
+                            "md5": part_md5.hexdigest(),
+                            "sha256": part_sha.hexdigest(),
+                        }
+                    )
+                    part_offset += part_len
+                    part_len = 0
+                    part_sha = hashlib.sha256()
+                    part_md5 = hashlib.md5()
+
+    if do_split and part_len > 0:
+        parts.append(
+            {
+                "part_index": len(parts),
+                "offset": part_offset,
+                "size_bytes": part_len,
+                "md5": part_md5.hexdigest(),
+                "sha256": part_sha.hexdigest(),
+            }
+        )
+
+    assert total == file_size, f"Size changed while reading {path}: {total} != {file_size}"
+    return total, full_sha.hexdigest(), full_md5.hexdigest(), parts
 
 
 def collect_and_validate_bundle(
-    bundle_dir: Path, workers: int
+    bundle_dir: Path, workers: int, chunk_bytes: int = 0
 ) -> tuple[dict, list[dict], dict]:
-    """Validate local bundle structure, SHA256SUMS, sizes, and flat mapping.
+    """Validate local bundle structure, SHA256SUMS, sizes, and flat/chunked upload plan.
 
-    Returns `(manifest, file_records, filename_map_doc)`.
+    Returns `(manifest, upload_items, filename_map_doc)`.
     """
     if not bundle_dir.is_dir():
         raise FileNotFoundError(f"Bundle directory not found: {bundle_dir}")
@@ -165,74 +230,132 @@ def collect_and_validate_bundle(
             )
         seen_flat[flat] = rel
 
-    # Single-pass streaming SHA-256 + MD5 across files using threads (OpenSSL releases GIL).
+    # Single-pass streaming SHA-256 + MD5 (including per-chunk hashes if chunk_bytes > 0).
     t0 = time.monotonic()
     abs_paths = [bundle_dir / rel for rel in disk_files]
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        hash_results = list(pool.map(hash_file_sha256_and_md5, abs_paths))
+        hash_results = list(
+            pool.map(lambda p: hash_file_with_optional_chunks(p, chunk_bytes), abs_paths)
+        )
     elapsed = time.monotonic() - t0
 
-    file_records: list[dict] = []
+    upload_items: list[dict] = []
+    map_files_entries: list[dict] = []
     sha_mismatches: list[str] = []
-    for rel, (size_bytes, sha_hex, md5_hex) in zip(disk_files, hash_results):
+    used_zenodo_names: set[str] = {FILENAME_MAP_NAME}
+
+    for rel, (size_bytes, sha_hex, md5_hex, parts) in zip(disk_files, hash_results):
         if rel != "SHA256SUMS":
             exp = expected_sha256[rel]
             if sha_hex != exp:
                 sha_mismatches.append(f"{rel}: expected {exp}, got {sha_hex}")
-        file_records.append(
-            {
-                "relative_path": rel,
-                "zenodo_filename": map_relative_path_to_flat_name(rel),
-                "local_path": str(bundle_dir / rel),
-                "size_bytes": size_bytes,
-                "md5": md5_hex,
-                "sha256": sha_hex,
-            }
-        )
+
+        flat = map_relative_path_to_flat_name(rel)
+        local_path_str = str(bundle_dir / rel)
+
+        if not parts:
+            if flat in used_zenodo_names:
+                raise ValueError(f"Duplicate Zenodo filename: {flat}")
+            used_zenodo_names.add(flat)
+            upload_items.append(
+                {
+                    "relative_path": rel,
+                    "zenodo_filename": flat,
+                    "local_path": local_path_str,
+                    "offset": 0,
+                    "size_bytes": size_bytes,
+                    "is_slice": False,
+                    "md5": md5_hex,
+                    "sha256": sha_hex,
+                }
+            )
+            map_files_entries.append(
+                {
+                    "zenodo_filename": flat,
+                    "relative_path": rel,
+                    "size_bytes": size_bytes,
+                    "md5": md5_hex,
+                    "sha256": sha_hex,
+                }
+            )
+        else:
+            part_entries = []
+            for pinfo in parts:
+                part_name = f"{flat}.part{pinfo['part_index']:02d}"
+                if part_name in used_zenodo_names:
+                    raise ValueError(f"Duplicate Zenodo chunk filename: {part_name}")
+                used_zenodo_names.add(part_name)
+                upload_items.append(
+                    {
+                        "relative_path": f"{rel} [part {pinfo['part_index']:02d}/{len(parts) - 1:02d}]",
+                        "zenodo_filename": part_name,
+                        "local_path": local_path_str,
+                        "offset": pinfo["offset"],
+                        "size_bytes": pinfo["size_bytes"],
+                        "is_slice": True,
+                        "md5": pinfo["md5"],
+                        "sha256": pinfo["sha256"],
+                    }
+                )
+                part_entries.append(
+                    {
+                        "zenodo_filename": part_name,
+                        "offset": pinfo["offset"],
+                        "size_bytes": pinfo["size_bytes"],
+                        "md5": pinfo["md5"],
+                        "sha256": pinfo["sha256"],
+                    }
+                )
+            map_files_entries.append(
+                {
+                    "relative_path": rel,
+                    "size_bytes": size_bytes,
+                    "md5": md5_hex,
+                    "sha256": sha_hex,
+                    "parts": part_entries,
+                }
+            )
 
     if sha_mismatches:
         raise ValueError(
             "SHA256SUMS verification failed:\n  " + "\n  ".join(sha_mismatches)
         )
 
-    total_payload_bytes = sum(r["size_bytes"] for r in file_records)
+    total_payload_bytes = sum(item["size_bytes"] for item in upload_items)
+    restore_cmd = (
+        "python3 -c \"import json, pathlib, shutil; "
+        "m = json.load(open('ZENODO_FILENAME_MAP.json')); "
+        "[ (pathlib.Path(e['relative_path']).parent.mkdir(parents=True, exist_ok=True), "
+        "(lambda dst, ps: (open(dst, 'wb').close(), [shutil.copyfileobj(open(p['zenodo_filename'], 'rb'), open(dst, 'ab')) for p in ps], [pathlib.Path(p['zenodo_filename']).unlink() for p in ps]))(e['relative_path'], e['parts']) "
+        "if 'parts' in e else (shutil.move(e['zenodo_filename'], e['relative_path']) if e['zenodo_filename'] != e['relative_path'] else None)) "
+        "for e in m['files'] ]\""
+    )
+
     filename_map_doc = {
-        "schema_version": 1,
+        "schema_version": 2 if chunk_bytes > 0 else 1,
         "generated_from_manifest_utc": manifest.get("generated_utc", ""),
+        "chunk_bytes": chunk_bytes,
         "description": (
-            "Maps flat Zenodo bucket filenames back to their original relative paths "
-            "inside the Machina Mundi LRAT proof bundle so SHA256SUMS and "
-            "verify_bundle.py run without modification."
+            "Maps flat (and optionally chunked) Zenodo bucket filenames back to their "
+            "original relative paths inside the Machina Mundi LRAT proof bundle so "
+            "SHA256SUMS and verify_bundle.py run without modification."
         ),
-        "restore_command": (
-            "python3 -c \"import json, pathlib, shutil; "
-            "m = json.load(open('ZENODO_FILENAME_MAP.json')); "
-            "[ (pathlib.Path(e['relative_path']).parent.mkdir(parents=True, exist_ok=True), "
-            "shutil.move(e['zenodo_filename'], e['relative_path'])) "
-            "for e in m['files'] if e['zenodo_filename'] != e['relative_path'] ]\""
-        ),
-        "bundle_file_count": len(file_records),
+        "restore_command": restore_cmd,
+        "bundle_file_count": len(disk_files),
+        "zenodo_bucket_file_count": len(upload_items) + 1,
         "sha256sums_entry_count": len(expected_sha256),
         "total_bytes": total_payload_bytes,
-        "files": [
-            {
-                "zenodo_filename": r["zenodo_filename"],
-                "relative_path": r["relative_path"],
-                "size_bytes": r["size_bytes"],
-                "md5": r["md5"],
-                "sha256": r["sha256"],
-            }
-            for r in file_records
-        ],
+        "files": map_files_entries,
     }
 
     map_bytes = (json.dumps(filename_map_doc, indent=2) + "\n").encode("utf-8")
-    total_upload_files = len(file_records) + 1  # + ZENODO_FILENAME_MAP.json
+    total_upload_files = len(upload_items) + 1  # + ZENODO_FILENAME_MAP.json
     total_upload_bytes = total_payload_bytes + len(map_bytes)
 
     if total_upload_files > ZENODO_MAX_FILES:
         raise ValueError(
-            f"Upload file count {total_upload_files} exceeds Zenodo limit ({ZENODO_MAX_FILES})"
+            f"Upload file count {total_upload_files} exceeds Zenodo limit ({ZENODO_MAX_FILES}). "
+            "Increase --chunk-mb (e.g., --chunk-mb 1024)."
         )
     if total_upload_bytes >= ZENODO_MAX_BYTES:
         raise ValueError(
@@ -240,13 +363,14 @@ def collect_and_validate_bundle(
             f"reaches/exceeds Zenodo 50 GB cap ({ZENODO_MAX_BYTES:,} B)"
         )
 
+    chunk_note = f", chunked <= {format_bytes(chunk_bytes)}" if chunk_bytes > 0 else ""
     print(
         f"[OK] Validated {len(expected_sha256)} SHA256SUMS entries + SHA256SUMS "
-        f"({len(file_records)} bundle files, {total_upload_files} total with "
-        f"{FILENAME_MAP_NAME}; {format_bytes(total_upload_bytes)} / "
+        f"({len(disk_files)} bundle files -> {total_upload_files} Zenodo files with "
+        f"{FILENAME_MAP_NAME}{chunk_note}; {format_bytes(total_upload_bytes)} / "
         f"{total_upload_bytes:,} B) in {elapsed:.2f}s."
     )
-    return manifest, file_records, filename_map_doc
+    return manifest, upload_items, filename_map_doc
 
 
 def discover_machina_mundi_links() -> list[dict[str, str]]:
@@ -355,10 +479,11 @@ def build_zenodo_metadata(manifest: dict, total_upload_bytes: int) -> dict:
         + "".join(theorem_lines)
         + "</ul>"
         "<p><strong>Restoring directory layout &amp; zero-trust replay:</strong> "
-        "Zenodo stores files in a flat bucket. Download all files into one directory, "
-        "restore subdirectories using <code>ZENODO_FILENAME_MAP.json</code> "
-        "(command recorded in <code>restore_command</code>), and run the standalone "
-        "Python 3 stdlib verifier:<br>"
+        "Zenodo stores files in a flat bucket (large tar archives may be split into "
+        "<code>.part00</code>, <code>.part01</code>, &hellip; slices). Download all files "
+        "into one directory, restore subdirectories and reassemble any split archives "
+        "using <code>ZENODO_FILENAME_MAP.json</code> (command recorded in "
+        "<code>restore_command</code>), and run the standalone Python 3 stdlib verifier:<br>"
         "<code>python3 verify_bundle.py --workers 16 --lrat-check /path/to/lrat-check</code><br>"
         "Fast single-theorem smoke test (~0.8 s):<br>"
         "<code>python3 verify_bundle.py --workers 2 --only thm4_kt3_and_kk3 "
@@ -461,16 +586,21 @@ def curl_escape_value(val: str) -> str:
     return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "")
 
 
-def upload_file_streaming_curl(
+def upload_item_streaming_curl(
     bucket_url: str,
     flat_name: str,
     local_path: Path,
+    offset: int,
     local_size: int,
+    is_slice: bool,
     local_md5: str,
     token: str,
     max_retries: int = 5,
+    show_progress_bar: bool = True,
+    force_http11: bool = False,
+    on_bytes_sent=None,
 ) -> dict:
-    """Stream one file to Zenodo bucket API via `curl -T` and verify MD5 & size.
+    """Stream a file or byte-range slice to Zenodo bucket API via `curl` and verify MD5 & size.
 
     The auth header is written to a 0o600 temporary curl config file so the
     token never appears in process arguments, stdout, or logs.
@@ -479,12 +609,11 @@ def upload_file_streaming_curl(
     target_url = f"{bucket_url.rstrip('/')}/{encoded_name}"
     expected_checksum = f"md5:{local_md5}"
 
-    use_progress = sys.stderr.isatty()
-
     for attempt in range(1, max_retries + 1):
         cfg_fd, cfg_path_str = tempfile.mkstemp(prefix="zenodo_curl_", suffix=".cfg")
         resp_fd, resp_path_str = tempfile.mkstemp(prefix="zenodo_resp_", suffix=".json")
         os.close(resp_fd)
+        sent_this_attempt = 0
         try:
             os.chmod(cfg_path_str, 0o600)
             with os.fdopen(cfg_fd, "w", encoding="utf-8") as cfg:
@@ -493,16 +622,19 @@ def upload_file_streaming_curl(
                 )
                 cfg.write('header = "Content-Type: application/octet-stream"\n')
                 cfg.write('header = "Accept: application/json"\n')
+                cfg.write('header = "Expect:"\n')
+                if is_slice:
+                    cfg.write(f'header = "Content-Length: {local_size}"\n')
+                    cfg.write('header = "Transfer-Encoding:"\n')
                 cfg.write('user-agent = "machina-mundi-zenodo-uploader/1.0"\n')
 
             cmd = [
                 "curl",
-                "--http1.1",
                 "--fail-with-body",
                 "--config",
                 cfg_path_str,
                 "--upload-file",
-                str(local_path),
+                "-" if is_slice else str(local_path),
                 "--connect-timeout",
                 "30",
                 "--speed-limit",
@@ -514,25 +646,76 @@ def upload_file_streaming_curl(
                 "--write-out",
                 "%{http_code}",
             ]
-            if use_progress:
+            if force_http11:
+                cmd.append("--http1.1")
+            if show_progress_bar and sys.stderr.isatty():
                 cmd.append("--progress-bar")
             else:
                 cmd.extend(["--silent", "--show-error"])
             cmd.append(target_url)
 
-            proc = subprocess.run(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=None,  # stream progress/errors directly to terminal stderr
-                text=True,
-                check=False,
-            )
+            if not is_slice:
+                proc = subprocess.run(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=None if show_progress_bar else subprocess.PIPE,
+                    text=True,
+                    check=False,
+                )
+                rc = proc.returncode
+                http_code_str = (proc.stdout or "").strip()
+                err_txt = (proc.stderr or "").strip() if not show_progress_bar else ""
+                if rc == 0 and on_bytes_sent is not None:
+                    on_bytes_sent(local_size)
+                    sent_this_attempt = local_size
+            else:
+                proc_p = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=None if show_progress_bar else subprocess.PIPE,
+                )
+                assert proc_p.stdin is not None
+                broken_pipe = False
+                try:
+                    with local_path.open("rb") as src:
+                        src.seek(offset)
+                        rem = local_size
+                        while rem > 0:
+                            buf = src.read(min(PIPE_CHUNK_BYTES, rem))
+                            if not buf:
+                                raise RuntimeError(
+                                    f"Unexpected EOF reading {local_path} at offset {offset}"
+                                )
+                            try:
+                                proc_p.stdin.write(buf)
+                            except BrokenPipeError:
+                                broken_pipe = True
+                                break
+                            rem -= len(buf)
+                            sent_this_attempt += len(buf)
+                            if on_bytes_sent is not None:
+                                on_bytes_sent(len(buf))
+                finally:
+                    try:
+                        proc_p.stdin.close()
+                    except OSError:
+                        pass
+                out_b, err_b = proc_p.communicate()
+                rc = proc_p.returncode
+                http_code_str = out_b.decode("utf-8", errors="replace").strip()
+                err_txt = (
+                    err_b.decode("utf-8", errors="replace").strip()
+                    if err_b is not None
+                    else ""
+                )
+                if broken_pipe and rc == 0:
+                    rc = 55
 
-            http_code_str = (proc.stdout or "").strip()
             http_code = int(http_code_str) if http_code_str.isdigit() else 0
             resp_body = Path(resp_path_str).read_text(encoding="utf-8", errors="replace")
 
-            if proc.returncode == 0 and 200 <= http_code < 300:
+            if rc == 0 and 200 <= http_code < 300:
                 try:
                     resp_json = json.loads(resp_body)
                 except json.JSONDecodeError as exc:
@@ -555,19 +738,22 @@ def upload_file_streaming_curl(
                     )
                 return resp_json
 
-            # Non-retryable client/auth/quota errors: abort immediately.
+            # Roll back live progress counter if this attempt failed.
+            if sent_this_attempt and on_bytes_sent is not None:
+                on_bytes_sent(-sent_this_attempt)
+
             if http_code in (400, 401, 403, 404, 405, 413, 422):
                 raise RuntimeError(
                     f"Non-retryable HTTP {http_code} uploading {flat_name}: "
-                    f"{resp_body[:500]}"
+                    f"{resp_body[:500] or err_txt[:300]}"
                 )
 
             if attempt < max_retries:
                 wait = min(60, 2**attempt)
                 print(
-                    f"[WARN] Upload failed for {flat_name} (curl rc={proc.returncode}, "
-                    f"HTTP {http_code}); retrying in {wait}s "
-                    f"(attempt {attempt}/{max_retries})",
+                    f"[WARN] Upload failed for {flat_name} (curl rc={rc}, "
+                    f"HTTP {http_code}{': ' + err_txt[:120] if err_txt else ''}); "
+                    f"retrying in {wait}s (attempt {attempt}/{max_retries})",
                     file=sys.stderr,
                 )
                 time.sleep(wait)
@@ -575,7 +761,7 @@ def upload_file_streaming_curl(
 
             raise RuntimeError(
                 f"Upload failed for {flat_name} after {max_retries} attempts "
-                f"(curl rc={proc.returncode}, HTTP {http_code}): {resp_body[:500]}"
+                f"(curl rc={rc}, HTTP {http_code}): {resp_body[:500] or err_txt[:300]}"
             )
         finally:
             for p in (cfg_path_str, resp_path_str):
@@ -627,13 +813,34 @@ def main() -> int:
         default=None,
         help=(
             "Attach to an existing UNSUBMITTED draft deposition ID to resume "
-            "uploads (skips files whose remote MD5 & size already match)."
+            "uploads (skips files/chunks whose remote MD5 & size already match)."
         ),
     )
     parser.add_argument(
         "--update-metadata",
         action="store_true",
         help="When used with --deposition-id, also overwrite draft metadata from bundle_manifest.json.",
+    )
+    parser.add_argument(
+        "--chunk-mb",
+        type=int,
+        default=0,
+        help=(
+            "Split files larger than N MiB on the fly into `.part00`, `.part01`, ... "
+            "slices (zero extra disk usage; recommended: 1024 for resumable parallel upload). "
+            "Default: 0 (no splitting)."
+        ),
+    )
+    parser.add_argument(
+        "--parallel",
+        type=int,
+        default=1,
+        help="Number of concurrent curl upload streams (default: 1; try 4-6 on fast uplinks).",
+    )
+    parser.add_argument(
+        "--http11",
+        action="store_true",
+        help="Force HTTP/1.1 instead of allowing curl to negotiate HTTP/2.",
     )
     parser.add_argument(
         "--dry-run",
@@ -657,14 +864,22 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.chunk_mb < 0:
+        print("[ERROR] --chunk-mb must be >= 0", file=sys.stderr)
+        return 2
+    if args.parallel < 1 or args.parallel > 16:
+        print("[ERROR] --parallel must be between 1 and 16", file=sys.stderr)
+        return 2
+
+    chunk_bytes = args.chunk_mb * 1024 * 1024
     bundle_dir = args.bundle.resolve()
     api_base = ZENODO_SANDBOX_API if args.sandbox else ZENODO_PROD_API
     web_base = ZENODO_SANDBOX_WEB if args.sandbox else ZENODO_PROD_WEB
     token_env = "ZENODO_SANDBOX_TOKEN" if args.sandbox else "ZENODO_TOKEN"
 
     # 1. Local validation & single-pass SHA-256 + MD5 computation.
-    manifest, file_records, filename_map_doc = collect_and_validate_bundle(
-        bundle_dir, workers=args.workers
+    manifest, upload_items, filename_map_doc = collect_and_validate_bundle(
+        bundle_dir, workers=args.workers, chunk_bytes=chunk_bytes
     )
 
     map_json_bytes = (json.dumps(filename_map_doc, indent=2) + "\n").encode("utf-8")
@@ -674,8 +889,8 @@ def main() -> int:
 
     metadata = build_zenodo_metadata(manifest, total_upload_bytes)
 
-    # Order uploads: small files first (fail fast on any auth/quota issue), then large tars.
-    upload_plan = sorted(file_records, key=lambda r: (r["size_bytes"], r["zenodo_filename"]))
+    # Order uploads: small files first (fail fast on any auth/quota issue), then large chunks/tars.
+    upload_plan = sorted(upload_items, key=lambda r: (r["size_bytes"], r["zenodo_filename"]))
 
     if args.dry_run:
         stdlib_mods = verify_zero_non_stdlib_imports()
@@ -685,8 +900,12 @@ def main() -> int:
         print(f"[DRY-RUN] Token env var:   {token_env} (not required for --dry-run)")
         print(f"[DRY-RUN] curl binary:     {curl_path or 'NOT FOUND'}")
         print(
+            f"[DRY-RUN] Upload mode:     parallel={args.parallel}, "
+            f"chunk_mb={args.chunk_mb}, http11={args.http11}"
+        )
+        print(
             f"[DRY-RUN] Files to upload: {len(upload_plan) + 1} / {ZENODO_MAX_FILES} "
-            f"({len(upload_plan)} bundle files + {FILENAME_MAP_NAME})"
+            f"({len(upload_plan)} payload items + {FILENAME_MAP_NAME})"
         )
         print(
             f"[DRY-RUN] Total size:      {format_bytes(total_upload_bytes)} "
@@ -694,15 +913,15 @@ def main() -> int:
         )
         print("\n[DRY-RUN] Flattened upload plan (ascending size):")
         print(
-            f"  {'ZENODO FILENAME':<44} {'SIZE':>11}  {'MD5':<32}  SOURCE RELATIVE PATH"
+            f"  {'ZENODO FILENAME':<48} {'SIZE':>11}  {'MD5':<32}  SOURCE"
         )
         print(
-            f"  {FILENAME_MAP_NAME:<44} {format_bytes(len(map_json_bytes)):>11}  "
+            f"  {FILENAME_MAP_NAME:<48} {format_bytes(len(map_json_bytes)):>11}  "
             f"{map_md5}  (generated in-memory)"
         )
         for rec in upload_plan:
             print(
-                f"  {rec['zenodo_filename']:<44} {format_bytes(rec['size_bytes']):>11}  "
+                f"  {rec['zenodo_filename']:<48} {format_bytes(rec['size_bytes']):>11}  "
                 f"{rec['md5']}  {rec['relative_path']}"
             )
         print("\n[DRY-RUN] Zenodo deposition metadata JSON:")
@@ -781,8 +1000,12 @@ def main() -> int:
     print(f"[INFO] Reserved DOI:  {reserved_doi}")
     print(f"[INFO] Draft URL:     {draft_url}")
     print(f"[INFO] Existing remote files: {len(remote_files)}")
+    print(
+        f"[INFO] Upload settings: parallel={args.parallel}, chunk_mb={args.chunk_mb}, "
+        f"http11={args.http11}"
+    )
 
-    # 4. Upload ZENODO_FILENAME_MAP.json first from a temporary file (never mutates bundle_dir).
+    # 4. Upload ZENODO_FILENAME_MAP.json + all payload items (sequential or parallel).
     uploaded_count = 0
     skipped_count = 0
     total_to_process = len(upload_plan) + 1
@@ -797,7 +1020,9 @@ def main() -> int:
             {
                 "zenodo_filename": FILENAME_MAP_NAME,
                 "local_path": map_tmp_path,
+                "offset": 0,
                 "size_bytes": len(map_json_bytes),
+                "is_slice": False,
                 "md5": map_md5,
                 "sha256": map_sha256,
             }
@@ -805,20 +1030,21 @@ def main() -> int:
             {
                 "zenodo_filename": r["zenodo_filename"],
                 "local_path": Path(r["local_path"]),
+                "offset": r["offset"],
                 "size_bytes": r["size_bytes"],
+                "is_slice": r["is_slice"],
                 "md5": r["md5"],
                 "sha256": r["sha256"],
             }
             for r in upload_plan
         ]
 
-        t_start = time.monotonic()
+        to_upload: list[tuple[int, dict]] = []
+        skipped_bytes = 0
         for idx, item in enumerate(all_items, 1):
             fname = item["zenodo_filename"]
             size_b = item["size_bytes"]
-            md5_hex = item["md5"]
-            exp_md5 = f"md5:{md5_hex}"
-
+            exp_md5 = f"md5:{item['md5']}"
             if fname in remote_files:
                 r_md5, r_size = remote_files[fname]
                 if r_md5 == exp_md5 and r_size == size_b:
@@ -827,33 +1053,127 @@ def main() -> int:
                         f"({format_bytes(size_b)}, {exp_md5} already verified)"
                     )
                     skipped_count += 1
+                    skipped_bytes += size_b
                     continue
                 print(
-                    f"[{idx:02d}/{total_to_process:02d}] RE-UPLOAD {fname} "
-                    f"(remote {r_md5}/{r_size} != local {exp_md5}/{size_b})"
+                    f"[{idx:02d}/{total_to_process:02d}] QUEUE {fname} "
+                    f"(re-upload: remote {r_md5}/{r_size} != local {exp_md5}/{size_b})"
                 )
+            to_upload.append((idx, item))
 
-            print(
-                f"[{idx:02d}/{total_to_process:02d}] PUT   {fname} "
-                f"({format_bytes(size_b)}, {exp_md5}) ..."
-            )
-            t_file = time.monotonic()
-            upload_file_streaming_curl(
-                bucket_url=bucket_url,
-                flat_name=fname,
-                local_path=item["local_path"],
-                local_size=size_b,
-                local_md5=md5_hex,
-                token=token,
-                max_retries=args.max_retries,
-            )
-            dt = time.monotonic() - t_file
-            rate = (size_b / 1_000_000 / dt) if dt > 0 else 0.0
-            print(
-                f"[{idx:02d}/{total_to_process:02d}] OK    {fname} "
-                f"verified ({exp_md5}, {size_b:,} B in {dt:.1f}s, {rate:.1f} MB/s)"
-            )
-            uploaded_count += 1
+        remaining_bytes = sum(item["size_bytes"] for _, item in to_upload)
+        t_start = time.monotonic()
+
+        if args.parallel == 1 or len(to_upload) <= 1:
+            for idx, item in to_upload:
+                fname = item["zenodo_filename"]
+                size_b = item["size_bytes"]
+                exp_md5 = f"md5:{item['md5']}"
+                print(
+                    f"[{idx:02d}/{total_to_process:02d}] PUT   {fname} "
+                    f"({format_bytes(size_b)}, {exp_md5}) ..."
+                )
+                t_file = time.monotonic()
+                upload_item_streaming_curl(
+                    bucket_url=bucket_url,
+                    flat_name=fname,
+                    local_path=item["local_path"],
+                    offset=item["offset"],
+                    local_size=size_b,
+                    is_slice=item["is_slice"],
+                    local_md5=item["md5"],
+                    token=token,
+                    max_retries=args.max_retries,
+                    show_progress_bar=True,
+                    force_http11=args.http11,
+                )
+                dt = time.monotonic() - t_file
+                rate = (size_b / 1_000_000 / dt) if dt > 0 else 0.0
+                print(
+                    f"[{idx:02d}/{total_to_process:02d}] OK    {fname} "
+                    f"verified ({exp_md5}, {size_b:,} B in {dt:.1f}s, {rate:.2f} MB/s)"
+                )
+                uploaded_count += 1
+        else:
+            # Parallel upload mode: aggregate live progress ticker every 10s + clean per-file logs.
+            lock = threading.Lock()
+            state = {"sent_bytes": 0, "done_files": 0, "active": 0}
+            stop_evt = threading.Event()
+
+            def on_bytes(delta: int) -> None:
+                with lock:
+                    state["sent_bytes"] += delta
+
+            def progress_loop() -> None:
+                while not stop_evt.wait(10.0):
+                    with lock:
+                        sent = state["sent_bytes"]
+                        done_f = state["done_files"]
+                        act = state["active"]
+                    dt = time.monotonic() - t_start
+                    rate = (sent / 1_000_000 / dt) if dt > 0 else 0.0
+                    pct = (100.0 * sent / remaining_bytes) if remaining_bytes > 0 else 100.0
+                    eta = ((remaining_bytes - sent) / (sent / dt)) if sent > 0 and dt > 0 else 0.0
+                    print(
+                        f"[PROGRESS] {format_bytes(sent)} / {format_bytes(remaining_bytes)} "
+                        f"({pct:.1f}%) | agg {rate:.2f} MB/s | done {done_f}/{len(to_upload)} "
+                        f"| active {act} | ETA {format_eta(eta)}",
+                        flush=True,
+                    )
+
+            ticker = threading.Thread(target=progress_loop, daemon=True)
+            ticker.start()
+
+            def run_one(idx: int, item: dict) -> tuple[int, str, int, str, float]:
+                fname = item["zenodo_filename"]
+                size_b = item["size_bytes"]
+                exp_md5 = f"md5:{item['md5']}"
+                with lock:
+                    state["active"] += 1
+                print(
+                    f"[{idx:02d}/{total_to_process:02d}] START {fname} "
+                    f"({format_bytes(size_b)})",
+                    flush=True,
+                )
+                t_file = time.monotonic()
+                try:
+                    upload_item_streaming_curl(
+                        bucket_url=bucket_url,
+                        flat_name=fname,
+                        local_path=item["local_path"],
+                        offset=item["offset"],
+                        local_size=size_b,
+                        is_slice=item["is_slice"],
+                        local_md5=item["md5"],
+                        token=token,
+                        max_retries=args.max_retries,
+                        show_progress_bar=False,
+                        force_http11=args.http11,
+                        on_bytes_sent=on_bytes,
+                    )
+                finally:
+                    with lock:
+                        state["active"] -= 1
+                dt = time.monotonic() - t_file
+                with lock:
+                    state["done_files"] += 1
+                return idx, fname, size_b, exp_md5, dt
+
+            try:
+                with ThreadPoolExecutor(max_workers=args.parallel) as pool:
+                    futures = [pool.submit(run_one, idx, item) for idx, item in to_upload]
+                    for fut in as_completed(futures):
+                        idx, fname, size_b, exp_md5, dt = fut.result()
+                        rate = (size_b / 1_000_000 / dt) if dt > 0 else 0.0
+                        print(
+                            f"[{idx:02d}/{total_to_process:02d}] OK    {fname} "
+                            f"verified ({exp_md5}, {format_bytes(size_b)} in {dt:.1f}s, {rate:.2f} MB/s)",
+                            flush=True,
+                        )
+                        uploaded_count += 1
+            finally:
+                stop_evt.set()
+                ticker.join(timeout=2.0)
     finally:
         try:
             os.unlink(map_tmp_str)
@@ -861,6 +1181,7 @@ def main() -> int:
             pass
 
     total_wall = time.monotonic() - t_start
+    agg_rate = (remaining_bytes / 1_000_000 / total_wall) if total_wall > 0 else 0.0
     print("\n" + "=" * 72)
     print("ZENODO DRAFT UPLOAD COMPLETE (NOT PUBLISHED — MANUAL REVIEW REQUIRED)")
     print("=" * 72)
@@ -868,7 +1189,7 @@ def main() -> int:
     print(f"Deposition ID:   {dep_id}")
     print(f"Files uploaded:  {uploaded_count} | skipped (resume): {skipped_count} | total: {total_to_process}")
     print(f"Total size:      {format_bytes(total_upload_bytes)} ({total_upload_bytes:,} B)")
-    print(f"Elapsed wall:    {total_wall:.1f}s")
+    print(f"Elapsed wall:    {total_wall:.1f}s (aggregate {agg_rate:.2f} MB/s on uploaded bytes)")
     print(f"Reserved DOI:    {reserved_doi}")
     print(f"Draft URL:       {draft_url}")
     print("\nNext steps (manual):")
