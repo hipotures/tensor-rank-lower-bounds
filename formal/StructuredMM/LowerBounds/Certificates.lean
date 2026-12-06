@@ -317,13 +317,17 @@ private def kk3_f2_flat_colN : Fin 8 → List (Fin 8 × Int) :=
     | 6 => [(⟨6, by decide⟩, (1 : Int))]
     | 7 => [(⟨3, by decide⟩, (1 : Int))]
     | _ => []
-/-- Mode-2 flattening certificate (`8 × 8`) over `F2`: `R_{F2}(kk3) ≥ 8`. -/
-theorem kk3_f2_rank_ge_8 : RankGE F2 (mapTensor intToF2 kk3) 8 :=
-  rankGE_sparse_flat_m2_F2 kk3
+/-- Mode-2 flattening certificate (`8 × 8`) over ANY field `K` with `char K = 2`: `R_K(kk3) ≥ 8`. -/
+theorem kk3_char2_rank_ge_8 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 = CRing.zero) : RankGE K (liftInt K kk3) 8 :=
+  rankGE_sparse_flat_m2_char2 h2 kk3
     (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
     (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     (fun i : Fin 8 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
     kk3_f2_flat_rowM kk3_f2_flat_colN (by decide)
+/-- Mode-2 flattening certificate (`8 × 8`) over `F2`: `R_{F2}(kk3) ≥ 8`. -/
+theorem kk3_f2_rank_ge_8 : RankGE F2 (mapTensor intToF2 kk3) 8 := by
+  rw [← liftInt_F2_eq]; exact kk3_char2_rank_ge_8 intToRing_F2_two_eq_zero
 
 private def kg3_k1_rowM_int : Fin 27 → List (Fin 27 × Int) :=
   fun i : Fin 27 => match i.val with
@@ -834,7 +838,7 @@ theorem ww2_rank_ge_5 {K : Type} [CField K] : RankGE K (liftInt K ww2) 5 :=
     (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨3, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 4))
     ww2_k1_rowM_int ww2_k1_colN_int (by decide)
 
-/-! ## 4. Kernel-Checked Rank Witnesses (`F2`, `F3`, and Dyadic `Q`) -/
+/-! ## 4. Kernel-Checked Rank Witnesses (Any Ring, `char = 2`, `char ≠ 2`, `F2`, `F3`, `Q`) -/
 
 private def kk3_f2_r8_terms : List SparseTerm :=
 [
@@ -847,9 +851,13 @@ private def kk3_f2_r8_terms : List SparseTerm :=
   ⟨1, [(0, 1), (1, 1), (2, 1)], [(0, 1), (2, 1)], [(0, 1), (4, 1), (5, 1)]⟩,
   ⟨1, [(0, 1), (1, 1), (2, 1)], [(0, 1), (1, 1)], [(0, 1), (3, 1), (5, 1), (8, 1)]⟩
 ]
-/-- Explicit rank-8 decomposition of `kk3` over `F2` (kernel-verified). -/
-theorem kk3_f2_hasRank_8 : HasRank F2 (mapTensor intToF2 kk3) 8 :=
-  hasRank_F2_of_sparse kk3 kk3_f2_r8_terms (by decide)
+/-- Explicit rank-8 decomposition of `kk3` over ANY ring `K` with `char K = 2` (kernel-verified). -/
+theorem kk3_char2_hasRank_8 {K : Type} [CRing K]
+    (h2 : (intToRing K).toFun 2 = CRing.zero) : HasRank K (liftInt K kk3) 8 :=
+  hasRank_char2_of_sparse h2 kk3 kk3_f2_r8_terms (by decide)
+/-- Explicit rank-8 decomposition of `kk3` over `F2` (corollary of `kk3_char2_hasRank_8`). -/
+theorem kk3_f2_hasRank_8 : HasRank F2 (mapTensor intToF2 kk3) 8 := by
+  rw [← liftInt_F2_eq]; exact kk3_char2_hasRank_8 intToRing_F2_two_eq_zero
 
 private def ss2_f3_r5_terms : List SparseTerm :=
 [
@@ -931,6 +939,23 @@ private def kt4_d2_f3_r10_terms : List SparseTerm :=
 theorem kt4_d2_f3_hasRank_10 : HasRank F3 (mapTensor intToF3 kt4_d2_f3) 10 :=
   hasRank_F3_of_sparse kt4_d2_f3 kt4_d2_f3_r10_terms (by decide)
 
+/-- Trivial `3 × 3` upper bound: `R_R(kk3) ≤ 9` over EVERY commutative ring `R`. -/
+theorem kk3_hasRank_9 {R : Type} [CRing R] : HasRank R (liftInt R kk3) 9 :=
+  hasRank_trivial_d0_d1 (liftInt R kk3)
+
+private def kt3_z_r6_terms : List SparseTerm :=
+[
+  ⟨1, [(1, 1)], [(1, 1)], [(0, 1), (5, 1)]⟩,
+  ⟨1, [(0, 1)], [(1, 1)], [(4, 1)]⟩,
+  ⟨1, [(2, 1)], [(2, 1)], [(3, 1), (5, 1)]⟩,
+  ⟨1, [(0, 1)], [(2, 1)], [(2, -1)]⟩,
+  ⟨1, [(1, 1)], [(2, 1)], [(1, 1)]⟩,
+  ⟨1, [(0, 1)], [(0, 1)], [(0, 1), (3, 1)]⟩
+]
+/-- Exact integer (`D = 1`) rank-6 decomposition of `kt3` over EVERY commutative ring `R`. -/
+theorem kt3_hasRank_6 {R : Type} [CRing R] : HasRank R (liftInt R kt3) 6 :=
+  hasRank_anyRing_of_sparse kt3 kt3_z_r6_terms (by decide)
+
 private def ss2_Q_r5_terms : List SparseTerm :=
 [
   ⟨2, [(1, 1), (2, -1)], [(1, 1), (2, -1)], [(3, 1)]⟩,
@@ -939,9 +964,13 @@ private def ss2_Q_r5_terms : List SparseTerm :=
   ⟨1, [(0, 1), (1, -1)], [(0, 1), (1, -1)], [(0, 1), (1, -1), (2, -1), (3, -1)]⟩,
   ⟨2, [(1, 1)], [(0, 1), (2, -1)], [(1, -1), (3, -1)]⟩
 ]
-/-- Exact dyadic (`D = 2`) rank-5 decomposition of `ss2` over `Q` (kernel-verified). -/
-theorem ss2_Q_hasRank_5 : HasRank Q (mapTensor intToQ ss2) 5 :=
-  hasRank_Q_of_sparse ss2 2 (by omega) ss2_Q_r5_terms (by decide)
+/-- Exact dyadic (`D = 2`) rank-5 decomposition of `ss2` over ANY field `K` with `char K ≠ 2`. -/
+theorem ss2_charNe2_hasRank_5 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : HasRank K (liftInt K ss2) 5 :=
+  hasRank_charNe_of_sparse ss2 2 h2 ss2_Q_r5_terms (by decide)
+/-- Exact dyadic (`D = 2`) rank-5 decomposition of `ss2` over `Q` (corollary). -/
+theorem ss2_Q_hasRank_5 : HasRank Q (mapTensor intToQ ss2) 5 := by
+  rw [← liftInt_Q_eq]; exact ss2_charNe2_hasRank_5 (intToRing_Q_ne_zero 2 (by omega))
 
 private def uk3_Q_r10_terms : List SparseTerm :=
 [
@@ -956,9 +985,13 @@ private def uk3_Q_r10_terms : List SparseTerm :=
   ⟨1, [(1, 2), (2, 1), (5, -1)], [(0, 1)], [(0, -1), (3, -1)]⟩,
   ⟨1, [(0, 1), (1, 1), (3, -1), (4, -1)], [(1, 1), (2, 1)], [(1, 1), (2, 1), (3, 1)]⟩
 ]
-/-- Exact dyadic (`D = 2`) rank-10 decomposition of `uk3` over `Q` (kernel-verified). -/
-theorem uk3_Q_hasRank_10 : HasRank Q (mapTensor intToQ uk3) 10 :=
-  hasRank_Q_of_sparse uk3 2 (by omega) uk3_Q_r10_terms (by decide)
+/-- Exact dyadic (`D = 2`) rank-10 decomposition of `uk3` over ANY field `K` with `char K ≠ 2`. -/
+theorem uk3_charNe2_hasRank_10 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : HasRank K (liftInt K uk3) 10 :=
+  hasRank_charNe_of_sparse uk3 2 h2 uk3_Q_r10_terms (by decide)
+/-- Exact dyadic (`D = 2`) rank-10 decomposition of `uk3` over `Q` (corollary). -/
+theorem uk3_Q_hasRank_10 : HasRank Q (mapTensor intToQ uk3) 10 := by
+  rw [← liftInt_Q_eq]; exact uk3_charNe2_hasRank_10 (intToRing_Q_ne_zero 2 (by omega))
 
 private def st3_Q_r10_terms : List SparseTerm :=
 [
@@ -973,9 +1006,13 @@ private def st3_Q_r10_terms : List SparseTerm :=
   ⟨1, [(0, 1), (1, -1)], [(1, 1), (2, 1), (3, -1), (4, -1)], [(0, -1), (1, 1), (3, -1)]⟩,
   ⟨1, [(0, 1), (1, 1)], [(1, 1), (3, 1), (4, 1)], [(0, 1), (1, 1), (3, 1)]⟩
 ]
-/-- Exact dyadic (`D = 2`) rank-10 decomposition of `st3` over `Q` (kernel-verified). -/
-theorem st3_Q_hasRank_10 : HasRank Q (mapTensor intToQ st3) 10 :=
-  hasRank_Q_of_sparse st3 2 (by omega) st3_Q_r10_terms (by decide)
+/-- Exact dyadic (`D = 2`) rank-10 decomposition of `st3` over ANY field `K` with `char K ≠ 2`. -/
+theorem st3_charNe2_hasRank_10 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : HasRank K (liftInt K st3) 10 :=
+  hasRank_charNe_of_sparse st3 2 h2 st3_Q_r10_terms (by decide)
+/-- Exact dyadic (`D = 2`) rank-10 decomposition of `st3` over `Q` (corollary). -/
+theorem st3_Q_hasRank_10 : HasRank Q (mapTensor intToQ st3) 10 := by
+  rw [← liftInt_Q_eq]; exact st3_charNe2_hasRank_10 (intToRing_Q_ne_zero 2 (by omega))
 
 private def kg3_Q_r14_terms : List SparseTerm :=
 [
@@ -994,30 +1031,17 @@ private def kg3_Q_r14_terms : List SparseTerm :=
   ⟨1, [(1, 1)], [(2, 2), (5, 1), (6, -1), (7, 1), (8, 1)], [(0, 2), (1, 2), (2, 2), (3, 1), (4, 1), (5, 1)]⟩,
   ⟨2, [(0, 1)], [(0, 1), (1, 1), (2, -1), (3, -1), (4, 2), (5, 1)], [(0, -2), (2, -1), (3, -1), (5, -1)]⟩
 ]
-/-- Exact dyadic (`D = 2`) rank-14 decomposition of `kg3` over `Q` (kernel-verified). -/
-theorem kg3_Q_hasRank_14 : HasRank Q (mapTensor intToQ kg3) 14 :=
-  hasRank_Q_of_sparse kg3 2 (by omega) kg3_Q_r14_terms (by decide)
+/-- Exact dyadic (`D = 2`) rank-14 decomposition of `kg3` over ANY field `K` with `char K ≠ 2`. -/
+theorem kg3_charNe2_hasRank_14 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : HasRank K (liftInt K kg3) 14 :=
+  hasRank_charNe_of_sparse kg3 2 h2 kg3_Q_r14_terms (by decide)
+/-- Exact dyadic (`D = 2`) rank-14 decomposition of `kg3` over `Q` (corollary). -/
+theorem kg3_Q_hasRank_14 : HasRank Q (mapTensor intToQ kg3) 14 := by
+  rw [← liftInt_Q_eq]; exact kg3_charNe2_hasRank_14 (intToRing_Q_ne_zero 2 (by omega))
 
-private def kg3_f3_r14_terms : List SparseTerm :=
-[
-  ⟨2, [(0, 1), (1, 2), (2, 1)], [(0, 1), (1, 2), (5, 1), (6, 2), (7, 1)], [(0, 2), (1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (7, 2)]⟩,
-  ⟨2, [(0, 1), (1, 2), (2, 1)], [(0, 1), (5, 1), (7, 1), (8, 2)], [(0, 2), (1, 2), (3, 2), (4, 2), (5, 2), (6, 1), (7, 1)]⟩,
-  ⟨2, [(0, 1), (2, 1)], [(0, 1), (1, 2), (3, 1), (4, 2), (5, 2), (6, 2), (7, 1)], [(0, 2), (2, 2), (3, 2), (5, 2), (6, 2)]⟩,
-  ⟨1, [(0, 1)], [(0, 1), (1, 1), (2, 2), (4, 1)], [(0, 2), (2, 1), (3, 1), (5, 2)]⟩,
-  ⟨2, [(0, 1), (2, 2)], [(0, 1), (3, 1), (5, 2), (7, 2), (8, 1)], [(0, 1), (1, 1), (5, 2), (6, 1), (7, 1)]⟩,
-  ⟨2, [(0, 1), (1, 1), (2, 2)], [(0, 1), (5, 1), (7, 2), (8, 1)], [(0, 1), (2, 1), (6, 2)]⟩,
-  ⟨2, [(1, 1), (2, 1)], [(5, 1), (6, 1), (7, 1), (8, 2)], [(3, 1), (4, 1), (5, 1), (6, 1), (8, 2)]⟩,
-  ⟨2, [(0, 1), (1, 1), (2, 2)], [(1, 1), (6, 2), (8, 1)], [(0, 1), (1, 2), (2, 2), (3, 2), (4, 2), (5, 2), (7, 2)]⟩,
-  ⟨2, [(0, 1), (2, 1)], [(1, 1), (4, 1), (6, 1), (8, 2)], [(0, 1), (1, 1), (5, 2), (6, 2), (7, 2)]⟩,
-  ⟨2, [(1, 1)], [(2, 2), (5, 1)], [(0, 1), (1, 1), (2, 1), (3, 2), (4, 2), (5, 2), (8, 2)]⟩,
-  ⟨2, [(0, 1), (2, 2)], [(0, 1), (1, 2), (3, 1), (4, 2), (5, 2), (6, 1), (7, 2)], [(0, 1), (1, 2), (2, 2), (3, 2), (7, 2)]⟩,
-  ⟨2, [(1, 1), (2, 1)], [(5, 2), (6, 1), (7, 1), (8, 2)], [(3, 1), (4, 1), (5, 1), (6, 2), (8, 1)]⟩,
-  ⟨2, [(1, 1)], [(2, 2), (5, 1), (6, 2), (7, 1), (8, 1)], [(0, 2), (1, 2), (2, 2), (3, 1), (4, 1), (5, 1)]⟩,
-  ⟨1, [(0, 1)], [(0, 1), (1, 1), (2, 2), (3, 2), (4, 2), (5, 1)], [(0, 1), (2, 2), (3, 2), (5, 2)]⟩
-]
-/-- Exact rank-14 decomposition of `kg3` over `F3` (mod-3 reduction of `D = 2` scheme). -/
-theorem kg3_f3_hasRank_14 : HasRank F3 (mapTensor intToF3 kg3) 14 :=
-  hasRank_F3_of_sparse kg3 kg3_f3_r14_terms (by decide)
+/-- Exact rank-14 decomposition of `kg3` over `F3` (corollary of `kg3_charNe2_hasRank_14`). -/
+theorem kg3_f3_hasRank_14 : HasRank F3 (mapTensor intToF3 kg3) 14 := by
+  rw [← liftInt_F3_eq]; exact kg3_charNe2_hasRank_14 intToRing_F3_two_ne_zero
 
 /-! ## 5. Headline Self-Contained Category A Theorems -/
 
@@ -1027,32 +1051,74 @@ theorem kk3_char2_drop :
     HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F3 (mapTensor intToF3 kk3) 9 :=
   ⟨kk3_f2_hasRank_8, kk3_f3_rank_ge_9⟩
 
+/-- **Category A Full All-Fields Dichotomy for `kk3` (Characteristic 2)**:
+For ANY field `K` with `char K = 2`, `R_K(kk3) = 8`. -/
+theorem kk3_char2_exact_rank_8 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 = CRing.zero) :
+    HasRank K (liftInt K kk3) 8 ∧ RankGE K (liftInt K kk3) 8 :=
+  ⟨kk3_char2_hasRank_8 h2, kk3_char2_rank_ge_8 h2⟩
+
+/-- **Category A Full All-Fields Dichotomy for `kk3` (Characteristic ≠ 2)**:
+For ANY field `K` with `char K ≠ 2`, `R_K(kk3) = 9`. -/
+theorem kk3_charNe2_exact_rank_9 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :
+    HasRank K (liftInt K kk3) 9 ∧ RankGE K (liftInt K kk3) 9 :=
+  ⟨kk3_hasRank_9, kk3_charNe2_rank_ge_9 h2⟩
+
 /-- **Category A Exact `F2` Rank Closure (`kk3_f2_exact_rank_8`)**:
-100% kernel-verified exact rank over `F2`: `R_{F2}(kk3) = 8` (8×8 flattening + explicit rank-8 witness). -/
+100% kernel-verified exact rank over `F2`: `R_{F2}(kk3) = 8`. -/
 theorem kk3_f2_exact_rank_8 :
     HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F2 (mapTensor intToF2 kk3) 8 :=
   ⟨kk3_f2_hasRank_8, kk3_f2_rank_ge_8⟩
 
+/-- **Category A Exact `char ≠ 2` Rank Closure (`ss2_charNe2_exact_rank_5`)**:
+For ANY field `K` with `char K ≠ 2`, `R_K(ss2) = 5`. -/
+theorem ss2_charNe2_exact_rank_5 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :
+    HasRank K (liftInt K ss2) 5 ∧ RankGE K (liftInt K ss2) 5 :=
+  ⟨ss2_charNe2_hasRank_5 h2, ss2_rank_ge_5⟩
+
+/-- **Category A Exact `char ≠ 2` Rank Closure (`kt3_charNe2_exact_rank_6`)**:
+For ANY field `K` with `char K ≠ 2`, `R_K(kt3) = 6`. -/
+theorem kt3_charNe2_exact_rank_6 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :
+    HasRank K (liftInt K kt3) 6 ∧ RankGE K (liftInt K kt3) 6 :=
+  ⟨kt3_hasRank_6, kt3_charNe2_rank_ge_6 h2⟩
+
+/-- **Category A Exact `char ≠ 2` Rank Closure (`uk3_charNe2_exact_rank_10`)**:
+For ANY field `K` with `char K ≠ 2`, `R_K(uk3) = 10`. -/
+theorem uk3_charNe2_exact_rank_10 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :
+    HasRank K (liftInt K uk3) 10 ∧ RankGE K (liftInt K uk3) 10 :=
+  ⟨uk3_charNe2_hasRank_10 h2, uk3_charNe2_rank_ge_10 h2⟩
+
+/-- **Category A Exact `char ≠ 2` Rank Closure (`kg3_charNe2_exact_rank_14`)**:
+For ANY field `K` with `char K ≠ 2`, `R_K(kg3) = 14`. -/
+theorem kg3_charNe2_exact_rank_14 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :
+    HasRank K (liftInt K kg3) 14 ∧ RankGE K (liftInt K kg3) 14 :=
+  ⟨kg3_charNe2_hasRank_14 h2, kg3_charNe2_rank_ge_14 h2⟩
+
 /-- **Category A Exact `F3` Rank Closure (`uk3_f3_exact_rank_10`)**:
-100% kernel-verified exact rank over `F3`: `R_{F3}(uk3) = 10` (peeling + Koszul `K₁` + explicit rank-10 scheme). -/
+100% kernel-verified exact rank over `F3`: `R_{F3}(uk3) = 10`. -/
 theorem uk3_f3_exact_rank_10 :
     HasRank F3 (mapTensor intToF3 uk3) 10 ∧ RankGE F3 (mapTensor intToF3 uk3) 10 :=
   ⟨uk3_f3_hasRank_10, uk3_f3_rank_ge_10⟩
 
 /-- **Category A Exact `Q` Rank Closure (`uk3_Q_exact_rank_10`)**:
-100% kernel-verified exact rank over `Q`: `R_ℚ(uk3) = 10` (peeling + scaled-integer Koszul `K₁` + dyadic scheme). -/
+100% kernel-verified exact rank over `Q`: `R_ℚ(uk3) = 10`. -/
 theorem uk3_Q_exact_rank_10 :
     HasRank Q (mapTensor intToQ uk3) 10 ∧ RankGE Q (mapTensor intToQ uk3) 10 :=
   ⟨uk3_Q_hasRank_10, uk3_Q_rank_ge_10⟩
 
 /-- **Category A Exact `F3` Rank Closure (`kg3_f3_exact_rank_14`)**:
-100% kernel-verified exact rank over `F3`: `R_{F3}(kg3) = 14` (Koszul `K₁` + mod-3 dyadic scheme). -/
+100% kernel-verified exact rank over `F3`: `R_{F3}(kg3) = 14`. -/
 theorem kg3_f3_exact_rank_14 :
     HasRank F3 (mapTensor intToF3 kg3) 14 ∧ RankGE F3 (mapTensor intToF3 kg3) 14 :=
   ⟨kg3_f3_hasRank_14, kg3_f3_rank_ge_14⟩
 
 /-- **Category A Exact `Q` Rank Closure (`kg3_Q_exact_rank_14`)**:
-100% kernel-verified exact rank over `Q`: `R_ℚ(kg3) = 14` (scaled-integer Koszul `K₁` + dyadic scheme). -/
+100% kernel-verified exact rank over `Q`: `R_ℚ(kg3) = 14`. -/
 theorem kg3_Q_exact_rank_14 :
     HasRank Q (mapTensor intToQ kg3) 14 ∧ RankGE Q (mapTensor intToQ kg3) 14 :=
   ⟨kg3_Q_hasRank_14, kg3_Q_rank_ge_14⟩

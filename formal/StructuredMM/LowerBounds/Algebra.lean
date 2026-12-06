@@ -822,4 +822,153 @@ theorem hasRank_Q_of_scaled_int {d0 d1 d2 : Nat} {T : Tensor3 Int d0 d1 d2} {D :
     HasRank Q (mapTensor intToQ T) r :=
   hasRank_of_scaled_int intToQ (Q.mk 1 D hD) (q_inv_ofInt_pos D hD) hScaled
 
+/-- General arbitrary-field corollary: any scaled integer identity `D • T = ∑_r ...` proves
+`HasRank K (mapTensor (intToRing K) T) r` over ANY `[CField K]` where `(intToRing K).toFun D ≠ 0`. -/
+theorem hasRank_charNe_of_scaled_int {K : Type} [CField K] {d0 d1 d2 : Nat}
+    {T : Tensor3 Int d0 d1 d2} {D : Int} {r : Nat}
+    (hD : (intToRing K).toFun D ≠ CRing.zero)
+    (hScaled : HasRank Int (fun a b c => D * T a b c) r) :
+    HasRank K (mapTensor (intToRing K) T) r :=
+  hasRank_of_scaled_int (intToRing K) (CField.inv ((intToRing K).toFun D))
+    (by rw [CRing.mul_comm]; exact CField.mul_inv_cancel _ hD) hScaled
+
+/-- In characteristic `2` (`(intToRing K).toFun 2 = 0`), `intToRing K` depends only on parity. -/
+theorem intToRing_mod2_eq {K : Type} [CRing K]
+    (h2 : (intToRing K).toFun 2 = CRing.zero) (z : Int) :
+    (intToRing K).toFun z = (intToRing K).toFun (z % 2) := by
+  have hdiv : z = CRing.add (CRing.mul (2 : Int) (z / 2)) (z % 2) := by
+    change z = 2 * (z / 2) + z % 2; omega
+  conv => lhs; rw [hdiv]
+  rw [(intToRing K).map_add, (intToRing K).map_mul, h2, CRing.zero_mul, CRing.zero_add]
+
+theorem intToRing_eq_of_intToF2_eq {K : Type} [CRing K]
+    (h2 : (intToRing K).toFun 2 = CRing.zero) {x y : Int}
+    (h : intToF2.toFun x = intToF2.toFun y) :
+    (intToRing K).toFun x = (intToRing K).toFun y := by
+  rw [intToRing_mod2_eq h2 x, intToRing_mod2_eq h2 y]
+  have hmod : x % 2 = y % 2 := by
+    change decide (x % 2 ≠ 0) = decide (y % 2 ≠ 0) at h
+    have hx : x % 2 = 0 ∨ x % 2 = 1 := by omega
+    have hy : y % 2 = 0 ∨ y % 2 = 1 := by omega
+    rcases hx with hx | hx <;> rcases hy with hy | hy <;> simp [hx, hy] at h ⊢
+  rw [hmod]
+
+theorem intToRing_F2_two_eq_zero : (intToRing F2).toFun 2 = CRing.zero := by decide
+
+/-! ### Trivial Rank Upper Bound `R_K(T) ≤ d0 * d1` Over Any Commutative Ring -/
+
+private def finList : (n : Nat) → List (Fin n)
+  | 0 => []
+  | n + 1 => (0 : Fin (n + 1)) :: (finList n).map Fin.succ
+
+private theorem finList_length : ∀ n : Nat, (finList n).length = n
+  | 0 => rfl
+  | n + 1 => by simp [finList, finList_length n]
+
+private theorem evalTerms_append {R : Type} [CRing R] {d0 d1 d2 : Nat}
+    (ts1 ts2 : List (Rank1Term R d0 d1 d2)) (a : Fin d0) (b : Fin d1) (c : Fin d2) :
+    evalTerms (ts1 ++ ts2) a b c = CRing.add (evalTerms ts1 a b c) (evalTerms ts2 a b c) := by
+  induction ts1 with
+  | nil => simp [evalTerms, CRing.zero_add]
+  | cons t ts ih =>
+    simp only [List.cons_append, evalTerms, ih, CRing.add_assoc]
+
+private theorem evalTerms_zero_list {R : Type} [CRing R] {d0 d1 d2 : Nat}
+    (ts : List (Rank1Term R d0 d1 d2)) (a : Fin d0) (b : Fin d1) (c : Fin d2)
+    (h : ∀ t ∈ ts, CRing.mul (CRing.mul (t.u a) (t.v b)) (t.w c) = CRing.zero) :
+    evalTerms ts a b c = CRing.zero := by
+  induction ts with
+  | nil => rfl
+  | cons t ts ih =>
+    simp only [evalTerms]
+    rw [h t (by simp), ih (fun t' ht' => h t' (by simp [ht'])), CRing.zero_add]
+
+private theorem evalTerms_finList_delta {R : Type} [CRing R] {d0 d1 d2 : Nat} :
+    ∀ (n : Nat) (f : Fin n → Rank1Term R d0 d1 d2) (k : Fin n) (a : Fin d0) (b : Fin d1) (c : Fin d2),
+      (∀ i : Fin n, i ≠ k → CRing.mul (CRing.mul ((f i).u a) ((f i).v b)) ((f i).w c) = CRing.zero) →
+      evalTerms ((finList n).map f) a b c = CRing.mul (CRing.mul ((f k).u a) ((f k).v b)) ((f k).w c)
+  | 0, _, k, _, _, _, _ => Fin.elim0 k
+  | n + 1, f, k, a, b, c, h => by
+    simp only [finList, List.map_cons, List.map_map, evalTerms]
+    cases k using Fin.cases with
+    | zero =>
+      have htail : evalTerms ((finList n).map (f ∘ Fin.succ)) a b c = CRing.zero := by
+        apply evalTerms_zero_list
+        intro t ht
+        rw [List.mem_map] at ht
+        obtain ⟨i, _, rfl⟩ := ht
+        exact h i.succ (Fin.succ_ne_zero i)
+      rw [htail, CRing.add_zero]
+    | succ k' =>
+      have hhead : CRing.mul (CRing.mul ((f 0).u a) ((f 0).v b)) ((f 0).w c) = CRing.zero :=
+        h 0 (Fin.succ_ne_zero k').symm
+      rw [hhead, CRing.zero_add]
+      exact evalTerms_finList_delta n (f ∘ Fin.succ) k' a b c (fun i hi =>
+        h i.succ (fun heq => hi (Fin.succ_inj.mp heq)))
+
+private def basisTerm {R : Type} [CRing R] {d0 d1 d2 : Nat}
+    (T : Tensor3 R d0 d1 d2) (a : Fin d0) (b : Fin d1) : Rank1Term R d0 d1 d2 :=
+  ⟨fun a' => if a' = a then CRing.one else CRing.zero,
+   fun b' => if b' = b then CRing.one else CRing.zero,
+   fun c => T a b c⟩
+
+private theorem evalTerms_flatMap_finList {R : Type} [CRing R] {d0 d1 d2 : Nat} :
+    ∀ (n : Nat) (g : Fin n → List (Rank1Term R d0 d1 d2)) (k : Fin n) (a : Fin d0) (b : Fin d1) (c : Fin d2),
+      (∀ i : Fin n, i ≠ k → evalTerms (g i) a b c = CRing.zero) →
+      evalTerms ((finList n).flatMap g) a b c = evalTerms (g k) a b c
+  | 0, _, k, _, _, _, _ => Fin.elim0 k
+  | n + 1, g, k, a, b, c, h => by
+    simp only [finList, List.flatMap_cons, evalTerms_append]
+    cases k using Fin.cases with
+    | zero =>
+      have htail : evalTerms (((finList n).map Fin.succ).flatMap g) a b c = CRing.zero := by
+        have hcomp : ∀ (ls : List (Fin n)),
+            (∀ i ∈ ls, evalTerms (g i.succ) a b c = CRing.zero) →
+            evalTerms ((ls.map Fin.succ).flatMap g) a b c = CRing.zero := by
+          intro ls hls
+          induction ls with
+          | nil => rfl
+          | cons x xs ih =>
+            simp only [List.map_cons, List.flatMap_cons, evalTerms_append]
+            rw [hls x (by simp), ih (fun y hy => hls y (by simp [hy])), CRing.zero_add]
+        exact hcomp (finList n) (fun i _ => h i.succ (Fin.succ_ne_zero i))
+      rw [htail, CRing.add_zero]
+    | succ k' =>
+      rw [h 0 (Fin.succ_ne_zero k').symm, CRing.zero_add]
+      have hflat : ((finList n).map Fin.succ).flatMap g = (finList n).flatMap (fun i => g i.succ) := by
+        induction (finList n) with
+        | nil => rfl
+        | cons x xs ih => simp only [List.map_cons, List.flatMap_cons, ih]
+      rw [hflat]
+      exact evalTerms_flatMap_finList n (fun i => g i.succ) k' a b c (fun i hi =>
+        h i.succ (fun heq => hi (Fin.succ_inj.mp heq)))
+
+private theorem flatMap_const_length {α β : Type} (l : List α) (f : α → List β) (m : Nat)
+    (h : ∀ x ∈ l, (f x).length = m) : (l.flatMap f).length = l.length * m := by
+  induction l with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.flatMap_cons, List.length_append, List.length_cons]
+    rw [h x (by simp), ih (fun y hy => h y (by simp [hy])), Nat.succ_mul, Nat.add_comm]
+
+/-- Trivial rank upper bound: every `d0 × d1 × d2` tensor over ANY `[CRing R]` has rank `≤ d0 * d1`. -/
+theorem hasRank_trivial_d0_d1 {R : Type} [CRing R] {d0 d1 d2 : Nat} (T : Tensor3 R d0 d1 d2) :
+    HasRank R T (d0 * d1) := by
+  let g : Fin d0 → List (Rank1Term R d0 d1 d2) := fun a => (finList d1).map (basisTerm T a)
+  refine ⟨(finList d0).flatMap g, ?_, fun a b c => ?_⟩
+  · rw [flatMap_const_length _ _ d1 (fun a _ => by simp [g, finList_length]), finList_length]
+  · rw [evalTerms_flatMap_finList d0 g a a b c]
+    · rw [evalTerms_finList_delta d1 (basisTerm T a) b a b c]
+      · simp [basisTerm, CRing.one_mul]
+      · intro i hi
+        have hne : b ≠ i := hi.symm
+        simp [basisTerm, hne, CRing.mul_zero, CRing.zero_mul]
+    · intro i hi
+      apply evalTerms_zero_list
+      intro t ht
+      rw [List.mem_map] at ht
+      obtain ⟨j, _, rfl⟩ := ht
+      have hne : a ≠ i := hi.symm
+      simp [basisTerm, hne, CRing.zero_mul]
+
 end StructuredMM.LowerBounds

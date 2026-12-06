@@ -87,28 +87,23 @@
 We establish tensor rank lower bounds across all $19$ families of small
 structured $n\times n$ matrix products catalogued by Khoruzhii, Gel\ss{} and
 Pokutta (ISSAC 2026) for $n\in\{2,3,4\}$. Our pipeline combines zero-garbage
-corner peeling (a structured form of Winograd's substitution method), sparse
+corner peeling (a structured form of the substitution method), sparse
 flattening and Koszul $\Kf_1$ submatrix-inverse certificates, automorphism-group
 orbit splitting, and adaptive cube-and-conquer SAT refutations verified by
-independent LRAT replay. For $n=2$, all $19/19$ families are closed over both
-$\ZZ$ and $\QQ$, with every arbitrary-field lower bound kernel-checked in
-Lean~4. For $n=3$, $13/19$ families are closed over $\ZZ$ and $9/19$ over $\QQ$.
-For $n=4$, two families are closed over every field
-($\R_K(\fm{uu}_4)=\R_K(\fm{ut}_4)=19$), seven further families exceed
-standalone Koszul bounds via peeling, and while depth-$3$ peeling plus
-flattening already yields $\R_K(\fm{kt}_4)\ge 12$ over $\FF_3$ and $\QQ$,
-characteristic-$2$ trace degeneracy causes $\FF_2$ peeling to stall at $11$,
-which SAT/LRAT recovers to $\R_{\FF_2}(\fm{kt}_4)\ge 12$. We also certify four
-characteristic-$2$ phenomena: necessary denominators $1/2$
-($\R_{\ZZ}=\R_{\FF_2}>\R_{\QQ}$) on $\fm{ss}_2/\fm{sw}_2/\fm{ww}_2$ ($6>5$),
-$\fm{uk}_3$ ($11>10$), and $\fm{st}_3$ ($11>10$), plus the reverse
-characteristic-$2$ rank drop $\R_{\FF_2}(\fm{kk}_3)=8<9=\R_{\QQ}(\fm{kk}_3)$.
-All headline algebraic reductions, $\FF_2$ SAT/cube soundness, all $19/19$
-$n=2$ lower bounds, headline peeling chains, characteristic-$\neq 2$
-flattening/$\Kf_1$ certificates, $\R_{\FF_2}(\fm{kk}_3)=8$, and all rational
-and finite-field witnesses are formalized in pure Lean~4.36.0 core without
-Mathlib, backed by serialized self-contained Python algebraic certificates and a
-$27.14$\,GB replayable LRAT archive.
+independent LRAT replay. For $n=2$, all $19/19$ families are closed over $\ZZ$
+and $\QQ$, with all $19/19$ $n=2$ arbitrary-field lower bounds kernel-checked
+in Lean~4. For $n=3$, $13/19$ families are closed over $\ZZ$ and $9/19$ over
+$\QQ$, including Lean exact closures over every field of characteristic
+$\neq 2$ ($\fm{kt}_3=6$, $\fm{kk}_3=9$, $\fm{uk}_3=10$, $\fm{kg}_3=14$). For
+$n=4$, $\R_K(\fm{uu}_4)=\R_K(\fm{ut}_4)=19$ over every field, seven further
+families beat Koszul bounds via peeling, and SAT/LRAT recovers
+$\R_{\FF_2}(\fm{kt}_4)\ge 12$. We certify necessary denominators $1/2$ on
+$\fm{ss}_2/\fm{sw}_2/\fm{ww}_2$ ($6>5$), $\fm{uk}_3$ ($11>10$), and $\fm{st}_3$
+($11>10$), plus the all-fields dichotomy $\R_K(\fm{kk}_3)=8$
+($\operatorname{char}K=2$) vs.\ $9$ ($\operatorname{char}K\neq 2$). Core
+reductions, $\FF_2$ SAT/cube soundness, and headline bounds and witnesses are
+formalized in pure Lean~4.36.0 without Mathlib, backed by serialized Python
+certificates and a $27.14$\,GB LRAT archive.
 \end{abstract}
 
 \maketitle
@@ -240,27 +235,25 @@ Across the $19$ structured matrix multiplication families of~\cite{KGP26,flipcpd
   \begin{itemize}[nosep]
   \item over every field $K$: $\R_K(\fm{uu}_3)=\R_K(\fm{ut}_3)=10$,
     $\R_K(\fm{ul}_3)=13$, $\R_K(\fm{ug}_3)=\R_K(\fm{gt}_3)=17$;
-  \item over every field $K$ with $\operatorname{char}K\neq 2$:
-    $\R_K(\fm{kt}_3)\ge 6$, $\R_K(\fm{kk}_3)\ge 9$, $\R_K(\fm{uk}_3)\ge 10$,
-    and $\R_K(\fm{kg}_3)\ge 14$, giving exact closures over $\FF_3$ and $\QQ$
-    at $6,9,10,14$ (all four characteristic-$\neq 2$ lower bounds and the exact
-    closures $\R_{\QQ}(\fm{uk}_3)=\R_{\FF_3}(\fm{uk}_3)=10$ and
-    $\R_{\QQ}(\fm{kg}_3)=\R_{\FF_3}(\fm{kg}_3)=14$ are kernel-verified in
-    Lean~4);
+  \item over every field $K$ with $\operatorname{char}K\neq 2$: exact closures
+    $\R_K(\fm{kt}_3)=6$, $\R_K(\fm{kk}_3)=9$, $\R_K(\fm{uk}_3)=10$, and
+    $\R_K(\fm{kg}_3)=14$ (all four exact closures---together with
+    $\R_K(\fm{ss}_2)=5$ for $\operatorname{char}K\neq 2$ and
+    $\R_K(\fm{kk}_3)=8$ for every field of characteristic~$2$---are
+    kernel-verified in Lean~4);
   \item over $\ZZ$ and $\FF_2$: $\R(\fm{kt}_3)=6$, $\R(\fm{uk}_3)=11$,
     $\R(\fm{st}_3)=\R(\fm{wt}_3)=11$, $\R(\fm{sk}_3)=11$,
     $\R(\fm{us}_3)=\R(\fm{uw}_3)=14$; and $\R_\ZZ(\fm{kk}_3)=9$ while
-    $\R_{\FF_2}(\fm{kk}_3)=8$ (the exact binary rank $\R_{\FF_2}(\fm{kk}_3)=8$
-    is also kernel-verified in Lean~4).
+    $\R_K(\fm{kk}_3)=8$ over every field $K$ of characteristic~$2$.
   \end{itemize}
 \item \textbf{Size $n=4$ (\cref{tab:n4}):} Two families are closed over every
   field, $\R_K(\fm{uu}_4)=\R_K(\fm{ut}_4)=19$ (improving standalone Koszul
   $13\to 19$). Corner peeling strictly beats standalone Koszul flattenings on
   seven further families: $\fm{kt}_4$ ($9\to 11$ over $\FF_2$, $10\to 12$ over
   $\FF_3,\QQ$), $\fm{ul}_4$ ($16\to 21$), $\fm{us}_4$ and $\fm{uw}_4$
-  ($17\to 20$), $\fm{uk}_4$ ($17\to 20$ over $\FF_2$, $16\to 20$ over
-  $\FF_3,\QQ$), and $\fm{ug}_4$ and $\fm{gt}_4$ ($23\to 28$). In particular,
-  over $\FF_3$ and $\QQ$ (hence $\ZZ$), depth-$3$ peeling plus flattening in
+  ($17\to 20$), $\fm{uk}_4$ ($17\to 20$ over $\FF_2,\QQ$; $16\to 20$ over
+  $\FF_3$), and $\fm{ug}_4$ and $\fm{gt}_4$ ($23\to 28$). In particular, over
+  $\FF_3$ and $\QQ$ (hence $\ZZ$), depth-$3$ peeling plus flattening in
   \grp{G1} already gives $\R(\fm{kt}_4)\ge 12$, whereas in characteristic~$2$
   skew-symmetric trace degeneracy drops the raw flattening from $10$ to $9$ and
   causes $\FF_2$ peeling to stall at $11$; SAT/LRAT in \grp{G9} recovers
@@ -268,9 +261,9 @@ Across the $19$ structured matrix multiplication families of~\cite{KGP26,flipcpd
 \item \textbf{Characteristic-$2$ phenomena (\cref{sec:char2}):} Necessary
   denominator $1/2$ holds for $\fm{ss}_2/\fm{sw}_2/\fm{ww}_2$ ($6>5$),
   $\fm{uk}_3$ ($11>10$), and $\fm{st}_3$ ($11>10$), while $\fm{kk}_3$ exhibits
-  a strict characteristic-$2$ rank drop:
-  $\R_{\FF_2}(\fm{kk}_3)=8 < 9\le \R_K(\fm{kk}_3)$ for every field $K$ with
-  $\operatorname{char}K\neq 2$, and $\R_{\QQ}(\fm{kk}_3)=\R_\ZZ(\fm{kk}_3)=9$.
+  a complete all-fields dichotomy: $\R_K(\fm{kk}_3)=8$ for every field $K$ with
+  $\operatorname{char}K=2$, and $\R_K(\fm{kk}_3)=9$ for every field $K$ with
+  $\operatorname{char}K\neq 2$ (as well as $\R_\ZZ(\fm{kk}_3)=9$).
 \end{enumerate}
 \end{theorem}
 
@@ -280,8 +273,9 @@ The upper bounds $\mathrm{UB}_\ZZ$ and $\mathrm{UB}_\QQ$ in
 (for $\fm{sw}_4$ we also note our sharper integer scheme of rank~$33$
 in~\cite{Mar26b}; \cref{tab:n4} keeps the frozen baseline~\cite{flipcpd} for
 uniformity). Our corner peeling lemma (\cref{thm:peel}) is a structured
-instance of Winograd's substitution method in the modern tensor formulation of
-Alexeev, Forbes, and Tsimerman~\cite{Win71,AFT11}. For the associative algebra
+instance of the substitution method of Pan~\cite{Pan66} in the modern tensor
+formulation of Alexeev, Forbes, and Tsimerman~\cite{AFT11}, applied to matrix
+multiplication following Winograd~\cite{Win71}. For the associative algebra
 $\fm{uu}_n$ of $n\times n$ upper-triangular matrices ($\dim A_n = n(n+1)/2$,
 with $t=n$ simple quotients $A_n/J(A_n)\cong K^n$), the classical
 Alder--Strassen bound~\cite{AS81} gives $\R_K(\fm{uu}_n)\ge 2\dim A_n - t =
@@ -308,7 +302,9 @@ Our methodology also sits alongside a recent wave of computer-assisted and
 formally verified tensor-rank lower bounds for general matrix multiplication:
 Wang~\cite{Wan26a,Wan26b} combines symmetry-reduced subspace orbit enumeration
 with dynamic-programming substitution bounds and deterministic certificates
-over finite fields (reaching $\R_{\FF_2}(\langle 3,3,3\rangle)\ge 21$);
+over finite fields (reaching $\R_{\FF_2}(\langle 3,3,3\rangle)\ge 21$), and
+Yang et al.~\cite{Yan26} independently establish
+$\R_{\FF_2}(\langle 3,3,3\rangle)\ge 21$ with a Lean formalization;
 Tsyganov et al.~\cite{TPSR26} prove $\R_K(\langle 3,2,m\rangle)>24m/5$ over
 arbitrary fields with a Lean~4 formalization; Rudich and
 Rousseau~\cite{RR26} establish $\R_\ZZ(\langle 3,3,3\rangle)\ge 22$ via $\FF_2$
@@ -328,21 +324,25 @@ arbitrary-field base-core rank (paired with \grp{G2} over $\FF_2$); and
 \code{Py} denotes self-contained serialized Python algebraic peeling,
 flattening, or projected Koszul certificates in
 \code{algebraic\_py\_certificates.json} (verified independently without search
-by \code{verify\_proof\_bundle.py -{}-verify-py-certs} in $0.15$\,s).
+by \code{verify\_proof\_bundle.py -{}-verify-py-certs} in $0.15$\,s). Note
+that \grp{G1} and \code{Py} share the same verification trust level: both are
+checked by the pure-stdlib Python verifier \code{verify\_proof\_bundle.py} on
+serialized JSON certificates without \code{lrat-check}, whereas
+\grp{G2}--\grp{G9} replay SAT/LRAT refutations.
 
 \begin{table}[ht]
 \centering
 \caption{Master scorecard for $n=2$ ($19/19$ closed over $\ZZ$ and $\QQ$).
-Every $\mathrm{LB}_\QQ$ holds over \emph{every} field $K$ via unimodular
-($D=1$) peeling, flattening, or $\Kf_1$ certificates kernel-verified in
-\code{Lean}. Group \grp{G3} independently replays $14$ LRAT proofs: $6$ over
-$\FF_2$ ($\fm{uu}_2\ge 4$, $\fm{ul}_2\ge 5$, $\fm{ug}_2\ge 6$,
-$\fm{ss}_2\ge 6$, $\fm{kg}_2\ge 4$, $\fm{uk}_2\ge 3$, covering all $17$
-non-trivial families via mod-$2$ equalities and transpose/duality) and $8$ over
+\code{Lean} kernel-verifies all $19/19$ arbitrary-field lower bounds ($D=1$),
+together with $\R_K(\fm{ss}_2)=5$ for every field of characteristic $\neq 2$.
+Group \grp{G3} certifies the strict characteristic-$2$ separation
+$\R_{\FF_2}(\fm{ss}_2)=\R_{\FF_2}(\fm{sw}_2)=\R_{\FF_2}(\fm{ww}_2)=6$ and
+independently cross-checks $5$ further $\FF_2$ ($\fm{uu}_2\ge 4$,
+$\fm{ul}_2\ge 5$, $\fm{ug}_2\ge 6$, $\fm{kg}_2\ge 4$, $\fm{uk}_2\ge 3$) and $8$
 $\FF_3$ ($\fm{uu}_2\ge 4$, $\fm{ul}_2\ge 5$, $\fm{ug}_2\ge 6$,
 $\fm{sg}_2\ge 6$, $\fm{ss}_2\ge 5$, $\fm{kg}_2\ge 4$, $\fm{uk}_2\ge 3$,
-$\fm{sk}_2\ge 3$). Upper bounds are from~\cite{flipcpd}; $\fm{ss}_2$ has a Lean
-$\QQ$-witness.}
+$\fm{sk}_2\ge 3$) base families via LRAT (only $\fm{ss}_2\ge 6$ over $\FF_2$ is
+logically needed beyond \code{Lean}). Upper bounds are from~\cite{flipcpd}.}
 \label{tab:n2}
 {\footnotesize\setlength{\tabcolsep}{2.6pt}
 \begin{tabular}{@{}lrrrrrrl@{\hspace{8pt}}lrrrrrrl@{}}
@@ -350,14 +350,14 @@ $\QQ$-witness.}
 fam & $\FF_2$ & $\FF_3$ & $\QQ$ & $\ZZ$ & $\mathrm{UB}_\ZZ$ & $\mathrm{UB}_\QQ$ & cert &
 fam & $\FF_2$ & $\FF_3$ & $\QQ$ & $\ZZ$ & $\mathrm{UB}_\ZZ$ & $\mathrm{UB}_\QQ$ & cert\\
 \midrule
-$\fm{uu}_2$ & 4 & 4 & 4 & 4 & 4 & 4 & Lean, \grp{G3} & $\fm{gt}_2$ & 6 & 6 & 6 & 6 & 6 & 6 & Lean, \grp{G3}\\
+$\fm{uu}_2$ & 4 & 4 & 4 & 4 & 4 & 4 & Lean, \grp{G3} & $\fm{gt}_2$ & 6 & 6 & 6 & 6 & 6 & 6 & Lean\\
 $\fm{ut}_2$ & 4 & 4 & 4 & 4 & 4 & 4 & Lean, \grp{G3} & $\fm{sg}_2$ & 6 & 6 & 6 & 6 & 6 & 6 & Lean, \grp{G3}\\
-$\fm{st}_2$ & 4 & 4 & 4 & 4 & 4 & 4 & Lean, \grp{G3} & $\fm{wg}_2$ & 6 & 6 & 6 & 6 & 6 & 6 & Lean, \grp{G3}\\
+$\fm{st}_2$ & 4 & 4 & 4 & 4 & 4 & 4 & Lean & $\fm{wg}_2$ & 6 & 6 & 6 & 6 & 6 & 6 & Lean\\
 $\fm{kt}_2$ & 1 & 1 & 1 & 1 & 1 & 1 & Lean & $\fm{kg}_2$ & 4 & 4 & 4 & 4 & 4 & 4 & Lean, \grp{G3}\\
-$\fm{wt}_2$ & 4 & 4 & 4 & 4 & 4 & 4 & Lean, \grp{G3} & $\fm{ss}_2$ & 6 & 5 & 5 & 6 & 6 & 5 & Lean, \grp{G3}$^\dagger$\\
+$\fm{wt}_2$ & 4 & 4 & 4 & 4 & 4 & 4 & Lean & $\fm{ss}_2$ & 6 & 5 & 5 & 6 & 6 & 5 & Lean, \grp{G3}$^\dagger$\\
 $\fm{ul}_2$ & 5 & 5 & 5 & 5 & 5 & 5 & Lean, \grp{G3} & $\fm{sw}_2$ & 6 & 5 & 5 & 6 & 6 & 5 & Lean, \grp{G3}$^\dagger$\\
-$\fm{us}_2$ & 5 & 5 & 5 & 5 & 5 & 5 & Lean, \grp{G3} & $\fm{ww}_2$ & 6 & 5 & 5 & 6 & 6 & 5 & Lean, \grp{G3}$^\dagger$\\
-$\fm{uw}_2$ & 5 & 5 & 5 & 5 & 5 & 5 & Lean, \grp{G3} & $\fm{sk}_2$ & 3 & 3 & 3 & 3 & 3 & 3 & Lean, \grp{G3}\\
+$\fm{us}_2$ & 5 & 5 & 5 & 5 & 5 & 5 & Lean & $\fm{ww}_2$ & 6 & 5 & 5 & 6 & 6 & 5 & Lean, \grp{G3}$^\dagger$\\
+$\fm{uw}_2$ & 5 & 5 & 5 & 5 & 5 & 5 & Lean & $\fm{sk}_2$ & 3 & 3 & 3 & 3 & 3 & 3 & Lean, \grp{G3}\\
 $\fm{uk}_2$ & 3 & 3 & 3 & 3 & 3 & 3 & Lean, \grp{G3} & $\fm{kk}_2$ & 1 & 1 & 1 & 1 & 1 & 1 & Lean\\
 $\fm{ug}_2$ & 6 & 6 & 6 & 6 & 6 & 6 & Lean, \grp{G3} & & & & & & & & \\
 \bottomrule
@@ -379,7 +379,7 @@ fam & $\FF_2$ & $\FF_3$ & $\QQ$ & $\ZZ$ & $\mathrm{UB}_\ZZ$ & $\mathrm{UB}_\QQ$ 
 $\fm{uu}_3$ & 10 & 10 & 10 & 10 & 10 & 10 & closed ($\ZZ,\QQ$) & Lean & 4 lossless peels to $0$\\
 $\fm{ut}_3$ & 10 & 10 & 10 & 10 & 10 & 10 & closed ($\ZZ,\QQ$) & Lean & 4 lossless peels to $0$\\
 $\fm{st}_3$ & 11 &  9 &  9 & 11 & 11 & 10 & closed ($\ZZ$), $\ZZ>\QQ$ & \grp{G8}, Py & Lean peel + \grp{G8} ($\FF_2$); $\Kf_2$ ($\QQ$)\\
-$\fm{kt}_3$ &  6 &  6 &  6 &  6 &  6 &  6 & closed ($\ZZ,\QQ$) & Lean, \grp{G4} & flat ($\mathrm{ch}\neq 2$, Lean) + \grp{G4} ($\FF_2$)\\
+$\fm{kt}_3$ &  6 &  6 &  6 &  6 &  6 &  6 & closed ($\ZZ,\QQ$) & Lean, \grp{G4} & flat+wit ($\mathrm{ch}\neq 2$, Lean) + \grp{G4} ($\FF_2$)\\
 $\fm{wt}_3$ & 11 &  9 &  9 & 11 & 11 & 11 & closed ($\ZZ$) & \grp{G8}, Py & $\fm{wt}_3\equiv\fm{st}_3\pmod 2$; $\Kf_2$ ($\QQ$)\\
 $\fm{ul}_3$ & 13 & 13 & 13 & 13 & 13 & 13 & closed ($\ZZ,\QQ$) & Lean+\cite{Win71}, \grp{G2} & peel $+6\to\langle 2,2,2\rangle$\\
 $\fm{us}_3$ & 14 & 12 & 12 & 14 & 14 & 14 & closed ($\ZZ$) & \grp{G6}, Py & peel $+4$ + \grp{G6} ($\FF_2$); $+4$ + proj $\Kf_1$ ($\QQ$)\\
@@ -394,7 +394,7 @@ $\fm{ss}_3$ & 10 & 10 & 10 & 10 & 15 & 14 & gap $5/4$ & Py & projected $\Kf_2$ (
 $\fm{sw}_3$ & 10 & 10 & 10 & 10 & 15 & 14 & gap $5/4$ & Py & projected $\Kf_2$ ($\fm{sw}_3\equiv\fm{ss}_3\pmod 2$)\\
 $\fm{ww}_3$ & 10 & 10 & 10 & 10 & 15 & 15 & gap $5/5$ & Py & projected $\Kf_2$ ($\fm{ww}_3\equiv\fm{ss}_3\pmod 2$)\\
 $\fm{sk}_3$ & 11 &  9 &  9 & 11 & 11 & 11 & closed ($\ZZ$) & \grp{G7}, Py & \grp{G7} ($\FF_2$, $|G|=168$); $\Kf_1$ ($\QQ$)\\
-$\fm{kk}_3$ &  8 &  9 &  9 &  9 &  9 &  9 & closed ($\ZZ,\QQ$), $\FF_2<\FF_3$ & Lean & $9\times 9$ flat ($\mathrm{ch}\neq 2$); $8\times 8$ flat/wit ($\FF_2$)\\
+$\fm{kk}_3$ &  8 &  9 &  9 &  9 &  9 &  9 & closed ($\ZZ,\QQ$), $\FF_2<\FF_3$ & Lean & $9\times 9$ flat ($\mathrm{ch}\neq 2$); $8\times 8$ flat/wit ($\mathrm{ch}=2$)\\
 \bottomrule
 \end{tabular}}
 \end{table}
@@ -403,13 +403,8 @@ $\fm{kk}_3$ &  8 &  9 &  9 &  9 &  9 &  9 & closed ($\ZZ,\QQ$), $\FF_2<\FF_3$ & 
 \centering
 \caption{Master scorecard for $n=4$ ($2/19$ closed over every field; $7$ further
 families beat standalone Koszul via peeling; $\fm{kt}_4$ reaches $12$ over
-$\FF_3,\QQ$ via \grp{G1} and over $\FF_2$ via \grp{G9}). For $\fm{kg}_4$, the
-$160\times 160$ projected $\Kf_2$ integer submatrix invertible modulo~$2$ has
-odd integer determinant ($\det_\ZZ\neq 0$), certifying both $\R_{\FF_2}\ge 27$
-and $\R_\QQ\ge 27$ ($\mathrm{gap}_\QQ=9$). For $\fm{uw}_4$,
-$\fm{uw}_4\equiv\fm{us}_4\pmod 2$ transfers \grp{G1}'s $\FF_2$ peel bound while
-\code{Py} certifies $\FF_2,\FF_3,\QQ$. Upper bounds are the frozen
-baselines~\cite{flipcpd}.}
+$\FF_3,\QQ$ via \grp{G1} and over $\FF_2$ via \grp{G9}). Upper bounds are the
+frozen baselines~\cite{flipcpd}.}
 \label{tab:n4}
 {\footnotesize\setlength{\tabcolsep}{2.4pt}
 \begin{tabular}{@{}lrrrrrrll@{\hspace{6pt}}lrrrrrrll@{}}
@@ -420,22 +415,24 @@ fam & $\FF_2$ & $\FF_3$ & $\QQ$ & $\ZZ$ & $\mathrm{UB}_\ZZ$ & $\mathrm{UB}_\QQ$ 
 $\fm{uu}_4$ & 19 & 19 & 19 & 19 & 19 & 19 & closed & L+\cite{Win71},\grp{G2} & $\fm{gt}_4$ & 28 & 28 & 28 & 28 & 34 & 34 & 6/6 & \grp{G1}, Py\\
 $\fm{ut}_4$ & 19 & 19 & 19 & 19 & 19 & 19 & closed & L+\cite{Win71},\grp{G2} & $\fm{sg}_4$ & 27 & 27 & 27 & 27 & 40 & 40 & 13/13 & Py\\
 $\fm{st}_4$ & 16 & 16 & 16 & 16 & 22 & 20 & 6/4 & Py & $\fm{wg}_4$ & 27 & 27 & 27 & 27 & 40 & 40 & 13/13 & Py\\
-$\fm{kt}_4$ & 12 & 12 & 12 & 12 & 15 & 15 & 3/3 & \grp{G1}, \grp{G9} & $\fm{kg}_4$ & 27 & 24 & 27 & 27 & 36 & 36 & 9/9 & Py\\
+$\fm{kt}_4$ & 12 & 12 & 12 & 12 & 15 & 15 & 3/3 & \grp{G1}, \grp{G9} & $\fm{kg}_4$ & 27 & 24 & 27 & 27 & 36 & 36 & 9/9 & Py$^*$\\
 $\fm{wt}_4$ & 16 & 16 & 16 & 16 & 22 & 22 & 6/6 & Py & $\fm{ss}_4$ & 17 & 17 & 17 & 17 & 32 & 30 & 15/13 & Py\\
 $\fm{ul}_4$ & 21 & 21 & 21 & 21 & 27 & 27 & 6/6 & \grp{G1}, Py & $\fm{sw}_4$ & 17 & 17 & 17 & 17 & 35 & 31 & 18/14 & Py\\
 $\fm{us}_4$ & 20 & 20 & 20 & 20 & 29 & 28 & 9/8 & \grp{G1}, Py & $\fm{ww}_4$ & 17 & 17 & 17 & 17 & 35 & 33 & 18/16 & Py\\
-$\fm{uw}_4$ & 20 & 20 & 20 & 20 & 29 & 29 & 9/9 & \grp{G1}, Py & $\fm{sk}_4$ & 17 & 17 & 17 & 17 & 26 & 24 & 9/7 & Py\\
+$\fm{uw}_4$ & 20 & 20 & 20 & 20 & 29 & 29 & 9/9 & \grp{G1}, Py$^\ddagger$ & $\fm{sk}_4$ & 17 & 17 & 17 & 17 & 26 & 24 & 9/7 & Py\\
 $\fm{uk}_4$ & 20 & 20 & 20 & 20 & 24 & 24 & 4/4 & \grp{G1} & $\fm{kk}_4$ & 15 & 16 & 16 & 16 & 22 & 20 & 6/4 & Py\\
 $\fm{ug}_4$ & 28 & 28 & 28 & 28 & 34 & 34 & 6/6 & \grp{G1}, Py & & & & & & & & & \\
 \bottomrule
-\multicolumn{18}{@{}l@{}}{\scriptsize Status $a/b$ denotes remaining gaps $(\mathrm{gap}_\ZZ/\mathrm{gap}_\QQ)$. Abbreviation \code{L+\cite{Win71},}\grp{G2} stands for \code{Lean+\cite{Win71}, }\grp{G2}.}
+\multicolumn{18}{@{}l@{}}{\scriptsize Status $a/b$: gaps $(\mathrm{gap}_\ZZ/\mathrm{gap}_\QQ)$. \code{L+\cite{Win71},}\grp{G2} = \code{Lean+\cite{Win71}, }\grp{G2}. $^\ddagger\fm{uw}_4\equiv\fm{us}_4\pmod 2$ transfers \grp{G1} ($\FF_2$).}\\
+\multicolumn{18}{@{}l@{}}{\scriptsize $^*$Odd-determinant $160\times 160$ projected $\Kf_2$ integer submatrix (mod~$2$) certifies both $\R_{\FF_2}\ge 27$ and $\R_\QQ\ge 27$.}
 \end{tabular}}
 \end{table}
 
+\FloatBarrier
 %======================================================================
 \section{Zero-garbage corner peeling and algebraic lower bounds}\label{sec:peeling}
 
-\subsection{Homomorphism monotonicity and Winograd corner peeling}
+\subsection{Homomorphism monotonicity and corner peeling}
 
 \begin{proposition}[Homomorphism monotonicity; \lean{rank\_ge\_of\_hom}]\label{prop:hom}
 Let $\varphi\colon R\to S$ be a homomorphism of commutative rings and
@@ -451,11 +448,11 @@ over $R$ yields a rank-$r$ decomposition of $\varphi(T)$ over $S$
 
 Now let $K$ be a field and $T\in K^{d_0\times d_1\times d_2}$. Denote by
 $T|_{a=x\to 0}$ the tensor obtained from $T$ by setting the slice $a=x$ to
-zero. Following Winograd's substitution method in its tensor
-formulation~\cite{Win71,AFT11}, we call a slice substitution
-\emph{zero-garbage} when eliminating $r_0$ rank-$1$ terms produces no additive
-perturbation on the remaining slices $a\neq x$, so that the reduced tensor is
-simply the coordinate restriction $T|_{a=x\to 0}$.
+zero. Following the substitution method of Pan~\cite{Pan66} in its tensor
+formulation~\cite{AFT11} (applied to matrix multiplication in~\cite{Win71}), we
+call a slice substitution \emph{zero-garbage} when eliminating $r_0$ rank-$1$
+terms produces no additive perturbation on the remaining slices $a\neq x$, so
+that the reduced tensor is simply the coordinate restriction $T|_{a=x\to 0}$.
 
 \begin{theorem}[Zero-garbage corner peeling; \lean{corner\_peeling\_lower\_bound}]\label{thm:peel}
 Suppose $x\in\{0,\dots,d_0-1\}$, $y_0,\dots,y_{r_0-1}\in\{0,\dots,d_1-1\}$, and
@@ -580,40 +577,40 @@ characteristic-$\neq 2$ certificates by \code{decide} in under one second.
 \centering
 \caption{Algebraic closures, base-core reductions, and peeling chains
 formalized in \code{StructuredMM/LowerBounds/Certificates.lean}. Every
-``any $K$'' theorem holds over an arbitrary field $[{\tt CField}\ K]$, and
-every ``$\operatorname{char}\neq 2$'' theorem holds over any $[{\tt CField}\ K]$
-with $(2:K)\neq 0$ (specializing to $\FF_3$, $\QQ$, and $\ZZ$).}
+``any $K$'' theorem holds over an arbitrary field $[{\tt CField}\ K]$,
+``$\operatorname{char}\neq 2$'' over any $[{\tt CField}\ K]$ with $(2:K)\neq 0$,
+and ``$\operatorname{char}=2$'' over any $[{\tt CField}\ K]$ with $(2:K)=0$.}
 \label{tab:peeling}
-{\footnotesize\setlength{\tabcolsep}{3.2pt}
+{\footnotesize\setlength{\tabcolsep}{3.0pt}\renewcommand{\arraystretch}{0.95}
 \begin{tabular}{@{}llll@{}}
 \toprule
 target & field & certified theorem & Lean identifier(s)\\
 \midrule
 $n=2$ (all $19$) & any $K$ & $\R_K\ge\mathrm{LB}_\QQ$ (unimodular, $D=1$) & \leanid{uu2\_rank\_ge\_4}\,\dots\,\leanid{kk2\_rank\_ge\_1}\\
-$\fm{uu}_3,\,\fm{ut}_3$ & any $K$ & $\R_K\ge 10$ (4 lossless peels to $0$) & \leanid{uu3\_rank\_ge\_10}\\
- & & & \leanid{ut3\_rank\_ge\_10}\\
+$\fm{ss}_2$ & $\operatorname{char}\neq 2$ & $\R_K(\fm{ss}_2)=5$ ($D=2$ witness + $\Kf_1$) & \leanid{ss2\_charNe2\_exact\_rank\_5}\\
+$\fm{uu}_3,\,\fm{ut}_3$ & any $K$ & $\R_K\ge 10$ (4 lossless peels to $0$) & \leanid{uu3\_rank\_ge\_10}, \leanid{ut3\_rank\_ge\_10}\\
 $\fm{ul}_3$ & any $K$ & $\R_K(\fm{ul}_3)\ge 6+\R_K(\langle 2,2,2\rangle)$ & \leanid{ul3\_rank\_ge\_of\_mm222}\\
 $\fm{ug}_3,\,\fm{gt}_3$ & any $K$ & $\R_K\ge 6+\R_K(\langle 2,2,3\rangle)$ & \leanid{ug3\_rank\_ge\_of\_mm223}\\
  & & & \leanid{gt3\_rank\_ge\_of\_mm223}\\
 $\fm{uu}_4,\,\fm{ut}_4$ & any $K$ & $\R_K\ge 12+\R_K(\langle 2,2,2\rangle)$ & \leanid{uu4\_rank\_ge\_of\_mm222}\\
  & & & \leanid{ut4\_rank\_ge\_of\_mm222}\\
 \midrule
-$\fm{kt}_3$ & $\operatorname{char}\neq 2,\ZZ$ & $\R\ge 6$ ($6\times 6$ flat, $MN=2I$) & \leanid{kt3\_charNe2\_rank\_ge\_6}\\
- & & & \leanid{kt3\_f3\_rank\_ge\_6}, \leanid{kt3\_int\_rank\_ge\_6}\\
- & & & \leanid{kt3\_Q\_rank\_ge\_6}\\
-$\fm{kk}_3$ & $\operatorname{char}\neq 2,\ZZ$ & $\R\ge 9$ ($9\times 9$ flat, $MN=2I$) & \leanid{kk3\_charNe2\_rank\_ge\_9}\\
- & & & \leanid{kk3\_f3\_rank\_ge\_9}, \leanid{kk3\_int\_rank\_ge\_9}\\
- & & & \leanid{kk3\_Q\_rank\_ge\_9}\\
-$\fm{kk}_3$ ($\FF_2$) & $\FF_2$ & $\R_{\FF_2}=8$ ($8\times 8$ flat + witness) & \leanid{kk3\_f2\_rank\_ge\_8}\\
+$\fm{kt}_3$ & $\operatorname{char}\neq 2,\ZZ$ & $\R=6$ ($\operatorname{char}\neq 2$); $\R_\ZZ\ge 6$ & \leanid{kt3\_charNe2\_rank\_ge\_6}\\
+ & & ($6\times 6$ flat, $MN=2I$ + $\ZZ$-wit) & \leanid{kt3\_charNe2\_exact\_rank\_6}\\
+ & & & \leanid{kt3\_hasRank\_6}, \leanid{kt3\_int\_rank\_ge\_6}\\
+$\fm{kk}_3$ & $\operatorname{char}\neq 2,\ZZ$ & $\R=9$ ($\operatorname{char}\neq 2$); $\R_\ZZ\ge 9$ & \leanid{kk3\_charNe2\_rank\_ge\_9}\\
+ & & ($9\times 9$ flat, $MN=2I$ + $3\times 3$ UB) & \leanid{kk3\_charNe2\_exact\_rank\_9}\\
+ & & & \leanid{kk3\_hasRank\_9}, \leanid{kk3\_int\_rank\_ge\_9}\\
+$\fm{kk}_3$ ($\mathrm{ch}=2$) & $\operatorname{char}=2$ & $\R_K(\fm{kk}_3)=8$ ($8\times 8$ flat + wit) & \leanid{kk3\_char2\_rank\_ge\_8}\\
+ & & & \leanid{kk3\_char2\_hasRank\_8}\\
+ & & & \leanid{kk3\_char2\_exact\_rank\_8}\\
  & & & \leanid{kk3\_f2\_exact\_rank\_8}\\
-$\fm{kg}_3$ & $\operatorname{char}\neq 2,\ZZ$ & $\R\ge 14$ ($\operatorname{char}\neq 2,\ZZ$); & \leanid{kg3\_charNe2\_rank\_ge\_14}\\
- & & $\R=14$ ($\FF_3,\QQ$; $27\times 27$ $\Kf_1$ + wit) & \leanid{kg3\_f3\_rank\_ge\_14}, \leanid{kg3\_int\_rank\_ge\_14}\\
- & & & \leanid{kg3\_Q\_rank\_ge\_14}\\
+$\fm{kg}_3$ & $\operatorname{char}\neq 2,\ZZ$ & $\R=14$ ($\operatorname{char}\neq 2$); $\R_\ZZ\ge 14$ & \leanid{kg3\_charNe2\_rank\_ge\_14}\\
+ & & ($27\times 27$ $\Kf_1$ + $D=2$ witness) & \leanid{kg3\_charNe2\_exact\_rank\_14}\\
  & & & \leanid{kg3\_f3\_exact\_rank\_14}\\
  & & & \leanid{kg3\_Q\_exact\_rank\_14}\\
-$\fm{uk}_3$ & $\operatorname{char}\neq 2,\ZZ$ & $\R\ge 10$ ($\operatorname{char}\neq 2,\ZZ$); & \leanid{uk3\_charNe2\_rank\_ge\_10}\\
- & & $\R=10$ ($\FF_3,\QQ$; peel $+2$, $\Kf_1$ + wit) & \leanid{uk3\_f3\_rank\_ge\_10}, \leanid{uk3\_int\_rank\_ge\_10}\\
- & & & \leanid{uk3\_Q\_rank\_ge\_10}\\
+$\fm{uk}_3$ & $\operatorname{char}\neq 2,\ZZ$ & $\R=10$ ($\operatorname{char}\neq 2$); $\R_\ZZ\ge 10$ & \leanid{uk3\_charNe2\_rank\_ge\_10}\\
+ & & (peel $+2$, $15\times 15$ $\Kf_1$ + $D=2$ wit) & \leanid{uk3\_charNe2\_exact\_rank\_10}\\
  & & & \leanid{uk3\_f3\_exact\_rank\_10}\\
  & & & \leanid{uk3\_Q\_exact\_rank\_10}\\
 \midrule
@@ -785,29 +782,33 @@ identity accounts for the characteristic-$2$ flattening drops on $\fm{kt}_3$
 ($6\to 5$) and $\fm{kk}_4$ ($16\to 15$). For $\fm{kk}_3$, this drop realizes a
 strict separation in tensor rank.
 
-\begin{proposition}[Category A; \lean{kk3\_char2\_drop}, \lean{kk3\_f2\_exact\_rank\_8}]\label{prop:kk3}
-The $3\times 3$ skew-symmetric matrix product tensor $\fm{kk}_3$ satisfies
+\begin{proposition}[Category A all-fields dichotomy; \lean{kk3\_char2\_exact\_rank\_8}, \lean{kk3\_charNe2\_exact\_rank\_9}]\label{prop:kk3}
+For every field $K$, the $3\times 3$ skew-symmetric matrix product tensor
+$\fm{kk}_3$ satisfies
 \[
-  \R_{\FF_2}(\fm{kk}_3) \;=\; 8 \;<\; 9 \;\le\; \R_K(\fm{kk}_3)
-  \quad\text{for every field $K$ with $\operatorname{char}K\neq 2$},
+  \R_K(\fm{kk}_3) \;=\;
+  \begin{cases}
+    8 & \text{if } \operatorname{char}K = 2,\\
+    9 & \text{if } \operatorname{char}K \neq 2,
+  \end{cases}
 \]
-together with $\R_\QQ(\fm{kk}_3)=\R_\ZZ(\fm{kk}_3)=9$. The exact binary rank
-$\R_{\FF_2}(\fm{kk}_3)=8$ and the lower bounds over every field of
-characteristic $\neq 2$ (and over $\ZZ$) are proved purely inside the
-Lean~4.36.0 kernel without external SAT proofs.
+together with $\R_\ZZ(\fm{kk}_3)=9$. Both branches of this dichotomy (and
+\lean{kk3\_char2\_drop}) are proved purely inside the Lean~4.36.0 kernel
+without external SAT proofs.
 \end{proposition}
 
 \begin{proof}
-The exact binary rank $\R_{\FF_2}(\fm{kk}_3)=8$ combines an explicit $8$-term
-binary decomposition checked entrywise by \code{decide}
-(\lean{kk3\_f2\_hasRank\_8}) with an explicit $8\times 8$ mode-$2$ flattening
-right inverse over $\FF_2$ (\lean{kk3\_f2\_rank\_ge\_8}). The lower bounds over
-every field of characteristic $\neq 2$ (including $\FF_3$ and $\QQ$) and over
-$\ZZ$ are proved by an explicit sparse $9\times 9$ mode-$2$ flattening scaled
-right inverse $MN=2\,I$ (\lean{kk3\_charNe2\_rank\_ge\_9},
-\lean{kk3\_f3\_rank\_ge\_9}, \lean{kk3\_int\_rank\_ge\_9}, and
-\lean{kk3\_Q\_rank\_ge\_9}), matching the catalogued rank~$9$ over $\ZZ$ and
-$\QQ$.
+In characteristic~$2$, the explicit $8$-term binary decomposition maps via
+\lean{intToRing} to every ring of characteristic~$2$
+(\lean{kk3\_char2\_hasRank\_8}), while an explicit $8\times 8$ mode-$2$
+flattening inverse modulo~$2$ (\lean{checkSparseMatInvMod2\_sound\_char2},
+\lean{kk3\_char2\_rank\_ge\_8}) proves $\R_K(\fm{kk}_3)\ge 8$. In
+characteristic $\neq 2$, the trivial $3\times 3$ slice expansion gives
+$\R_K(\fm{kk}_3)\le 9$ over every commutative ring
+(\lean{hasRank\_trivial\_d0\_d1}, \lean{kk3\_hasRank\_9}), while an explicit
+sparse $9\times 9$ mode-$2$ flattening scaled right inverse $MN=2\,I$
+(\lean{kk3\_charNe2\_rank\_ge\_9}) proves $\R_K(\fm{kk}_3)\ge 9$ (and
+$\R_\ZZ(\fm{kk}_3)=9$ via \lean{kk3\_int\_rank\_ge\_9}).
 \end{proof}
 
 %======================================================================
@@ -815,9 +816,10 @@ $\QQ$.
 
 This work is a \textbf{Category~B} computer-assisted result in the Machina
 Mundi framework~\cite{Mar26a,Mar26b}: all headline algebraic reductions, tensor
-definitions, all $19/19$ $n=2$ any-field lower bounds, characteristic-$\neq 2$
-flattening and Koszul $\Kf_1$ certificates, $\R_{\FF_2}(\fm{kk}_3)=8$, rational
-and finite-field witnesses, and the soundness of the $\FF_2$ SAT/cube-and-conquer
+definitions, all $19/19$ $n=2$ arbitrary-field lower bounds, exact
+characteristic-$\neq 2$ closures ($\fm{ss}_2,\fm{kt}_3,\fm{kk}_3,\fm{uk}_3,
+\fm{kg}_3$), the full all-fields dichotomy for $\fm{kk}_3$, rational and
+finite-field witnesses, and the soundness of the $\FF_2$ SAT/cube-and-conquer
 specification are proved inside the Lean~4 kernel, while the large SAT
 refutations are produced outside Lean and independently replayed by
 \code{lrat-check}.
@@ -827,22 +829,24 @@ refutations are produced outside Lean and independently replayed by
 The Lean library \nolinkurl{lean/StructuredMM/LowerBounds/} (developed under
 \code{formal/} in our working tree) is pinned to
 \nolinkurl{leanprover/lean4:v4.36.0}~\cite{Lean4} with zero external
-dependencies (no Mathlib) and comprises $8$ Lean files totaling $6{,}215$
+dependencies (no Mathlib) and comprises $8$ Lean files totaling $6{,}523$
 lines: five library modules plus three small root/driver files
 (\code{StructuredMM.lean}, $1$ line; \code{StructuredMM/LowerBounds.lean},
-$16$ lines; and \code{Audit.lean}, $133$ lines):
+$16$ lines; and \code{Audit.lean}, $149$ lines):
 \begin{itemize}[nosep]
-\item \code{Algebra.lean} ($825$ lines): commutative rings and fields
+\item \code{Algebra.lean} ($974$ lines): commutative rings and fields
   (\code{CRing}, \code{CField}), verified instances for \code{Int}, \code{F2},
   \code{F3}, and exact rationals \code{Q}, canonical \lean{intToRing},
-  homomorphism monotonicity (\lean{rank\_ge\_of\_hom}), and scaled rational
-  lifting (\lean{hasRank\_Q\_of\_scaled\_int}).
+  homomorphism monotonicity (\lean{rank\_ge\_of\_hom}), arbitrary-field scaled
+  witness lifting (\lean{hasRank\_charNe\_of\_scaled\_int},
+  \lean{hasRank\_Q\_of\_scaled\_int}), and the trivial $d_0 d_1$ upper bound
+  (\lean{hasRank\_trivial\_d0\_d1}).
 \item \code{Reductions.lean} ($1{,}105$ lines): Gaussian elimination on sums of
   rank-$1$ matrices (\lean{identity\_rank\_ge},
   \lean{mat\_rank\_ge\_of\_right\_inv}), bilinear restrictions and mode swaps
   (\lean{restrict\_rank\_le}), $1$- and $2$-level automorphism orbit reductions
   (\lean{aut\_orbit\_reduction}, \lean{aut\_orbit\_reduction\_2level}),
-  minimality soundness (\lean{assume\_minimal\_sound}), Winograd corner peeling
+  minimality soundness (\lean{assume\_minimal\_sound}), corner peeling
   (\lean{corner\_peeling\_lower\_bound} and all six mode pairs), mode-$2$
   flattenings (\lean{flattening\_rank\_lb\_m2}), and Koszul $\Kf_1$
   (\lean{skew3\_rank\_le\_2}, \lean{koszul\_k1\_rank\_lb\_m0},
@@ -854,25 +858,27 @@ $16$ lines; and \code{Audit.lean}, $133$ lines):
   encoder and sequential $G$-orbit partition soundness
   (\lean{f2\_encoding\_sound\_base}, \lean{f2\_encoding\_sound\_minimal},
   \lean{f2\_orbit\_partition\_sound}).
-\item \code{StructuredTensors.lean} ($1{,}281$ lines): exact Machina Mundi
+\item \code{StructuredTensors.lean} ($1{,}358$ lines): exact Machina Mundi
   definitions of \code{Kind}, \code{pk}, \code{ent}, \code{coef},
   \code{T\_spec}, and \code{TP\_spec} for $37$ formalized tensors (all $19$
   families at $n=2$, $13$ at $n=3$, $3$ at $n=4$, plus \code{mm222} and
-  \code{mm223}), together with kernel-checked reflection bridges over $\FF_2$,
-  $\FF_3$, and arbitrary fields (including
-  \lean{checkSparseMatInvScaledInt\_sound\_charNe} and
-  \lean{checkSparseMatInvF2Int}).
-\item \code{Certificates.lean} ($1{,}060$ lines): deterministically generated by
-  \code{generate\_lean\_certificates.py}, proving all theorems of
+  \code{mm223}), together with kernel-checked reflection bridges over
+  characteristic~$2$, characteristic $\neq 2$, $\FF_2$, $\FF_3$, and $\QQ$
+  (including \lean{checkSparseMatInvScaledInt\_sound\_charNe} and
+  \lean{checkSparseMatInvMod2\_sound\_char2}).
+\item \code{Certificates.lean} ($1{,}126$ lines): deterministically generated
+  by \code{generate\_lean\_certificates.py}, proving all theorems of
   \cref{tab:peeling} (including all $19/19$ $n=2$ arbitrary-field bounds, the
-  four $\operatorname{char}\neq 2$ headline bounds, and
-  \lean{kk3\_f2\_exact\_rank\_8}), \cref{prop:kk3}, the Category~A exact rank
-  closures \lean{uk3\_f3\_exact\_rank\_10}, \lean{uk3\_Q\_exact\_rank\_10},
-  \lean{kg3\_f3\_exact\_rank\_14}, and \lean{kg3\_Q\_exact\_rank\_14}, the
-  dyadic rational schemes \lean{ss2\_Q\_hasRank\_5},
-  \lean{uk3\_Q\_hasRank\_10}, \lean{st3\_Q\_hasRank\_10}, and
-  \lean{kg3\_Q\_hasRank\_14}, and seven finite-field witnesses
-  (\lean{kk3\_f2\_hasRank\_8}, \lean{ss2\_f3\_hasRank\_5},
+  five $\operatorname{char}\neq 2$ exact closures
+  \lean{ss2\_charNe2\_exact\_rank\_5}, \lean{kt3\_charNe2\_exact\_rank\_6},
+  \lean{kk3\_charNe2\_exact\_rank\_9}, \lean{uk3\_charNe2\_exact\_rank\_10},
+  and \lean{kg3\_charNe2\_exact\_rank\_14}, and the $\operatorname{char}=2$
+  closure \lean{kk3\_char2\_exact\_rank\_8}), \cref{prop:kk3}, the
+  $\operatorname{char}\neq 2$ and $\QQ$ dyadic schemes
+  \lean{ss2\_charNe2\_hasRank\_5}, \lean{uk3\_charNe2\_hasRank\_10},
+  \lean{st3\_charNe2\_hasRank\_10}, and \lean{kg3\_charNe2\_hasRank\_14}, the
+  any-ring schemes \lean{kt3\_hasRank\_6} and \lean{kk3\_hasRank\_9}, and seven
+  finite-field witnesses (\lean{kk3\_f2\_hasRank\_8}, \lean{ss2\_f3\_hasRank\_5},
   \lean{uk3\_f3\_hasRank\_10}, \lean{st3\_f3\_hasRank\_10},
   \lean{kg3\_f3\_hasRank\_14}, \lean{kt4\_d2\_f2\_hasRank\_10},
   \lean{kt4\_d2\_f3\_hasRank\_10}).
@@ -884,11 +890,11 @@ The automated audit \code{audit\_lean.py -{}-clean} checks four conditions:
 \code{native\_decide}, \code{implemented\_by}, \code{extern}, \code{unsafe},
 \code{axiom}, \code{Lean.\allowbreak ofReduceBool}, \code{Lean.\allowbreak trustCompiler}) across all
 $8$ Lean files;
-(3)~cold \code{lake build} completing in $12.35$\,s and \code{Audit.lean}
-confirming in $0.198$\,s that all $104$ audited theorems depend only on the
+(3)~cold \code{lake build} completing in $11.54$\,s and \code{Audit.lean}
+confirming in $0.185$\,s that all $120$ audited theorems depend only on the
 standard Lean axioms \lean{propext}, \lean{Classical.choice}, and
-\lean{Quot.sound} ($7$ on \lean{propext} alone, $12$ on \lean{propext} and
-\lean{Quot.sound}, and $85$ on all three); and
+\lean{Quot.sound} ($7$ on \lean{propext} alone, $21$ on \lean{propext} and
+\lean{Quot.sound}, and $92$ on all three); and
 (4)~a direct \code{\#eval} cross-check confirming that all $37/37$ formalized
 tensors match \code{structured\_tensors.py} and \code{peeling.py} bit-for-bit.
 
@@ -897,25 +903,27 @@ tensors match \code{structured\_tensors.py} and \code{peeling.py} bit-for-bit.
 \begin{itemize}[nosep]
 \item \textbf{Inside the Lean~4.36.0 kernel (Category~A subset):} all
   algebraic machinery (\cref{prop:hom}, \cref{thm:peel}, flattenings, Koszul
-  $\Kf_1$), all $19/19$ $n=2$ arbitrary-field lower bounds, all peeling
-  closures and chains of \cref{tab:peeling}, all four characteristic-$\neq 2$
-  flattening and $\Kf_1$ lower bounds (specializing to $\FF_3,\ZZ,\QQ$), the
-  exact binary closure $\R_{\FF_2}(\fm{kk}_3)=8$, all finite-field and dyadic
-  rational witnesses, \cref{prop:kk3} (\lean{kk3\_char2\_drop}), exact rank
-  closures for $\fm{uk}_3$ and $\fm{kg}_3$ over both $\FF_3$ and $\QQ$, and the
+  $\Kf_1$, \lean{hasRank\_trivial\_d0\_d1}), all $19/19$ $n=2$ arbitrary-field
+  lower bounds, all peeling closures and chains of \cref{tab:peeling}, exact
+  characteristic-$\neq 2$ closures for $\fm{ss}_2$, $\fm{kt}_3$, $\fm{kk}_3$,
+  $\fm{uk}_3$, and $\fm{kg}_3$, the complete all-fields dichotomy for
+  $\fm{kk}_3$ (\cref{prop:kk3}), all finite-field and dyadic witnesses, and the
   soundness theorems for the mathematical specification of the $\FF_2$ CNF
   encoder and cube-and-conquer splitting.
 \item \textbf{Outside the Lean kernel (Category~B boundary):} the concrete
   DIMACS CNF files re-emitted by the standalone pure-stdlib Python verifier
   \code{verify\_proof\_bundle.py} (which implements the specification proved
   sound in \code{CNFSoundness.lean}), the C verifier \code{lrat-check}
-  replaying the archived ASCII LRAT refutations (\grp{G2}--\grp{G9}), the
-  $\FF_3$ CNF encoding (used in the archived cross-check groups \grp{G3} and
-  \grp{G4} for $n=2$ and $\fm{kt}_3$, as well as in the unarchived frontier
-  diagnostic on $\fm{st}_3''/\fm{wt}_3''$ at $r''=6$ noted in \cref{tab:open};
-  \emph{no} $\QQ$-lower bound relies on $\FF_3$ SAT), and the $46$ serialized
-  \code{Py} flattening/Koszul/peeling certificates in
-  \code{algebraic\_py\_certificates.json} tagged in \cref{tab:n3,tab:n4}.
+  replaying the archived ASCII LRAT refutations (\grp{G2}--\grp{G9}; note that
+  $\FF_2$ SAT refutations establish bounds strictly over $\FF_2$ and hence
+  $\ZZ$, not over arbitrary characteristic-$2$ fields), the $\FF_3$ CNF
+  encoding (used in the archived cross-check groups \grp{G3} and \grp{G4} for
+  $n=2$ and $\fm{kt}_3$, as well as in the unarchived frontier diagnostic on
+  $\fm{st}_3''/\fm{wt}_3''$ at $r''=6$ noted in \cref{tab:open}; \emph{no}
+  $\QQ$-lower bound relies on $\FF_3$ SAT), and the serialized JSON algebraic
+  certificates checked by \code{verify\_proof\_bundle.py} (\grp{G1} and the
+  $46$ \code{Py} certificates in \code{algebraic\_py\_certificates.json} tagged
+  in \cref{tab:n3,tab:n4}).
 \end{itemize}
 
 \subsection{Replayable Zenodo LRAT archive and CI verification}
@@ -937,8 +945,8 @@ CNF re-emission from the JSON spec and \code{lrat-check} replay of every leaf
 and cube-exhaustiveness proof; and (6)~exact reconstruction verification of all
 six frozen finite-field witnesses in \code{data/witnesses/} (the seventh
 Lean-formalized finite-field witness, \lean{kg3\_f3\_hasRank\_14}, is obtained
-by reducing the dyadic scheme \lean{kg3\_Q\_hasRank\_14} modulo~$3$ directly
-inside \code{Certificates.lean}). In addition, passing \code{-{}-verify-py-certs}
+as a corollary of \lean{kg3\_charNe2\_hasRank\_14} directly inside
+\code{Certificates.lean}). In addition, passing \code{-{}-verify-py-certs}
 independently checks all $46$ serialized submatrix-inverse certificates in
 \code{algebraic\_py\_certificates.json} in $0.15$\,s without running any
 search. On a $16$-core workstation, full end-to-end replay across all $1{,}747$
@@ -948,7 +956,7 @@ $125.29$\,s total wall time ($98.65$\,s parallel CNF re-emission +
 streaming SHA-256 over all $27.14$\,GB).
 
 A lightweight Git-ready mirror
-(\nolinkurl{results/structured-matrix-products-lower-bounds/data/}, $2.17$\,MiB
+(\nolinkurl{results/structured-matrix-products-lower-bounds/data/}, $2.28$\,MB
 across $19$ files) contains all JSON proof specs, all six frozen finite-field
 witnesses, \code{algebraic\_py\_certificates.json} ($46$ serialized
 certificates), \code{bundle\_manifest.json}, \code{SHA256SUMS}, and
@@ -972,7 +980,7 @@ group & target results & leaves+refs & conflicts & archive & replay CPU\\
 \midrule
 \grp{G1} & algebraic peeling \& Koszul ($27$ certs) & 27 certs & 0 & --- & ---\\
 \grp{G2} & $\langle 2,2,2\rangle=7$, $\langle 2,2,3\rangle=11$ ($\FF_2$) & 473 & 161{,}597{,}480 & 9.773\,GB & 552.5\,s\\
-\grp{G3} & $n=2$ complete ($14$ $\FF_2/\FF_3$ cross-checks) & 14 & 487{,}211 & 38.7\,MB & 2.2\,s\\
+\grp{G3} & $n=2$: $\fm{ss}_2\ge 6$ ($\FF_2$) + $13$ $\FF_2/\FF_3$ checks & 14 & 487{,}211 & 38.7\,MB & 2.2\,s\\
 \grp{G4} & $\fm{kt}_3=6$ ($\FF_2,\FF_3$; $\fm{kk}_3$ witness in \code{data/}) & 2 & 195{,}547 & 17.2\,MB & 0.9\,s\\
 \grp{G5} & $\fm{uk}_3$ char-$2$ sep ($11>10$) & 26 & 1{,}195{,}416 & 76.4\,MB & 4.7\,s\\
 \grp{G6} & $\fm{us}_3,\fm{uw}_3$: $\R_{\FF_2}=\R_\ZZ=14$ & 213 & 15{,}375{,}181 & 966.3\,MB & 60.8\,s\\
@@ -1047,7 +1055,7 @@ All source code (\nolinkurl{results/structured-matrix-products-lower-bounds/src/
 Lean~4 proofs (\nolinkurl{lean/StructuredMM/LowerBounds/}), lightweight proof
 specs, serialized algebraic certificates, and witnesses
 (\nolinkurl{results/structured-matrix-products-lower-bounds/data/},
-$2.17$\,MiB), and the standalone replay verifier are released into the public
+$2.28$\,MB), and the standalone replay verifier are released into the public
 domain under CC0~1.0 and archived in the Machina Mundi repository
 \url{https://github.com/hipotures/machina-mundi}. The full $27.14$\,GB
 compressed ASCII LRAT proof archive is archived on Zenodo under DOI

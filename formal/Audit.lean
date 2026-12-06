@@ -15,6 +15,8 @@ open StructuredMM.LowerBounds
 #print axioms rank_ge_of_hom
 #print axioms hasRank_of_scaled_int
 #print axioms hasRank_Q_of_scaled_int
+#print axioms hasRank_charNe_of_scaled_int
+#print axioms hasRank_trivial_d0_d1
 
 -- Theorems 2–6: Core lower-bound machinery over any field K (Reductions.lean)
 #print axioms identity_rank_ge
@@ -77,6 +79,7 @@ open StructuredMM.LowerBounds
 #print axioms kk3_f3_rank_ge_9
 #print axioms kk3_int_rank_ge_9
 #print axioms kk3_Q_rank_ge_9
+#print axioms kk3_char2_rank_ge_8
 #print axioms kk3_f2_rank_ge_8
 #print axioms kg3_charNe2_rank_ge_14
 #print axioms kg3_f3_rank_ge_14
@@ -111,22 +114,35 @@ open StructuredMM.LowerBounds
 #print axioms sk2_rank_ge_3
 #print axioms kk2_rank_ge_1
 
--- Concrete kernel-verified witnesses over F2, F3, and Q (Certificates.lean)
+-- Concrete kernel-verified witnesses (any ring, char = 2, char != 2, F2, F3, Q)
+#print axioms kk3_char2_hasRank_8
 #print axioms kk3_f2_hasRank_8
+#print axioms kk3_hasRank_9
+#print axioms kt3_hasRank_6
 #print axioms ss2_f3_hasRank_5
 #print axioms uk3_f3_hasRank_10
 #print axioms st3_f3_hasRank_10
 #print axioms kt4_d2_f2_hasRank_10
 #print axioms kt4_d2_f3_hasRank_10
+#print axioms ss2_charNe2_hasRank_5
 #print axioms ss2_Q_hasRank_5
+#print axioms uk3_charNe2_hasRank_10
 #print axioms uk3_Q_hasRank_10
+#print axioms st3_charNe2_hasRank_10
 #print axioms st3_Q_hasRank_10
+#print axioms kg3_charNe2_hasRank_14
 #print axioms kg3_Q_hasRank_14
 #print axioms kg3_f3_hasRank_14
 
 -- Headline self-contained Category A theorems (Certificates.lean)
 #print axioms kk3_char2_drop
+#print axioms kk3_char2_exact_rank_8
+#print axioms kk3_charNe2_exact_rank_9
 #print axioms kk3_f2_exact_rank_8
+#print axioms ss2_charNe2_exact_rank_5
+#print axioms kt3_charNe2_exact_rank_6
+#print axioms uk3_charNe2_exact_rank_10
+#print axioms kg3_charNe2_exact_rank_14
 #print axioms uk3_f3_exact_rank_10
 #print axioms uk3_Q_exact_rank_10
 #print axioms kg3_f3_exact_rank_14

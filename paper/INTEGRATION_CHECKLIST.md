@@ -2,7 +2,7 @@
 
 Concise handoff guide for integrating this Category B result into
 `https://github.com/hipotures/machina-mundi` (`../machina-mundi/` was kept strictly
-read-only during Phases B1–B3.6).
+read-only during Phases B1–B3.7).
 
 ## 1. Upload Heavy LRAT Proof Bundle & Publish Zenodo Dataset DOI
 
@@ -40,10 +40,10 @@ read-only during Phases B1–B3.6).
 
 Choose the result slug `results/structured-matrix-products-lower-bounds/`:
 
-1. **Preprint & lightweight data (`2.17 MiB` total in Git):**
+1. **Preprint & lightweight data (`2.28 MB` total in Git):**
    - Copy `paper/paper.tex`, `paper/references.bib`, `paper/paper.pdf` into
      `../machina-mundi/results/structured-matrix-products-lower-bounds/`.
-   - Copy `runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/` (`2.17 MiB`,
+   - Copy `runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/` (`2.28 MB`,
      `19` files: `bundle_manifest.json`, `algebraic_py_certificates.json`,
      `specs/*.json`, `witnesses/*.json`, `SHA256SUMS`, `ZENODO_SHA256SUMS`) into
      `../machina-mundi/results/structured-matrix-products-lower-bounds/data/`.
@@ -64,13 +64,13 @@ Choose the result slug `results/structured-matrix-products-lower-bounds/`:
    - Copy `formal/StructuredMM/LowerBounds.lean` and
      `formal/StructuredMM/LowerBounds/` (`Algebra.lean`, `Reductions.lean`,
      `CNFSoundness.lean`, `StructuredTensors.lean`, `Certificates.lean`;
-     `6,215` total lines across `8` `.lean` files including `Audit.lean` and
+     `6,523` total lines across `8` `.lean` files including `Audit.lean` and
      root imports) into `../machina-mundi/lean/StructuredMM/`.
    - Add `import StructuredMM.LowerBounds` to `../machina-mundi/lean/StructuredMM.lean`
-     and append the `104` `#print axioms` lines from `formal/Audit.lean` to
+     and append the `120` `#print axioms` lines from `formal/Audit.lean` to
      `../machina-mundi/lean/Audit.lean`.
    - Verify inside `../machina-mundi/lean/`:
-     - `lake build` (`+12.35s` cold build for `LowerBounds`)
+     - `lake build` (`+11.54s` cold build for `LowerBounds`)
      - `python3 ../scripts/check_forbidden.py`
      - `python3 ../scripts/check_axioms.py`
 
@@ -84,20 +84,31 @@ Separate the two CI modes cleanly using the exact `--bundle` CLI flag of
   `data/witnesses/`, all `27` algebraic peeling/Koszul certificates in group `G1`
   (`thm1_algebraic_peeling`), AND all `46` serialized algebraic/Koszul/peeling
   certificates in `data/algebraic_py_certificates.json` (`--verify-py-certs`,
-  `0.15s` wall) using only the committed `2.17 MiB` `data/` mirror:
+  `0.15s` wall) using only the committed `2.28 MB` `data/` mirror:
   ```bash
   python3 results/structured-matrix-products-lower-bounds/src/verify_proof_bundle.py \
     --bundle results/structured-matrix-products-lower-bounds/data \
     --only thm1_algebraic_peeling --verify-py-certs --workers 2
   ```
 - **Mode B — Fast `G4` LRAT smoke test (`0.786s` wall, requires `lrat-check` + `17.2 MB` `G4` archive):**
-  When `lrat-check` and the `17.2 MB` `thm4_kt3_and_kk3/proofs.tar` archive
-  (downloaded/cached from the Zenodo Dataset record) are available:
-  ```bash
-  python3 results/structured-matrix-products-lower-bounds/src/verify_proof_bundle.py \
-    --bundle /path/to/zenodo_bundle \
-    --only thm4_kt3_and_kk3 --workers 2 --lrat-check /path/to/lrat-check
-  ```
+  1. Build `lrat-check` from the pinned commit of `marijnheule/drat-trim`
+     (`2e3b2dc0ecf938addbd779d42877b6ed69d9a985`, cached by commit SHA in CI):
+     ```bash
+     git clone https://github.com/marijnheule/drat-trim.git /tmp/drat-trim
+     git -C /tmp/drat-trim checkout 2e3b2dc0ecf938addbd779d42877b6ed69d9a985
+     make -C /tmp/drat-trim lrat-check
+     ```
+  2. Download and cache the `17.2 MB` `G4` archive (`thm4_kt3_and_kk3__proofs.tar`
+     on Zenodo record `10.5281/zenodo.24905754`, placed at
+     `theorems/thm4_kt3_and_kk3/proofs.tar`), keyed in `actions/cache` by its
+     exact SHA-256 from `data/ZENODO_SHA256SUMS`:
+     `8bc4d2006b2d5f2f6c01da51b84274d6bc49f99f7ab1cf8c13518212ab4132eb`.
+  3. Run the zero-trust replay smoke test:
+     ```bash
+     python3 results/structured-matrix-products-lower-bounds/src/verify_proof_bundle.py \
+       --bundle /path/to/zenodo_bundle \
+       --only thm4_kt3_and_kk3 --workers 2 --lrat-check /tmp/drat-trim/lrat-check
+     ```
 
 ## 4. Update Top-Level `../machina-mundi/README.md` & Cross-Link Zenodo Records
 

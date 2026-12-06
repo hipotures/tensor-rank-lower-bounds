@@ -1079,24 +1079,65 @@ def checkSparseFlatM2F2 {d0 d1 d2 k : Nat} (T : Tensor3 Int d0 d1 d2)
     decide (intToF2.toFun (lookupInt (rowM i) p) = intToF2.toFun (T (colA p) (colB p) (rowC i)))) &&
   checkSparseMatInvF2Int rowM colN
 
+theorem checkSparseMatInvMod2_sound_char2 {K : Type} [CRing K]
+    (h2 : (intToRing K).toFun 2 = CRing.zero) {k : Nat}
+    {rowM colN : Fin k → List (Fin k × Int)}
+    (h : checkSparseMatInvF2Int rowM colN = true) :
+    ∀ i j : Fin k,
+      CRing.sumFin (fun p =>
+        CRing.mul ((intToRing K).toFun (lookupInt (rowM i) p)) ((intToRing K).toFun (lookupInt (colN j) p))) =
+      kron (R := K) i j := by
+  unfold checkSparseMatInvF2Int at h
+  rw [Bool.and_eq_true, allFin_iff, allFin_iff] at h
+  intro i j
+  have hi := h.2 i; rw [allFin_iff] at hi
+  have hFun : (fun p : Fin k =>
+      CRing.mul ((intToRing K).toFun (lookupInt (rowM i) p)) ((intToRing K).toFun (lookupInt (colN j) p))) =
+      (fun p : Fin k => (intToRing K).toFun (CRing.mul (lookupInt (rowM i) p) (lookupInt (colN j) p))) := by
+    funext p; exact ((intToRing K).map_mul _ _).symm
+  rw [hFun, ← ringHom_sumFin (intToRing K), ← sumSparseInt_eq_sumFin (rowM i) (fun p => lookupInt (colN j) p) (h.1 i)]
+  have hF2 : intToF2.toFun (sumSparseInt (rowM i) (fun p => lookupInt (colN j) p)) = kron (R := F2) i j :=
+    of_decide_eq_true (hi j)
+  by_cases hij : i = j
+  · subst hij
+    have h1 : intToF2.toFun (sumSparseInt (rowM i) (fun p => lookupInt (colN i) p)) = intToF2.toFun (CRing.one : Int) := by
+      rw [intToF2.map_one]; simpa [kron] using hF2
+    rw [intToRing_eq_of_intToF2_eq h2 h1, (intToRing K).map_one]
+    simp [kron]
+  · have h0 : intToF2.toFun (sumSparseInt (rowM i) (fun p => lookupInt (colN j) p)) = intToF2.toFun (CRing.zero : Int) := by
+      rw [intToF2.map_zero]; simpa [kron, hij] using hF2
+    rw [intToRing_eq_of_intToF2_eq h2 h0, (intToRing K).map_zero]
+    simp [kron, hij]
+
+/-- Fast sparse mode-2 flattening lower bound over ANY field `K` of characteristic `2`. -/
+theorem rankGE_sparse_flat_m2_char2 {K : Type} [CField K]
+    (h2 : (intToRing K).toFun 2 = CRing.zero)
+    {d0 d1 d2 k : Nat} (T : Tensor3 Int d0 d1 d2)
+    (rowC : Fin k → Fin d2) (colA : Fin k → Fin d0) (colB : Fin k → Fin d1)
+    (rowM colN : Fin k → List (Fin k × Int))
+    (hCheck : checkSparseFlatM2F2 T rowC colA colB rowM colN = true) :
+    RankGE K (liftInt K T) k := by
+  unfold checkSparseFlatM2F2 at hCheck
+  rw [Bool.and_eq_true, allFin_iff] at hCheck
+  obtain ⟨hM, hInv⟩ := hCheck
+  apply flattening_rank_lb_m2 rowC colA colB (fun p j => (intToRing K).toFun (lookupInt (colN j) p))
+  intro i j
+  have hFun : (fun p => CRing.mul (liftInt K T (colA p) (colB p) (rowC i)) ((intToRing K).toFun (lookupInt (colN j) p))) =
+              (fun p => CRing.mul ((intToRing K).toFun (lookupInt (rowM i) p)) ((intToRing K).toFun (lookupInt (colN j) p))) := by
+    funext p
+    have hi := hM i; rw [allFin_iff] at hi
+    unfold liftInt mapTensor
+    rw [← intToRing_eq_of_intToF2_eq h2 (of_decide_eq_true (hi p))]
+  rw [hFun]
+  exact checkSparseMatInvMod2_sound_char2 h2 hInv i j
+
 theorem rankGE_sparse_flat_m2_F2 {d0 d1 d2 k : Nat} (T : Tensor3 Int d0 d1 d2)
     (rowC : Fin k → Fin d2) (colA : Fin k → Fin d0) (colB : Fin k → Fin d1)
     (rowM colN : Fin k → List (Fin k × Int))
     (hCheck : checkSparseFlatM2F2 T rowC colA colB rowM colN = true) :
     RankGE F2 (mapTensor intToF2 T) k := by
-  unfold checkSparseFlatM2F2 at hCheck
-  rw [Bool.and_eq_true, allFin_iff] at hCheck
-  obtain ⟨hM, hInv⟩ := hCheck
-  apply flattening_rank_lb_m2 rowC colA colB (fun p j => intToF2.toFun (lookupInt (colN j) p))
-  intro i j
-  have hFun : (fun p => CRing.mul (mapTensor intToF2 T (colA p) (colB p) (rowC i)) (intToF2.toFun (lookupInt (colN j) p))) =
-              (fun p => CRing.mul (intToF2.toFun (lookupInt (rowM i) p)) (intToF2.toFun (lookupInt (colN j) p))) := by
-    funext p
-    have hi := hM i; rw [allFin_iff] at hi
-    unfold mapTensor
-    rw [← of_decide_eq_true (hi p)]
-  rw [hFun]
-  exact checkSparseMatInvF2Int_sound hInv i j
+  rw [← liftInt_F2_eq]
+  exact rankGE_sparse_flat_m2_char2 intToRing_F2_two_eq_zero T rowC colA colB rowM colN hCheck
 
 /-- Fast sparse dot-product lookup over `F3` (`M` and `N` as `Array (Array F3)` or `Fin k → Fin k → F3`). -/
 def checkMatInvF3 {k : Nat} (M N : Fin k → Fin k → F3) : Bool :=
@@ -1233,6 +1274,34 @@ def checkSparseScaledInt {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) (D : Int)
   allFin d0 fun a => allFin d1 fun b => allFin d2 fun c =>
     decide (evalSparse s a.val b.val c.val = D * T a b c)
 
+theorem hasRank_charNe_of_sparse {K : Type} [CField K] {d0 d1 d2 : Nat}
+    (T : Tensor3 Int d0 d1 d2) (D : Int)
+    (hD : (intToRing K).toFun D ≠ CRing.zero) (s : List SparseTerm)
+    (hCheck : checkSparseScaledInt T D s = true) :
+    HasRank K (liftInt K T) s.length := by
+  apply hasRank_charNe_of_scaled_int hD
+  refine ⟨s.map sparseToRank1Int, by simp, fun a b c => ?_⟩
+  rw [evalTerms_sparseInt]
+  unfold checkSparseScaledInt at hCheck
+  rw [allFin_iff] at hCheck
+  have ha := hCheck a; rw [allFin_iff] at ha
+  have hb := ha b; rw [allFin_iff] at hb
+  exact of_decide_eq_true (hb c)
+
+/-- Exact integer (`D = 1`) witness holds over ANY commutative ring `R`. -/
+theorem hasRank_anyRing_of_sparse {R : Type} [CRing R] {d0 d1 d2 : Nat}
+    (T : Tensor3 Int d0 d1 d2) (s : List SparseTerm)
+    (hCheck : checkSparseScaledInt T 1 s = true) :
+    HasRank R (liftInt R T) s.length := by
+  apply hasRank_of_scaled_int (intToRing R) CRing.one (by rw [(intToRing R).map_one, CRing.one_mul])
+  refine ⟨s.map sparseToRank1Int, by simp, fun a b c => ?_⟩
+  rw [evalTerms_sparseInt]
+  unfold checkSparseScaledInt at hCheck
+  rw [allFin_iff] at hCheck
+  have ha := hCheck a; rw [allFin_iff] at ha
+  have hb := ha b; rw [allFin_iff] at hb
+  exact of_decide_eq_true (hb c)
+
 theorem hasRank_Q_of_sparse {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) (D : Int)
     (hD : 0 < D) (s : List SparseTerm)
     (hCheck : checkSparseScaledInt T D s = true) :
@@ -1246,21 +1315,29 @@ theorem hasRank_Q_of_sparse {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) (D : Int
   have hb := ha b; rw [allFin_iff] at hb
   exact of_decide_eq_true (hb c)
 
-/-- Check `evalSparse s a b c ≡ T a b c (mod 2)` -> proves `HasRank F2 (mapTensor intToF2 T) s.length`! -/
+/-- Check `evalSparse s a b c ≡ T a b c (mod 2)` -> proves `HasRank K (liftInt K T) s.length` over ANY ring of char `2`! -/
 def checkSparseF2 {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) (s : List SparseTerm) : Bool :=
   allFin d0 fun a => allFin d1 fun b => allFin d2 fun c =>
     decide (intToF2.toFun (evalSparse s a.val b.val c.val) = intToF2.toFun (T a b c))
 
-theorem hasRank_F2_of_sparse {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) (s : List SparseTerm)
+theorem hasRank_char2_of_sparse {K : Type} [CRing K]
+    (h2 : (intToRing K).toFun 2 = CRing.zero)
+    {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) (s : List SparseTerm)
     (hCheck : checkSparseF2 T s = true) :
-    HasRank F2 (mapTensor intToF2 T) s.length := by
-  refine ⟨(s.map sparseToRank1Int).map (mapTerm intToF2), by simp, fun a b c => ?_⟩
+    HasRank K (liftInt K T) s.length := by
+  refine ⟨(s.map sparseToRank1Int).map (mapTerm (intToRing K)), by simp, fun a b c => ?_⟩
   rw [evalTerms_map, evalTerms_sparseInt]
   unfold checkSparseF2 at hCheck
   rw [allFin_iff] at hCheck
   have ha := hCheck a; rw [allFin_iff] at ha
   have hb := ha b; rw [allFin_iff] at hb
-  exact of_decide_eq_true (hb c)
+  exact intToRing_eq_of_intToF2_eq h2 (of_decide_eq_true (hb c))
+
+theorem hasRank_F2_of_sparse {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) (s : List SparseTerm)
+    (hCheck : checkSparseF2 T s = true) :
+    HasRank F2 (mapTensor intToF2 T) s.length := by
+  rw [← liftInt_F2_eq]
+  exact hasRank_char2_of_sparse intToRing_F2_two_eq_zero T s hCheck
 
 /-- Check `evalSparse s a b c ≡ T a b c (mod 3)` -> proves `HasRank F3 (mapTensor intToF3 T) s.length`! -/
 def checkSparseF3 {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) (s : List SparseTerm) : Bool :=

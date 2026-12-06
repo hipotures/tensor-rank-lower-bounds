@@ -52,7 +52,7 @@ LOG_PATH = PAPER_DIR / "paper.log"
 SCORECARD_JSON = REPO_ROOT / "runs/2026-12-06-final-surgical-closers/results/final_frozen_scorecard.json"
 MANIFEST_JSON = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/bundle_manifest.json"
 REPLAY_JSON = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/replay_verification_report.json"
-LEAN_JSON = REPO_ROOT / "runs/2026-12-06-phase-b36-final-polish/results/lean_audit_v3.json"
+LEAN_JSON = REPO_ROOT / "runs/2026-12-06-phase-b37-prerelease-final/results/lean_audit_v4.json"
 PY_CERTS_JSON = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/algebraic_py_certificates.json"
 FORMAL_DIR = REPO_ROOT / "formal"
 
@@ -360,7 +360,7 @@ def check4_numeric_ground_truth() -> Dict[str, object]:
         "1{,}747",
         "27.139",
         "27.14",
-        "2.17",
+        "2.28",
         "98.65",
         "125.29",
         "15.95/16",

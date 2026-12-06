@@ -1,0 +1,67 @@
+{
+  "status": "PASS",
+  "latex_audit": {
+    "pages": 15,
+    "pdf_bytes": 641557,
+    "errors": 0,
+    "undefined_refs": 0,
+    "undefined_citations": 0,
+    "hyperref_warnings": 0,
+    "overfull_gt_1pt": 0,
+    "overfull_total": 0
+  },
+  "pdf_audit": {
+    "font_backend": "python-pdf-stream",
+    "font_count": 31,
+    "font_subtypes": [
+      "Type1"
+    ],
+    "type3_fonts": 0,
+    "meta_backend": "python-pdf-info",
+    "metadata": {
+      "Title": "Machine-checked tensor rank lower bounds for small structured matrix products",
+      "Author": "Andrzej Marsza\\233ek",
+      "Keywords": "bilinear complexity, tensor rank, structured matrix multiplication, corner peeling, Koszul flattenings, SAT, LRAT, Lean 4"
+    },
+    "text_backend": "python-pdf-text",
+    "proposition_label_counts": {
+      "Proposition 2.1": 3,
+      "Proposition 4.1": 3
+    },
+    "forbidden_theorem_labels_found": 0
+  },
+  "doi_check": {
+    "zenododatasetdoi": "10.5281/zenodo.24905754",
+    "is_pending": false,
+    "strict_doi": true
+  },
+  "numeric_audit": {
+    "scorecard_rows_verified": 57,
+    "archive_groups_verified": 9,
+    "headline_numbers_verified": 21,
+    "total_conflicts": 444069562,
+    "total_leaves": 1747,
+    "lean_theorems": 120,
+    "lean_total_lines": 6523
+  },
+  "lean_id_audit": {
+    "lean_identifiers_checked": 88,
+    "lean_files_checked": [
+      "Algebra.lean",
+      "Audit.lean",
+      "CNFSoundness.lean",
+      "Certificates.lean",
+      "LowerBounds.lean",
+      "Reductions.lean",
+      "StructuredMM.lean",
+      "StructuredTensors.lean"
+    ],
+    "unknown_identifiers": []
+  },
+  "bibtex_audit": {
+    "bib_entries": 27,
+    "cited_keys": 27,
+    "uncited": [],
+    "missing": []
+  }
+}

@@ -749,7 +749,7 @@ def main() -> None:
         out.append(f"  rw [← liftInt_Q_eq]; exact {name}_charNe2_rank_ge_{target_k} (intToRing_Q_ne_zero 2 (by omega))")
         out.append("")
 
-    # 3a-bis. kk3 >= 8 over F2 (8x8 mode-2 flattening mod 2)
+    # 3a-bis. kk3 >= 8 over ANY field of char = 2 (8x8 mode-2 flattening mod 2)
     Tkk = st.build_structured_tensor("kk", 3)
     d0, d1, d2 = Tkk.dims
     rows_kk = {(c, a * d1 + b): v for (a, b, c), v in Tkk.entries.items()}
@@ -760,13 +760,17 @@ def main() -> None:
     out.append("  " + lean_sparse_int_rows(sub2, transpose=False).replace("\n", "\n  "))
     out.append("private def kk3_f2_flat_colN : Fin 8 → List (Fin 8 × Int) :=")
     out.append("  " + lean_sparse_int_rows(inv2, transpose=True).replace("\n", "\n  "))
-    out.append("/-- Mode-2 flattening certificate (`8 × 8`) over `F2`: `R_{F2}(kk3) ≥ 8`. -/")
-    out.append("theorem kk3_f2_rank_ge_8 : RankGE F2 (mapTensor intToF2 kk3) 8 :=")
-    out.append("  rankGE_sparse_flat_m2_F2 kk3")
+    out.append("/-- Mode-2 flattening certificate (`8 × 8`) over ANY field `K` with `char K = 2`: `R_K(kk3) ≥ 8`. -/")
+    out.append("theorem kk3_char2_rank_ge_8 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 = CRing.zero) : RankGE K (liftInt K kk3) 8 :=")
+    out.append("  rankGE_sparse_flat_m2_char2 h2 kk3")
     out.append(f"    {lean_fin_vec(pr2, 8, d2)}")
     out.append(f"    {lean_fin_vec(colA2, 8, d0)}")
     out.append(f"    {lean_fin_vec(colB2, 8, d1)}")
     out.append("    kk3_f2_flat_rowM kk3_f2_flat_colN (by decide)")
+    out.append("/-- Mode-2 flattening certificate (`8 × 8`) over `F2`: `R_{F2}(kk3) ≥ 8`. -/")
+    out.append("theorem kk3_f2_rank_ge_8 : RankGE F2 (mapTensor intToF2 kk3) 8 := by")
+    out.append("  rw [← liftInt_F2_eq]; exact kk3_char2_rank_ge_8 intToRing_F2_two_eq_zero")
     out.append("")
 
     # 3b. kg3 >= 14 via 27x27 Koszul K1 (mode 0, dim 3) over ANY field of char != 2
@@ -973,9 +977,9 @@ def main() -> None:
         out.append("")
 
     # =========================================================================
-    # SECTION 4: Kernel-Checked Witnesses over F2, F3, and Q
+    # SECTION 4: Kernel-Checked Witnesses over Any Ring, Char=2, Char!=2, F2, F3, Q
     # =========================================================================
-    out.append("/-! ## 4. Kernel-Checked Rank Witnesses (`F2`, `F3`, and Dyadic `Q`) -/")
+    out.append("/-! ## 4. Kernel-Checked Rank Witnesses (Any Ring, `char = 2`, `char ≠ 2`, `F2`, `F3`, `Q`) -/")
     out.append("")
 
     w_dir = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses"
@@ -996,13 +1000,39 @@ def main() -> None:
         thm_name = f"{tensor_name}_f{q}_hasRank_{rank}" if not tensor_name.endswith(f"_f{q}") else f"{tensor_name}_hasRank_{rank}"
         out.append(f"private def {wid}_terms : List SparseTerm :=")
         out.append(lean_sparse_terms(terms))
-        out.append(f"/-- Explicit rank-{rank} decomposition of `{tensor_name}` over `{fq}` (kernel-verified). -/")
-        out.append(f"theorem {thm_name} : HasRank {fq} (mapTensor {hom} {tensor_name}) {rank} :=")
-        out.append(f"  {bridge} {tensor_name} {wid}_terms (by decide)")
-        out.append("")
+        if wid == "kk3_f2_r8":
+            out.append("/-- Explicit rank-8 decomposition of `kk3` over ANY ring `K` with `char K = 2` (kernel-verified). -/")
+            out.append("theorem kk3_char2_hasRank_8 {K : Type} [CRing K]")
+            out.append("    (h2 : (intToRing K).toFun 2 = CRing.zero) : HasRank K (liftInt K kk3) 8 :=")
+            out.append("  hasRank_char2_of_sparse h2 kk3 kk3_f2_r8_terms (by decide)")
+            out.append("/-- Explicit rank-8 decomposition of `kk3` over `F2` (corollary of `kk3_char2_hasRank_8`). -/")
+            out.append("theorem kk3_f2_hasRank_8 : HasRank F2 (mapTensor intToF2 kk3) 8 := by")
+            out.append("  rw [← liftInt_F2_eq]; exact kk3_char2_hasRank_8 intToRing_F2_two_eq_zero")
+            out.append("")
+        else:
+            out.append(f"/-- Explicit rank-{rank} decomposition of `{tensor_name}` over `{fq}` (kernel-verified). -/")
+            out.append(f"theorem {thm_name} : HasRank {fq} (mapTensor {hom} {tensor_name}) {rank} :=")
+            out.append(f"  {bridge} {tensor_name} {wid}_terms (by decide)")
+            out.append("")
 
-    # Dyadic Q witnesses from flip-cpd (plus F3 reduction of kg3 rank-14 since D=2 is coprime to 3)
+    # Trivial 3x3 -> rank <= 9 upper bound for kk3 over EVERY commutative ring R
+    out.append("/-- Trivial `3 × 3` upper bound: `R_R(kk3) ≤ 9` over EVERY commutative ring `R`. -/")
+    out.append("theorem kk3_hasRank_9 {R : Type} [CRing R] : HasRank R (liftInt R kk3) 9 :=")
+    out.append("  hasRank_trivial_d0_d1 (liftInt R kk3)")
+    out.append("")
+
+    # Integer (D = 1) rank-6 scheme for kt3 from flip-cpd -> holds over EVERY commutative ring R!
     q_dir = REPO_ROOT / "work/ref/flip-cpd/data/schemes_paper"
+    D_kt3, kt3_terms = parse_flip_cpd_q(q_dir / "kt-333-rank6-rec-0-0-0-z.txt", st.build_structured_tensor("kt", 3))
+    assert D_kt3 == 1 and len(kt3_terms) == 6
+    out.append("private def kt3_z_r6_terms : List SparseTerm :=")
+    out.append(lean_sparse_terms(kt3_terms))
+    out.append("/-- Exact integer (`D = 1`) rank-6 decomposition of `kt3` over EVERY commutative ring `R`. -/")
+    out.append("theorem kt3_hasRank_6 {R : Type} [CRing R] : HasRank R (liftInt R kt3) 6 :=")
+    out.append("  hasRank_anyRing_of_sparse kt3 kt3_z_r6_terms (by decide)")
+    out.append("")
+
+    # Dyadic (D = 2) witnesses from flip-cpd -> hold over EVERY field K with char K ≠ 2!
     q_specs = [
         ("ss2_Q_r5", "ss2", "ss", 2, 5, "ss-222-rank5-rec-0-2-0-q.txt", False),
         ("uk3_Q_r10", "uk3", "uk", 3, 10, "uk-333-rank10-rec-0-3-0-q.txt", False),
@@ -1011,24 +1041,21 @@ def main() -> None:
     ]
     for qid, tensor_name, op, n, rank, fname, emit_f3 in q_specs:
         D, terms = parse_flip_cpd_q(q_dir / fname, st.build_structured_tensor(op, n))
-        assert len(terms) == rank and D > 0
+        assert len(terms) == rank and D == 2
         out.append(f"private def {qid}_terms : List SparseTerm :=")
         out.append(lean_sparse_terms(terms))
-        out.append(f"/-- Exact dyadic (`D = {D}`) rank-{rank} decomposition of `{tensor_name}` over `Q` (kernel-verified). -/")
-        out.append(f"theorem {tensor_name}_Q_hasRank_{rank} : HasRank Q (mapTensor intToQ {tensor_name}) {rank} :=")
-        out.append(f"  hasRank_Q_of_sparse {tensor_name} {D} (by omega) {qid}_terms (by decide)")
+        out.append(f"/-- Exact dyadic (`D = 2`) rank-{rank} decomposition of `{tensor_name}` over ANY field `K` with `char K ≠ 2`. -/")
+        out.append(f"theorem {tensor_name}_charNe2_hasRank_{rank} {{K : Type}} [CField K]")
+        out.append(f"    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) : HasRank K (liftInt K {tensor_name}) {rank} :=")
+        out.append(f"  hasRank_charNe_of_sparse {tensor_name} 2 h2 {qid}_terms (by decide)")
+        out.append(f"/-- Exact dyadic (`D = 2`) rank-{rank} decomposition of `{tensor_name}` over `Q` (corollary). -/")
+        out.append(f"theorem {tensor_name}_Q_hasRank_{rank} : HasRank Q (mapTensor intToQ {tensor_name}) {rank} := by")
+        out.append(f"  rw [← liftInt_Q_eq]; exact {tensor_name}_charNe2_hasRank_{rank} (intToRing_Q_ne_zero 2 (by omega))")
         out.append("")
         if emit_f3:
-            assert D % 3 != 0, f"Denominator {D} of {qid} is divisible by 3"
-            inv_d_f3 = pow(D, -1, 3)
-            f3_terms = [((c * inv_d_f3) % 3, [(i, v % 3) for i, v in u if v % 3 != 0],
-                         [(i, v % 3) for i, v in v_l if v % 3 != 0],
-                         [(i, v % 3) for i, v in w if v % 3 != 0]) for c, u, v_l, w in terms]
-            out.append(f"private def {tensor_name}_f3_r{rank}_terms : List SparseTerm :=")
-            out.append(lean_sparse_terms(f3_terms))
-            out.append(f"/-- Exact rank-{rank} decomposition of `{tensor_name}` over `F3` (mod-3 reduction of `D = {D}` scheme). -/")
-            out.append(f"theorem {tensor_name}_f3_hasRank_{rank} : HasRank F3 (mapTensor intToF3 {tensor_name}) {rank} :=")
-            out.append(f"  hasRank_F3_of_sparse {tensor_name} {tensor_name}_f3_r{rank}_terms (by decide)")
+            out.append(f"/-- Exact rank-{rank} decomposition of `{tensor_name}` over `F3` (corollary of `{tensor_name}_charNe2_hasRank_{rank}`). -/")
+            out.append(f"theorem {tensor_name}_f3_hasRank_{rank} : HasRank F3 (mapTensor intToF3 {tensor_name}) {rank} := by")
+            out.append(f"  rw [← liftInt_F3_eq]; exact {tensor_name}_charNe2_hasRank_{rank} intToRing_F3_two_ne_zero")
             out.append("")
 
     # =========================================================================
@@ -1042,32 +1069,74 @@ def main() -> None:
     out.append("    HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F3 (mapTensor intToF3 kk3) 9 :=")
     out.append("  ⟨kk3_f2_hasRank_8, kk3_f3_rank_ge_9⟩")
     out.append("")
+    out.append("/-- **Category A Full All-Fields Dichotomy for `kk3` (Characteristic 2)**:")
+    out.append("For ANY field `K` with `char K = 2`, `R_K(kk3) = 8`. -/")
+    out.append("theorem kk3_char2_exact_rank_8 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 = CRing.zero) :")
+    out.append("    HasRank K (liftInt K kk3) 8 ∧ RankGE K (liftInt K kk3) 8 :=")
+    out.append("  ⟨kk3_char2_hasRank_8 h2, kk3_char2_rank_ge_8 h2⟩")
+    out.append("")
+    out.append("/-- **Category A Full All-Fields Dichotomy for `kk3` (Characteristic ≠ 2)**:")
+    out.append("For ANY field `K` with `char K ≠ 2`, `R_K(kk3) = 9`. -/")
+    out.append("theorem kk3_charNe2_exact_rank_9 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :")
+    out.append("    HasRank K (liftInt K kk3) 9 ∧ RankGE K (liftInt K kk3) 9 :=")
+    out.append("  ⟨kk3_hasRank_9, kk3_charNe2_rank_ge_9 h2⟩")
+    out.append("")
     out.append("/-- **Category A Exact `F2` Rank Closure (`kk3_f2_exact_rank_8`)**:")
-    out.append("100% kernel-verified exact rank over `F2`: `R_{F2}(kk3) = 8` (8×8 flattening + explicit rank-8 witness). -/")
+    out.append("100% kernel-verified exact rank over `F2`: `R_{F2}(kk3) = 8`. -/")
     out.append("theorem kk3_f2_exact_rank_8 :")
     out.append("    HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F2 (mapTensor intToF2 kk3) 8 :=")
     out.append("  ⟨kk3_f2_hasRank_8, kk3_f2_rank_ge_8⟩")
     out.append("")
+    out.append("/-- **Category A Exact `char ≠ 2` Rank Closure (`ss2_charNe2_exact_rank_5`)**:")
+    out.append("For ANY field `K` with `char K ≠ 2`, `R_K(ss2) = 5`. -/")
+    out.append("theorem ss2_charNe2_exact_rank_5 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :")
+    out.append("    HasRank K (liftInt K ss2) 5 ∧ RankGE K (liftInt K ss2) 5 :=")
+    out.append("  ⟨ss2_charNe2_hasRank_5 h2, ss2_rank_ge_5⟩")
+    out.append("")
+    out.append("/-- **Category A Exact `char ≠ 2` Rank Closure (`kt3_charNe2_exact_rank_6`)**:")
+    out.append("For ANY field `K` with `char K ≠ 2`, `R_K(kt3) = 6`. -/")
+    out.append("theorem kt3_charNe2_exact_rank_6 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :")
+    out.append("    HasRank K (liftInt K kt3) 6 ∧ RankGE K (liftInt K kt3) 6 :=")
+    out.append("  ⟨kt3_hasRank_6, kt3_charNe2_rank_ge_6 h2⟩")
+    out.append("")
+    out.append("/-- **Category A Exact `char ≠ 2` Rank Closure (`uk3_charNe2_exact_rank_10`)**:")
+    out.append("For ANY field `K` with `char K ≠ 2`, `R_K(uk3) = 10`. -/")
+    out.append("theorem uk3_charNe2_exact_rank_10 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :")
+    out.append("    HasRank K (liftInt K uk3) 10 ∧ RankGE K (liftInt K uk3) 10 :=")
+    out.append("  ⟨uk3_charNe2_hasRank_10 h2, uk3_charNe2_rank_ge_10 h2⟩")
+    out.append("")
+    out.append("/-- **Category A Exact `char ≠ 2` Rank Closure (`kg3_charNe2_exact_rank_14`)**:")
+    out.append("For ANY field `K` with `char K ≠ 2`, `R_K(kg3) = 14`. -/")
+    out.append("theorem kg3_charNe2_exact_rank_14 {K : Type} [CField K]")
+    out.append("    (h2 : (intToRing K).toFun 2 ≠ CRing.zero) :")
+    out.append("    HasRank K (liftInt K kg3) 14 ∧ RankGE K (liftInt K kg3) 14 :=")
+    out.append("  ⟨kg3_charNe2_hasRank_14 h2, kg3_charNe2_rank_ge_14 h2⟩")
+    out.append("")
     out.append("/-- **Category A Exact `F3` Rank Closure (`uk3_f3_exact_rank_10`)**:")
-    out.append("100% kernel-verified exact rank over `F3`: `R_{F3}(uk3) = 10` (peeling + Koszul `K₁` + explicit rank-10 scheme). -/")
+    out.append("100% kernel-verified exact rank over `F3`: `R_{F3}(uk3) = 10`. -/")
     out.append("theorem uk3_f3_exact_rank_10 :")
     out.append("    HasRank F3 (mapTensor intToF3 uk3) 10 ∧ RankGE F3 (mapTensor intToF3 uk3) 10 :=")
     out.append("  ⟨uk3_f3_hasRank_10, uk3_f3_rank_ge_10⟩")
     out.append("")
     out.append("/-- **Category A Exact `Q` Rank Closure (`uk3_Q_exact_rank_10`)**:")
-    out.append("100% kernel-verified exact rank over `Q`: `R_ℚ(uk3) = 10` (peeling + scaled-integer Koszul `K₁` + dyadic scheme). -/")
+    out.append("100% kernel-verified exact rank over `Q`: `R_ℚ(uk3) = 10`. -/")
     out.append("theorem uk3_Q_exact_rank_10 :")
     out.append("    HasRank Q (mapTensor intToQ uk3) 10 ∧ RankGE Q (mapTensor intToQ uk3) 10 :=")
     out.append("  ⟨uk3_Q_hasRank_10, uk3_Q_rank_ge_10⟩")
     out.append("")
     out.append("/-- **Category A Exact `F3` Rank Closure (`kg3_f3_exact_rank_14`)**:")
-    out.append("100% kernel-verified exact rank over `F3`: `R_{F3}(kg3) = 14` (Koszul `K₁` + mod-3 dyadic scheme). -/")
+    out.append("100% kernel-verified exact rank over `F3`: `R_{F3}(kg3) = 14`. -/")
     out.append("theorem kg3_f3_exact_rank_14 :")
     out.append("    HasRank F3 (mapTensor intToF3 kg3) 14 ∧ RankGE F3 (mapTensor intToF3 kg3) 14 :=")
     out.append("  ⟨kg3_f3_hasRank_14, kg3_f3_rank_ge_14⟩")
     out.append("")
     out.append("/-- **Category A Exact `Q` Rank Closure (`kg3_Q_exact_rank_14`)**:")
-    out.append("100% kernel-verified exact rank over `Q`: `R_ℚ(kg3) = 14` (scaled-integer Koszul `K₁` + dyadic scheme). -/")
+    out.append("100% kernel-verified exact rank over `Q`: `R_ℚ(kg3) = 14`. -/")
     out.append("theorem kg3_Q_exact_rank_14 :")
     out.append("    HasRank Q (mapTensor intToQ kg3) 14 ∧ RankGE Q (mapTensor intToQ kg3) 14 :=")
     out.append("  ⟨kg3_Q_hasRank_14, kg3_Q_rank_ge_14⟩")
