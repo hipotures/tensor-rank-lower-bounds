@@ -1,0 +1,757 @@
+{
+  "bundle_dir": "/home/user/DEV/tensor-rank-lower-bounds/work/zenodo_bundle",
+  "all_checks_passed": true,
+  "workers": 16,
+  "total_wall_sec": 125.292,
+  "replay_wall_sec": 98.649,
+  "replay_total_cpu_sec": 1573.606,
+  "replay_effective_parallelism": 15.95,
+  "total_leaves_replayed": 1747,
+  "total_conflicts_replayed": 444069562,
+  "check1_sha256sums": {
+    "pass": true,
+    "files_verified": 29,
+    "scoped": false,
+    "wall_sec": 12.071
+  },
+  "check6_witnesses": {
+    "pass": true,
+    "n_witnesses": 6,
+    "witnesses": [
+      {
+        "witness_id": "kk3_f2_r8",
+        "op": "kk",
+        "n": 3,
+        "q": 2,
+        "rank": 8,
+        "pass": true
+      },
+      {
+        "witness_id": "kt4_d2_f2_r10",
+        "op": "kt",
+        "n": 4,
+        "q": 2,
+        "rank": 10,
+        "pass": true
+      },
+      {
+        "witness_id": "kt4_d2_f3_r10",
+        "op": "kt",
+        "n": 4,
+        "q": 3,
+        "rank": 10,
+        "pass": true
+      },
+      {
+        "witness_id": "ss2_f3_r5",
+        "op": "ss",
+        "n": 2,
+        "q": 3,
+        "rank": 5,
+        "pass": true
+      },
+      {
+        "witness_id": "st3_f3_r10",
+        "op": "st",
+        "n": 3,
+        "q": 3,
+        "rank": 10,
+        "pass": true
+      },
+      {
+        "witness_id": "uk3_f3_r10",
+        "op": "uk",
+        "n": 3,
+        "q": 3,
+        "rank": 10,
+        "pass": true
+      }
+    ],
+    "wall_sec": 0.002
+  },
+  "theorems": {
+    "thm1_algebraic_peeling": {
+      "theorem_id": "thm1_algebraic_peeling",
+      "kind": "algebraic_peeling",
+      "cases_verified": 27,
+      "checks_passed": "6/6",
+      "pass": true,
+      "wall_sec": 0.357
+    },
+    "thm2_base_cores_mm222_mm223": {
+      "theorem_id": "thm2_base_cores_mm222_mm223",
+      "kind": "sat_lrat",
+      "n_problems": 3,
+      "n_leaves_expected": 473,
+      "n_leaves_verified": 473,
+      "total_conflicts": 161597480,
+      "replay_cpu_sec": 552.546,
+      "lrat_check_cpu_sec": 444.852,
+      "problems": [
+        {
+          "prob_id": "mm_222_f2_r6",
+          "core_dims": [
+            4,
+            4,
+            4
+          ],
+          "implied_full_lb": 7,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "mm_223_f2_r9",
+          "core_dims": [
+            4,
+            6,
+            6
+          ],
+          "implied_full_lb": 10,
+          "sym_check": {
+            "n_gens_verified": 10,
+            "group_order": 6048,
+            "n_a_orbits": 2,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 21
+          }
+        },
+        {
+          "prob_id": "mm_223_f2_r10",
+          "core_dims": [
+            4,
+            6,
+            6
+          ],
+          "implied_full_lb": 11,
+          "sym_check": {
+            "n_gens_verified": 10,
+            "group_order": 6048,
+            "n_a_orbits": 2,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 451
+          }
+        }
+      ],
+      "pass": true,
+      "checks_passed": "6/6"
+    },
+    "thm3_n2_complete_19": {
+      "theorem_id": "thm3_n2_complete_19",
+      "kind": "sat_lrat",
+      "n_problems": 14,
+      "n_leaves_expected": 14,
+      "n_leaves_verified": 14,
+      "total_conflicts": 487211,
+      "replay_cpu_sec": 2.192,
+      "lrat_check_cpu_sec": 1.801,
+      "problems": [
+        {
+          "prob_id": "uu2_f2_r3",
+          "core_dims": [
+            3,
+            3,
+            3
+          ],
+          "implied_full_lb": 4,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "ul2_f2_r4",
+          "core_dims": [
+            3,
+            3,
+            4
+          ],
+          "implied_full_lb": 5,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "ug2_f2_r5",
+          "core_dims": [
+            3,
+            4,
+            4
+          ],
+          "implied_full_lb": 6,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "ss2_f2_r5",
+          "core_dims": [
+            3,
+            3,
+            4
+          ],
+          "implied_full_lb": 6,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "kg2_f2_r3",
+          "core_dims": [
+            1,
+            4,
+            4
+          ],
+          "implied_full_lb": 4,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "uk2_f2_r2",
+          "core_dims": [
+            3,
+            1,
+            3
+          ],
+          "implied_full_lb": 3,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "uu2_f3_r3",
+          "core_dims": [
+            3,
+            3,
+            3
+          ],
+          "implied_full_lb": 4,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "ul2_f3_r4",
+          "core_dims": [
+            3,
+            3,
+            4
+          ],
+          "implied_full_lb": 5,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "ug2_f3_r5",
+          "core_dims": [
+            3,
+            4,
+            4
+          ],
+          "implied_full_lb": 6,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "sg2_f3_r5",
+          "core_dims": [
+            3,
+            4,
+            4
+          ],
+          "implied_full_lb": 6,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "ss2_f3_r4",
+          "core_dims": [
+            3,
+            3,
+            4
+          ],
+          "implied_full_lb": 5,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "kg2_f3_r3",
+          "core_dims": [
+            1,
+            4,
+            4
+          ],
+          "implied_full_lb": 4,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "uk2_f3_r2",
+          "core_dims": [
+            3,
+            1,
+            3
+          ],
+          "implied_full_lb": 3,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "sk2_f3_r2",
+          "core_dims": [
+            3,
+            1,
+            3
+          ],
+          "implied_full_lb": 3,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        }
+      ],
+      "pass": true,
+      "checks_passed": "6/6"
+    },
+    "thm4_kt3_and_kk3": {
+      "theorem_id": "thm4_kt3_and_kk3",
+      "kind": "sat_lrat",
+      "n_problems": 2,
+      "n_leaves_expected": 2,
+      "n_leaves_verified": 2,
+      "total_conflicts": 195547,
+      "replay_cpu_sec": 0.862,
+      "lrat_check_cpu_sec": 0.718,
+      "problems": [
+        {
+          "prob_id": "kt3_f2_r5",
+          "core_dims": [
+            3,
+            3,
+            5
+          ],
+          "implied_full_lb": 6,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        },
+        {
+          "prob_id": "kt3_f3_r5",
+          "core_dims": [
+            3,
+            3,
+            6
+          ],
+          "implied_full_lb": 6,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 1
+          }
+        }
+      ],
+      "pass": true,
+      "checks_passed": "6/6"
+    },
+    "thm5_uk3_char2_sep": {
+      "theorem_id": "thm5_uk3_char2_sep",
+      "kind": "sat_lrat",
+      "n_problems": 2,
+      "n_leaves_expected": 26,
+      "n_leaves_verified": 26,
+      "total_conflicts": 1195416,
+      "replay_cpu_sec": 4.701,
+      "lrat_check_cpu_sec": 3.814,
+      "problems": [
+        {
+          "prob_id": "uk3_core_f2_r7",
+          "core_dims": [
+            5,
+            3,
+            6
+          ],
+          "implied_full_lb": 10,
+          "sym_check": {
+            "n_gens_verified": 1,
+            "group_order": 2,
+            "n_a_orbits": 5,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 5
+          }
+        },
+        {
+          "prob_id": "uk3_core_f2_r8",
+          "core_dims": [
+            5,
+            3,
+            6
+          ],
+          "implied_full_lb": 11,
+          "sym_check": {
+            "n_gens_verified": 1,
+            "group_order": 2,
+            "n_a_orbits": 5,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 21
+          }
+        }
+      ],
+      "pass": true,
+      "checks_passed": "6/6"
+    },
+    "thm6_us3_uw3_f2_eq_14": {
+      "theorem_id": "thm6_us3_uw3_f2_eq_14",
+      "kind": "sat_lrat",
+      "n_problems": 2,
+      "n_leaves_expected": 213,
+      "n_leaves_verified": 213,
+      "total_conflicts": 15375181,
+      "replay_cpu_sec": 60.818,
+      "lrat_check_cpu_sec": 47.646,
+      "problems": [
+        {
+          "prob_id": "us3_pp_f2_r8",
+          "core_dims": [
+            4,
+            5,
+            6
+          ],
+          "implied_full_lb": 13,
+          "sym_check": {
+            "n_gens_verified": 8,
+            "group_order": 144,
+            "n_a_orbits": 2,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 14
+          }
+        },
+        {
+          "prob_id": "us3_pp_f2_r9",
+          "core_dims": [
+            4,
+            5,
+            6
+          ],
+          "implied_full_lb": 14,
+          "sym_check": {
+            "n_gens_verified": 8,
+            "group_order": 144,
+            "n_a_orbits": 2,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 199
+          }
+        }
+      ],
+      "pass": true,
+      "checks_passed": "6/6"
+    },
+    "thm7_sk3_f2_eq_11": {
+      "theorem_id": "thm7_sk3_f2_eq_11",
+      "kind": "sat_lrat",
+      "n_problems": 2,
+      "n_leaves_expected": 420,
+      "n_leaves_verified": 420,
+      "total_conflicts": 117024690,
+      "replay_cpu_sec": 396.194,
+      "lrat_check_cpu_sec": 318.137,
+      "problems": [
+        {
+          "prob_id": "sk3_f2_r9",
+          "core_dims": [
+            6,
+            3,
+            8
+          ],
+          "implied_full_lb": 10,
+          "sym_check": {
+            "n_gens_verified": 11,
+            "group_order": 168,
+            "n_a_orbits": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 10
+          }
+        },
+        {
+          "prob_id": "sk3_f2_r10",
+          "core_dims": [
+            6,
+            3,
+            8
+          ],
+          "implied_full_lb": 11,
+          "sym_check": {
+            "n_gens_verified": 11,
+            "group_order": 168,
+            "n_a_orbits": 1,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 410
+          }
+        }
+      ],
+      "pass": true,
+      "checks_passed": "6/6"
+    },
+    "thm8_st3_wt3_f2_eq_11": {
+      "theorem_id": "thm8_st3_wt3_f2_eq_11",
+      "kind": "sat_lrat",
+      "n_problems": 2,
+      "n_leaves_expected": 567,
+      "n_leaves_verified": 567,
+      "total_conflicts": 146545305,
+      "replay_cpu_sec": 549.443,
+      "lrat_check_cpu_sec": 439.021,
+      "problems": [
+        {
+          "prob_id": "st3_pp_f2_r7",
+          "core_dims": [
+            4,
+            4,
+            6
+          ],
+          "implied_full_lb": 10,
+          "sym_check": {
+            "n_gens_verified": 2,
+            "group_order": 4,
+            "n_a_orbits": 11,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 11
+          }
+        },
+        {
+          "prob_id": "st3_p_f2_r9",
+          "core_dims": [
+            5,
+            5,
+            6
+          ],
+          "implied_full_lb": 11,
+          "sym_check": {
+            "n_gens_verified": 0,
+            "group_order": 1,
+            "n_a_orbits": 31,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 556
+          }
+        }
+      ],
+      "pass": true,
+      "checks_passed": "6/6"
+    },
+    "thm9_kt4_f2_ge_12": {
+      "theorem_id": "thm9_kt4_f2_ge_12",
+      "kind": "sat_lrat",
+      "n_problems": 2,
+      "n_leaves_expected": 32,
+      "n_leaves_verified": 32,
+      "total_conflicts": 1648732,
+      "replay_cpu_sec": 6.85,
+      "lrat_check_cpu_sec": 5.455,
+      "problems": [
+        {
+          "prob_id": "kt4_d2_f2_r8",
+          "core_dims": [
+            4,
+            5,
+            8
+          ],
+          "implied_full_lb": 11,
+          "sym_check": {
+            "n_gens_verified": 10,
+            "group_order": 1024,
+            "n_a_orbits": 8,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 8
+          }
+        },
+        {
+          "prob_id": "kt4_d2_f2_r9",
+          "core_dims": [
+            4,
+            5,
+            8
+          ],
+          "implied_full_lb": 12,
+          "sym_check": {
+            "n_gens_verified": 10,
+            "group_order": 1024,
+            "n_a_orbits": 8,
+            "a_coverage_pct": 100.0,
+            "b_coverage_ok": true
+          },
+          "tree_check": {
+            "tree_complete": true,
+            "n_nodes": 24
+          }
+        }
+      ],
+      "pass": true,
+      "checks_passed": "6/6"
+    }
+  }
+}

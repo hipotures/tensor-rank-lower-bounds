@@ -1,0 +1,318 @@
+{
+  "generated_utc": "2026-12-06T18:36:42Z",
+  "lrat_format": "ascii",
+  "compression": "zstd-9",
+  "workers": 16,
+  "export_queue_wall_sec": 1334.37,
+  "export_total_cpu_sec": 20062.868,
+  "effective_parallelism": 15.04,
+  "witnesses": [
+    {
+      "witness_id": "ss2_f3_r5",
+      "file": "witnesses/ss2_f3_r5.json",
+      "op": "ss",
+      "n": 2,
+      "q": 3,
+      "rank": 5,
+      "lossy_steps": [],
+      "dims": [
+        3,
+        3,
+        4
+      ],
+      "sha256": "fa1621ae6de8059edc37a86322fe612c154a5c1be691baeb3784a5f0be780c5e",
+      "note": "n=2 char-2 separation upper witness: R_{F_3}(ss2) = 5 < 6 = R_{F_2}(ss2)"
+    },
+    {
+      "witness_id": "kk3_f2_r8",
+      "file": "witnesses/kk3_f2_r8.json",
+      "op": "kk",
+      "n": 3,
+      "q": 2,
+      "rank": 8,
+      "lossy_steps": [],
+      "dims": [
+        3,
+        3,
+        9
+      ],
+      "sha256": "bdaef95bb5c1f688d3d8115095a603605a3f99357f9621939ee5615a082f3c95",
+      "note": "n=3 char-2 drop witness: R_{F_2}(kk3) = 8 < 9 = R_{F_3}(kk3) = R_Q(kk3)"
+    },
+    {
+      "witness_id": "uk3_f3_r10",
+      "file": "witnesses/uk3_f3_r10.json",
+      "op": "uk",
+      "n": 3,
+      "q": 3,
+      "rank": 10,
+      "lossy_steps": [],
+      "dims": [
+        6,
+        3,
+        9
+      ],
+      "sha256": "77e96be4389ad92cd776cc42219954b0a1733a3656ee6f37917d83564430d835",
+      "note": "n=3 char-2 separation #1 upper witness (mod 3 of Z[1/2] flip-cpd scheme): R_{F_3}(uk3) = 10 < 11 = R_{F_2}(uk3)"
+    },
+    {
+      "witness_id": "st3_f3_r10",
+      "file": "witnesses/st3_f3_r10.json",
+      "op": "st",
+      "n": 3,
+      "q": 3,
+      "rank": 10,
+      "lossy_steps": [],
+      "dims": [
+        6,
+        6,
+        6
+      ],
+      "sha256": "0943993e54065316f991bcf0ddb69f38d465edb7d7bc8cd191c7c27b4fc72b6b",
+      "note": "n=3 char-2 separation #2 upper witness (mod 3 of Z[1/2] flip-cpd scheme): R_{F_3}(st3) <= 10 < 11 = R_{F_2}(st3)"
+    },
+    {
+      "witness_id": "kt4_d2_f2_r10",
+      "file": "witnesses/kt4_d2_f2_r10.json",
+      "op": "kt",
+      "n": 4,
+      "q": 2,
+      "rank": 10,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "dims": [
+        4,
+        5,
+        8
+      ],
+      "sha256": "4bdb78271bced6e2c17a3e1a41b700e3f519270dda9198c67e4f76f92772263f",
+      "note": "Pins exact F_2 rank of depth-2 core kt4_d2 (4x5x8, cost 2) at 10 (=> depth-2 bound R>=12 is sharp)"
+    },
+    {
+      "witness_id": "kt4_d2_f3_r10",
+      "file": "witnesses/kt4_d2_f3_r10.json",
+      "op": "kt",
+      "n": 4,
+      "q": 3,
+      "rank": 10,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "dims": [
+        4,
+        5,
+        9
+      ],
+      "sha256": "3794b87f62192a60f75d36b2727f8de4557c48a9175c75cc744263a96b81c718",
+      "note": "Pins F_3 rank of depth-2 core kt4_d2 (4x5x9, cost 2) <= 10 (rules out depth-2 core for R_Q(kt4) >= 13)"
+    }
+  ],
+  "theorems": {
+    "thm1_algebraic_peeling": {
+      "theorem_id": "thm1_algebraic_peeling",
+      "kind": "algebraic_peeling",
+      "statement": "Zero-Garbage Winograd Corner Peeling Lemma + Koszul/base-core closures (uu3=ut3=10, ul3=13, ug3=gt3=17, uu4=ut4=19, uk3_f3>=10, kg3_f3=14, sg3/wg3>=15, n=4 peeled bounds)",
+      "n_cases": 27,
+      "status": "EXPORTED",
+      "total_conflicts": 0,
+      "total_cpu_sec": 0.0,
+      "total_zst_bytes": 29749
+    },
+    "thm2_base_cores_mm222_mm223": {
+      "theorem_id": "thm2_base_cores_mm222_mm223",
+      "kind": "sat_lrat",
+      "statement": "Self-contained SAT/LRAT proofs: R_{F_2}(<2,2,2>) = 7 and R_{F_2}(<2,2,3>) = 11 (closes ul3=13, ug3=gt3=17, uu4=ut4=19)",
+      "prob_ids": [
+        "mm_222_f2_r6",
+        "mm_223_f2_r9",
+        "mm_223_f2_r10"
+      ],
+      "jobs_queued": 505,
+      "jobs_done": 505,
+      "jobs_unsat": 473,
+      "jobs_recubed": 32,
+      "total_conflicts": 161597480,
+      "total_cpu_sec": 7355.768,
+      "total_solve_sec": 4162.485,
+      "total_chk_sec": 487.782,
+      "total_raw_lrat_bytes": 41158972994,
+      "total_zst_bytes": 9771033899,
+      "archive_bytes": 9772779520,
+      "status": "EXPORTED"
+    },
+    "thm3_n2_complete_19": {
+      "theorem_id": "thm3_n2_complete_19",
+      "kind": "sat_lrat",
+      "statement": "Complete n=2 classification (19/19 families over Z and Q; char-2 separation ss2/sw2/ww2: 6 > 5)",
+      "prob_ids": [
+        "uu2_f2_r3",
+        "ul2_f2_r4",
+        "ug2_f2_r5",
+        "ss2_f2_r5",
+        "kg2_f2_r3",
+        "uk2_f2_r2",
+        "uu2_f3_r3",
+        "ul2_f3_r4",
+        "ug2_f3_r5",
+        "sg2_f3_r5",
+        "ss2_f3_r4",
+        "kg2_f3_r3",
+        "uk2_f3_r2",
+        "sk2_f3_r2"
+      ],
+      "jobs_queued": 14,
+      "jobs_done": 14,
+      "jobs_unsat": 14,
+      "jobs_recubed": 0,
+      "total_conflicts": 487211,
+      "total_cpu_sec": 16.579,
+      "total_solve_sec": 12.125,
+      "total_chk_sec": 2.226,
+      "total_raw_lrat_bytes": 145013834,
+      "total_zst_bytes": 38620236,
+      "archive_bytes": 38676480,
+      "status": "EXPORTED"
+    },
+    "thm4_kt3_and_kk3": {
+      "theorem_id": "thm4_kt3_and_kk3",
+      "kind": "sat_lrat",
+      "statement": "R(kt3) = 6 over F_2/F_3/Z/Q and char-2 drop R_{F_2}(kk3) = 8 < 9 = R_{F_3}(kk3) = R_Q(kk3)",
+      "prob_ids": [
+        "kt3_f2_r5",
+        "kt3_f3_r5"
+      ],
+      "jobs_queued": 2,
+      "jobs_done": 2,
+      "jobs_unsat": 2,
+      "jobs_recubed": 0,
+      "total_conflicts": 195547,
+      "total_cpu_sec": 6.767,
+      "total_solve_sec": 5.191,
+      "total_chk_sec": 0.771,
+      "total_raw_lrat_bytes": 63945114,
+      "total_zst_bytes": 17158967,
+      "archive_bytes": 17172480,
+      "status": "EXPORTED"
+    },
+    "thm5_uk3_char2_sep": {
+      "theorem_id": "thm5_uk3_char2_sep",
+      "kind": "sat_lrat",
+      "statement": "n=3 char-2 separation #1: R_Z(uk3) = R_{F_2}(uk3) = 11 > 10 = R_{F_3}(uk3) = R_Q(uk3)",
+      "prob_ids": [
+        "uk3_core_f2_r7",
+        "uk3_core_f2_r8"
+      ],
+      "jobs_queued": 26,
+      "jobs_done": 26,
+      "jobs_unsat": 26,
+      "jobs_recubed": 0,
+      "total_conflicts": 1195416,
+      "total_cpu_sec": 31.241,
+      "total_solve_sec": 22.665,
+      "total_chk_sec": 4.292,
+      "total_raw_lrat_bytes": 303861448,
+      "total_zst_bytes": 76338682,
+      "archive_bytes": 76441600,
+      "status": "EXPORTED"
+    },
+    "thm6_us3_uw3_f2_eq_14": {
+      "theorem_id": "thm6_us3_uw3_f2_eq_14",
+      "kind": "sat_lrat",
+      "statement": "Exact Z/F_2 closure: R_Z(us3) = R_{F_2}(us3) = R_Z(uw3) = R_{F_2}(uw3) = 14 via depth-4 core us3'' (4x5x6, |G|=144)",
+      "prob_ids": [
+        "us3_pp_f2_r8",
+        "us3_pp_f2_r9"
+      ],
+      "jobs_queued": 213,
+      "jobs_done": 213,
+      "jobs_unsat": 213,
+      "jobs_recubed": 0,
+      "total_conflicts": 15375181,
+      "total_cpu_sec": 438.689,
+      "total_solve_sec": 330.278,
+      "total_chk_sec": 53.623,
+      "total_raw_lrat_bytes": 4008635914,
+      "total_zst_bytes": 965616017,
+      "archive_bytes": 966348800,
+      "status": "EXPORTED"
+    },
+    "thm7_sk3_f2_eq_11": {
+      "theorem_id": "thm7_sk3_f2_eq_11",
+      "kind": "sat_lrat",
+      "statement": "Exact Z/F_2 closure: R_Z(sk3) = R_{F_2}(sk3) = 11 via full congruence GL_3(F_2) (|G|=168, 10 2-level branches)",
+      "prob_ids": [
+        "sk3_f2_r9",
+        "sk3_f2_r10"
+      ],
+      "jobs_queued": 440,
+      "jobs_done": 440,
+      "jobs_unsat": 420,
+      "jobs_recubed": 20,
+      "total_conflicts": 117024690,
+      "total_cpu_sec": 4887.458,
+      "total_solve_sec": 2868.881,
+      "total_chk_sec": 354.213,
+      "total_raw_lrat_bytes": 29001669743,
+      "total_zst_bytes": 6582297817,
+      "archive_bytes": 6583889920,
+      "status": "EXPORTED"
+    },
+    "thm8_st3_wt3_f2_eq_11": {
+      "theorem_id": "thm8_st3_wt3_f2_eq_11",
+      "kind": "sat_lrat",
+      "statement": "Exact Z/F_2 closure & n=3 char-2 separation #2: R_Z(st3) = R_{F_2}(st3) = 11 > 10 >= R_Q(st3) and R_Z(wt3) = 11",
+      "prob_ids": [
+        "st3_pp_f2_r7",
+        "st3_p_f2_r9"
+      ],
+      "jobs_queued": 598,
+      "jobs_done": 598,
+      "jobs_unsat": 567,
+      "jobs_recubed": 31,
+      "total_conflicts": 146545305,
+      "total_cpu_sec": 7276.518,
+      "total_solve_sec": 4256.882,
+      "total_chk_sec": 475.694,
+      "total_raw_lrat_bytes": 39778266749,
+      "total_zst_bytes": 9572293841,
+      "archive_bytes": 9574318080,
+      "status": "EXPORTED"
+    },
+    "thm9_kt4_f2_ge_12": {
+      "theorem_id": "thm9_kt4_f2_ge_12",
+      "kind": "sat_lrat",
+      "statement": "First beyond-peeling n=4 SAT/LRAT lower bound: R_{F_2}(kt4) >= 12 via depth-2 core kt4_d2 (4x5x8, |G|=1024)",
+      "prob_ids": [
+        "kt4_d2_f2_r8",
+        "kt4_d2_f2_r9"
+      ],
+      "jobs_queued": 32,
+      "jobs_done": 32,
+      "jobs_unsat": 32,
+      "jobs_recubed": 0,
+      "total_conflicts": 1648732,
+      "total_cpu_sec": 49.848,
+      "total_solve_sec": 37.636,
+      "total_chk_sec": 6.725,
+      "total_raw_lrat_bytes": 449294227,
+      "total_zst_bytes": 107312178,
+      "archive_bytes": 107427840,
+      "status": "EXPORTED"
+    }
+  }
+}

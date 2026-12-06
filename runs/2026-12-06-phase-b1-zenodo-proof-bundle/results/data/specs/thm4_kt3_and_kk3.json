@@ -1,0 +1,148 @@
+{
+  "theorem_id": "thm4_kt3_and_kk3",
+  "kind": "sat_lrat",
+  "statement": "R(kt3) = 6 over F_2/F_3/Z/Q and char-2 drop R_{F_2}(kk3) = 8 < 9 = R_{F_3}(kk3) = R_Q(kk3)",
+  "lrat_format": "ascii",
+  "compression": "zstd-9",
+  "archive_file": "proofs.tar",
+  "archive_bytes": 17172480,
+  "archive_sha256": "8bc4d2006b2d5f2f6c01da51b84274d6bc49f99f7ab1cf8c13518212ab4132eb",
+  "problems": [
+    {
+      "prob_id": "kt3_f2_r5",
+      "theorem_id": "thm4_kt3_and_kk3",
+      "tensor_kind": "struct",
+      "op": "kt",
+      "n": 3,
+      "rect_dims": null,
+      "q": 2,
+      "rank": 5,
+      "peel_cost": 0,
+      "implied_full_lb": 6,
+      "lossy_steps": [],
+      "initial_lossless": false,
+      "peel_certs": [],
+      "core_dims": [
+        3,
+        3,
+        5
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "assume_minimal": false,
+      "prereq_prob_id": null,
+      "sym_mode": "none",
+      "mode_swap_active": false,
+      "aut_generators": [],
+      "aut_meta": {
+        "n_aut_gens": 0,
+        "group_closure_size": 1,
+        "effective_group_order": 1,
+        "mode_swap_active": false,
+        "n_a_orbits": 0,
+        "a_orbit_sizes": [],
+        "n_total_branches": 1
+      },
+      "branches": [
+        {
+          "branch_id": 0,
+          "a_orbit_idx": null,
+          "b_orbit_idx": null,
+          "fixed_A0": null,
+          "fixed_B0": null,
+          "forbidden_A_vecs": [],
+          "forbidden_B_vecs": [],
+          "a_orbit_size": null,
+          "b_orbit_size": null
+        }
+      ],
+      "verified_nodes": [
+        {
+          "branch_id": 0,
+          "branch_tag": "kt3_f2_r5_b000",
+          "parent_tag": null,
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [],
+          "refute_cubes": [],
+          "conflicts": 4767,
+          "cnf_raw_sha256": "f207dddac4935e4a52777a08ab8d83247eec27ae08ff3e6a107993ffbde1842b",
+          "lrat_raw_sha256": "b4b3fe599a97b78cf18f6eec20b5059816d98c865d52bb6c24fa96940d162310",
+          "cnf_zst_bytes": 4782,
+          "lrat_zst_bytes": 309658
+        }
+      ]
+    },
+    {
+      "prob_id": "kt3_f3_r5",
+      "theorem_id": "thm4_kt3_and_kk3",
+      "tensor_kind": "struct",
+      "op": "kt",
+      "n": 3,
+      "rect_dims": null,
+      "q": 3,
+      "rank": 5,
+      "peel_cost": 0,
+      "implied_full_lb": 6,
+      "lossy_steps": [],
+      "initial_lossless": false,
+      "peel_certs": [],
+      "core_dims": [
+        3,
+        3,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "assume_minimal": false,
+      "prereq_prob_id": null,
+      "sym_mode": "none",
+      "mode_swap_active": false,
+      "aut_generators": [],
+      "aut_meta": {
+        "n_aut_gens": 0,
+        "group_closure_size": 1,
+        "effective_group_order": 1,
+        "mode_swap_active": false,
+        "n_a_orbits": 0,
+        "a_orbit_sizes": [],
+        "n_total_branches": 1
+      },
+      "branches": [
+        {
+          "branch_id": 0,
+          "a_orbit_idx": null,
+          "b_orbit_idx": null,
+          "fixed_A0": null,
+          "fixed_B0": null,
+          "forbidden_A_vecs": [],
+          "forbidden_B_vecs": [],
+          "a_orbit_size": null,
+          "b_orbit_size": null
+        }
+      ],
+      "verified_nodes": [
+        {
+          "branch_id": 0,
+          "branch_tag": "kt3_f3_r5_b000",
+          "parent_tag": null,
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [],
+          "refute_cubes": [],
+          "conflicts": 190780,
+          "cnf_raw_sha256": "8d48611ec490a74b36de16e9502103fadc549aa82a3ac29806662a2d2a6807b3",
+          "lrat_raw_sha256": "5e121b9a44a95f22919848d3d249ccdb765f83f812a7c90973d971b50a094700",
+          "cnf_zst_bytes": 19200,
+          "lrat_zst_bytes": 16825327
+        }
+      ]
+    }
+  ]
+}
