@@ -1,0 +1,92 @@
+{
+    "m_add_7_r23": {
+        "wall_s": 6.460943937301636,
+        "unreg_hits": 0,
+        "median_hom_res": 1.5456916337408382,
+        "best_unreg_res": 1.4352868702310646,
+        "total_r": 23,
+        "best_res": 1.433784517843491,
+        "m_add": 7,
+        "hom_hits": 0,
+        "best_x_norm": 513.3315582675491,
+        "top5_summary": [
+            {
+                "x_norm": 513.3315582675491,
+                "res_norm": 1.433784517843491,
+                "regime": "homotopy",
+                "seed": 523121
+            },
+            {
+                "x_norm": 748.4167467016665,
+                "res_norm": 1.4352868702310646,
+                "regime": "unreg",
+                "seed": 423031
+            },
+            {
+                "x_norm": 1279.894959351852,
+                "res_norm": 1.4515648772614866,
+                "regime": "unreg",
+                "seed": 423127
+            },
+            {
+                "x_norm": 245.5544078936757,
+                "res_norm": 1.4604121440000732,
+                "regime": "unreg",
+                "seed": 423132
+            },
+            {
+                "x_norm": 216.48699164264647,
+                "res_norm": 1.4624807637432065,
+                "regime": "unreg",
+                "seed": 423108
+            }
+        ],
+        "median_unreg_res": 1.5556955206090894,
+        "best_hom_res": 1.433784517843491
+    },
+    "m_add_8_r24": {
+        "wall_s": 6.722026824951172,
+        "unreg_hits": 3,
+        "median_hom_res": 0.23188184739766682,
+        "best_unreg_res": 2.9260913275673943e-15,
+        "total_r": 24,
+        "best_res": 2.7174323428058304e-15,
+        "m_add": 8,
+        "hom_hits": 10,
+        "best_x_norm": 11.19837974595124,
+        "top5_summary": [
+            {
+                "x_norm": 11.19837974595124,
+                "res_norm": 2.7174323428058304e-15,
+                "regime": "homotopy",
+                "seed": 524199
+            },
+            {
+                "x_norm": 11.198379745949536,
+                "res_norm": 2.748795877005048e-15,
+                "regime": "homotopy",
+                "seed": 524124
+            },
+            {
+                "x_norm": 11.27616476734482,
+                "res_norm": 2.9260913275673943e-15,
+                "regime": "unreg",
+                "seed": 424057
+            },
+            {
+                "x_norm": 11.198379745950115,
+                "res_norm": 2.9836678987765594e-15,
+                "regime": "homotopy",
+                "seed": 524103
+            },
+            {
+                "x_norm": 11.198379745949866,
+                "res_norm": 3.0958029902527047e-15,
+                "regime": "homotopy",
+                "seed": 524067
+            }
+        ],
+        "median_unreg_res": 0.3138959261671961,
+        "best_hom_res": 2.7174323428058304e-15
+    }
+}

@@ -1,0 +1,179 @@
+{
+    "total_elapsed_s": 220.83536005020142,
+    "unfrozen_s8_r24": {
+        "wall_s": 16.537999868392944,
+        "best_fp64_res": 3.674996174935769e-15,
+        "bigfloat_xnorm": 13.02635326542778,
+        "polytope": {
+            "U": {
+                "coplanar": 0,
+                "distinct_cos": 81,
+                "collinear": 0,
+                "orthog": 96
+            },
+            "V": {
+                "coplanar": 0,
+                "distinct_cos": 81,
+                "collinear": 0,
+                "orthog": 96
+            },
+            "W": {
+                "coplanar": 0,
+                "distinct_cos": 94,
+                "collinear": 0,
+                "orthog": 0
+            }
+        },
+        "unreg_hits": 80,
+        "hom_hits": 80,
+        "bigfloat_res": 1.9405375081661412e-107,
+        "best_bal_norm": 7.520768564353888
+    },
+    "frozen_golden_s5_plus8_r24": {
+        "polytope": {
+            "U": {
+                "coplanar": 0,
+                "distinct_cos": 32,
+                "collinear": 0,
+                "orthog": 98
+            },
+            "V": {
+                "coplanar": 0,
+                "distinct_cos": 32,
+                "collinear": 0,
+                "orthog": 98
+            },
+            "W": {
+                "coplanar": 0,
+                "distinct_cos": 46,
+                "collinear": 0,
+                "orthog": 0
+            }
+        },
+        "bigfloat_xnorm": 13.015843204564105,
+        "bigfloat_res": 7.984266603626807e-115,
+        "double64_res": 2.9322300406761103e-31
+    },
+    "s8_r23_probe": {
+        "wall_s": 61.879339933395386,
+        "by_strategy": {
+            "warm_golden_s5_plus7": {
+                "median_res": 0.43135925880270054,
+                "n_starts": 100,
+                "min_res": 0.0017683653480987144,
+                "exact_hits": 0
+            },
+            "fresh_random": {
+                "median_res": 0.6122165297813087,
+                "n_starts": 100,
+                "min_res": 0.0013981091026239296,
+                "exact_hits": 0
+            },
+            "warm_s7_r22_plus1": {
+                "median_res": 0.06334225446170877,
+                "n_starts": 100,
+                "min_res": 0.0015381989009278013,
+                "exact_hits": 0
+            }
+        },
+        "top3_continuation": [
+            {
+                "rank": 1,
+                "strategy": "fresh_random",
+                "regime": "homotopy",
+                "history": [
+                    {
+                        "bal_max_norm": 65.33885960942847,
+                        "res_norm": 0.001398109102564345,
+                        "extra_iters": 0,
+                        "res_times_norm3": 389.9920140843962
+                    },
+                    {
+                        "bal_max_norm": 98.35168293380949,
+                        "res_norm": 0.0004045658263163152,
+                        "extra_iters": 500,
+                        "res_times_norm3": 384.88818726730995
+                    },
+                    {
+                        "bal_max_norm": 115.07376499781715,
+                        "res_norm": 0.00025171489732342243,
+                        "extra_iters": 1000,
+                        "res_times_norm3": 383.56404253271376
+                    },
+                    {
+                        "bal_max_norm": 123.56764561412939,
+                        "res_norm": 0.00020302833832805216,
+                        "extra_iters": 1500,
+                        "res_times_norm3": 383.0636796067408
+                    }
+                ],
+                "seed": 4823388
+            },
+            {
+                "rank": 2,
+                "strategy": "warm_s7_r22_plus1",
+                "regime": "homotopy",
+                "history": [
+                    {
+                        "bal_max_norm": 83.08179778922262,
+                        "res_norm": 0.0015381989010360485,
+                        "extra_iters": 0,
+                        "res_times_norm3": 882.1250467286102
+                    },
+                    {
+                        "bal_max_norm": 126.75173363466736,
+                        "res_norm": 0.00043316270741988814,
+                        "extra_iters": 500,
+                        "res_times_norm3": 882.0897666499371
+                    },
+                    {
+                        "bal_max_norm": 143.39807813825834,
+                        "res_norm": 0.00029914084856824593,
+                        "extra_iters": 1000,
+                        "res_times_norm3": 882.0754070467377
+                    },
+                    {
+                        "bal_max_norm": 152.27909598842393,
+                        "res_norm": 0.0002497949236979109,
+                        "extra_iters": 1500,
+                        "res_times_norm3": 882.0728976766748
+                    }
+                ],
+                "seed": 4823267
+            },
+            {
+                "rank": 3,
+                "strategy": "warm_s7_r22_plus1",
+                "regime": "homotopy",
+                "history": [
+                    {
+                        "bal_max_norm": 71.27965620057314,
+                        "res_norm": 0.001600172037590345,
+                        "extra_iters": 0,
+                        "res_times_norm3": 579.5133778988402
+                    },
+                    {
+                        "bal_max_norm": 110.65821696239664,
+                        "res_norm": 0.0004276349533460552,
+                        "extra_iters": 500,
+                        "res_times_norm3": 579.4609846850544
+                    },
+                    {
+                        "bal_max_norm": 126.93931765831769,
+                        "res_norm": 0.0002832826800647842,
+                        "extra_iters": 1000,
+                        "res_times_norm3": 579.4400384784212
+                    },
+                    {
+                        "bal_max_norm": 135.17948242954787,
+                        "res_norm": 0.00023457196671128645,
+                        "extra_iters": 1500,
+                        "res_times_norm3": 579.4399663854132
+                    }
+                ],
+                "seed": 4823270
+            }
+        ],
+        "classification": "BORDER-RANK SWAMP"
+    }
+}
