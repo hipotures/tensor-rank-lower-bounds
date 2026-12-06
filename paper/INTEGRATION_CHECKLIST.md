@@ -18,10 +18,11 @@ read-only during Phases B1–B3.5).
    `related_identifiers` (`isSupplementTo` -> `10.5281/zenodo.24588312`), sets
    `prereserve_doi: true`, verifies MD5 + size after every `PUT`, and prints
    the reserved DOI and draft URL without auto-publishing.
-2. Update the single macro in `paper/paper.tex`:
+2. Reserved Zenodo Dataset DOI (already updated in `paper/paper.tex`):
    ```latex
-   \newcommand{\zenododatasetdoi}{10.5281/zenodo.<RECORD_ID>}
+   \newcommand{\zenododatasetdoi}{10.5281/zenodo.24905754}
    ```
+   (Draft URL: `https://zenodo.org/deposit/24905754`; if upload is interrupted, resume with `--deposition-id 24905754`.)
 3. Recompile `paper/paper.pdf` and run the hardened audit with `--strict-doi`:
    ```bash
    python3 tools/audit_paper.py --clean-aux --strict-doi
