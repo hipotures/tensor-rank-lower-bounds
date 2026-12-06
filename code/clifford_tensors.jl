@@ -14,7 +14,7 @@ using LinearAlgebra
 
 export quat_mul, quat_conj, oct_mul, oct_conj,
        oct_left_matrix, build_octonion_basis_matrices,
-       canonical_sk_slices, build_complex_G5,
+       canonical_sk_slices, build_complex_G5, build_complex_G6,
        koszul_flattening_bounds, all_mode_koszul_bounds,
        random_orthonormal_frame, frame_clifford_slices
 
@@ -203,6 +203,99 @@ function build_complex_G5(::Type{T}=Float64) where {T<:AbstractFloat}
     end
 
     return G5, Vplus, K
+end
+
+"""
+    build_complex_G6(::Type{T}=Float64) -> (G6_plus, G6_minus, Vplus, Vminus, Z)
+
+Construct the two 4D complex irreducible Clifford modules G_6^+ and G_6^- (shape 6 x 4 x 4)
+of Cl_{0,5} (x) C = M_4(C) (+) M_4(C) via the exact central volume element
+Z = J_1 J_2 J_3 J_4 J_5 = L_{e_1} L_{e_2} L_{e_3} L_{e_4} L_{e_5} (Z^2 = -I_8, Z J_a = J_a Z).
+Both G_6^+ and G_6^- have exact entries in {0, +-1, +-i}, valid to arbitrary precision T.
+"""
+function build_complex_G6(::Type{T}=Float64) where {T<:AbstractFloat}
+    L_int = build_octonion_basis_matrices(Int)
+    I8_int = Matrix{Int}(I, 8, 8)
+    Z_int = L_int[2] * L_int[3] * L_int[4] * L_int[5] * L_int[6]
+
+    @assert Z_int * Z_int == -I8_int "Z^2 != -I_8"
+    @assert transpose(Z_int) * Z_int == I8_int "Z not orthogonal"
+    for a in 2:6
+        @assert Z_int * L_int[a] == L_int[a] * Z_int "Z does not commute with J_$(a-1)"
+    end
+
+    # Exact (+i) and (-i) eigenspaces:
+    # v_+ = (e_p - i Z e_p)/sqrt(2) => Z v_+ = +i v_+
+    # v_- = (e_p + i Z e_p)/sqrt(2) => Z v_- = -i v_-
+    used = falses(8)
+    cols_plus = Vector{Vector{Complex{Int}}}()
+    cols_minus = Vector{Vector{Complex{Int}}}()
+    for p in 1:8
+        used[p] && continue
+        ep = zeros(Int, 8)
+        ep[p] = 1
+        Zep = Z_int * ep
+        q = findfirst(!iszero, Zep)
+        used[p] = true
+        used[q] = true
+        push!(cols_plus, Complex{Int}.(ep) .- im .* Complex{Int}.(Zep))
+        push!(cols_minus, Complex{Int}.(ep) .+ im .* Complex{Int}.(Zep))
+    end
+    @assert length(cols_plus) == 4 && length(cols_minus) == 4
+    Vp_un = hcat(cols_plus...)
+    Vm_un = hcat(cols_minus...)
+
+    inv_sqrt2 = one(T) / sqrt(T(2))
+    Vplus = Matrix{Complex{T}}(undef, 8, 4)
+    Vminus = Matrix{Complex{T}}(undef, 8, 4)
+    for j in 1:4, i in 1:8
+        Vplus[i, j] = Complex{T}(T(real(Vp_un[i, j])) * inv_sqrt2,
+                                 T(imag(Vp_un[i, j])) * inv_sqrt2)
+        Vminus[i, j] = Complex{T}(T(real(Vm_un[i, j])) * inv_sqrt2,
+                                  T(imag(Vm_un[i, j])) * inv_sqrt2)
+    end
+    Z = T.(Z_int)
+
+    G6p = Array{Complex{T}, 3}(undef, 6, 4, 4)
+    G6m = Array{Complex{T}, 3}(undef, 6, 4, 4)
+    I4 = Matrix{Complex{T}}(I, 4, 4)
+    for a in 1:6
+        Mp = Vp_un' * L_int[a] * Vp_un
+        Mm = Vm_un' * L_int[a] * Vm_un
+        @assert all(z -> iseven(real(z)) && iseven(imag(z)), Mp)
+        @assert all(z -> iseven(real(z)) && iseven(imag(z)), Mm)
+        for j in 1:4, i in 1:4
+            zp = Mp[i, j]
+            zm = Mm[i, j]
+            G6p[a, i, j] = Complex{T}(T(div(real(zp), 2)), T(div(imag(zp), 2)))
+            G6m[a, i, j] = Complex{T}(T(div(real(zm), 2)), T(div(imag(zm), 2)))
+        end
+    end
+
+    tol = T == Float64 ? 1e-14 : T(1e-25)
+    @assert norm(Vplus' * Vplus - I4) < tol
+    @assert norm(Vminus' * Vminus - I4) < tol
+    @assert norm(Vplus' * Vminus) < tol
+    @assert norm(Complex{T}.(Z) * Vplus - Complex{T}(zero(T), one(T)) .* Vplus) < tol
+    @assert norm(Complex{T}.(Z) * Vminus + Complex{T}(zero(T), one(T)) .* Vminus) < tol
+    for a in 1:6
+        Sa = Complex{T}.(T.(L_int[a]))
+        @assert norm(Sa * Vplus - Vplus * G6p[a, :, :]) < tol
+        @assert norm(Sa * Vminus - Vminus * G6m[a, :, :]) < tol
+    end
+    for G in (G6p, G6m)
+        @assert norm(G[1, :, :] - I4) < tol
+        for a in 2:6
+            Ga = G[a, :, :]
+            @assert norm(Ga * Ga + I4) < tol
+            for b in (a+1):6
+                Gb = G[b, :, :]
+                @assert norm(Ga * Gb + Gb * Ga) < tol
+            end
+        end
+    end
+
+    return G6p, G6m, Vplus, Vminus, Z
 end
 
 # Helper to generate sorted p-element subsets of 1:n

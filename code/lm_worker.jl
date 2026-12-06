@@ -24,6 +24,14 @@ function build_tensor_workspace(tensor_name::String, field::String, r::Int)
         @assert field == "complex"
         G5, _, _ = build_complex_G5(Float64)
         return ComplexLMWorkspace(G5, r)
+    elseif tensor_name == "G_6+"
+        @assert field == "complex"
+        G6p, _, _, _, _ = build_complex_G6(Float64)
+        return ComplexLMWorkspace(G6p, r)
+    elseif tensor_name == "G_6-"
+        @assert field == "complex"
+        _, G6m, _, _, _ = build_complex_G6(Float64)
+        return ComplexLMWorkspace(G6m, r)
     elseif startswith(tensor_name, "S_")
         k = parse(Int, split(tensor_name, "_")[2])
         Sk = canonical_sk_slices(k, Float64)

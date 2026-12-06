@@ -24,6 +24,12 @@ function make_tensor_f64(tensor_name::String, field::String)
     if tensor_name == "G_5"
         G5, _, _ = build_complex_G5(Float64)
         return G5
+    elseif tensor_name == "G_6+"
+        G6p, _, _, _, _ = build_complex_G6(Float64)
+        return G6p
+    elseif tensor_name == "G_6-"
+        _, G6m, _, _, _ = build_complex_G6(Float64)
+        return G6m
     elseif startswith(tensor_name, "S_")
         k = parse(Int, split(tensor_name, "_")[2])
         Sk = canonical_sk_slices(k, Float64)
@@ -38,6 +44,12 @@ function make_tensor_bf(tensor_name::String, field::String, bits::Int)
         if tensor_name == "G_5"
             G5, _, _ = build_complex_G5(BigFloat)
             return G5
+        elseif tensor_name == "G_6+"
+            G6p, _, _, _, _ = build_complex_G6(BigFloat)
+            return G6p
+        elseif tensor_name == "G_6-"
+            _, G6m, _, _, _ = build_complex_G6(BigFloat)
+            return G6m
         elseif startswith(tensor_name, "S_")
             k = parse(Int, split(tensor_name, "_")[2])
             Sk = canonical_sk_slices(k, BigFloat)
