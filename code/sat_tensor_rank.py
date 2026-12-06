@@ -709,7 +709,10 @@ def solve_cnf_cadical(
     Run CaDiCaL on cnf_path. If UNSAT and lrat_path is set, emit ASCII LRAT and
     independently verify with work/bin/lrat-check.
     """
-    cmd = [str(CADICAL_BIN), "-t", str(int(max(1, round(timeout_sec))))]
+    # Work around upstream CaDiCaL 3.1.0 bug (arminbiere/cadical#229) where --compact=true
+    # omits active input variables from printed `v` lines; --modelalllits=true preserves full
+    # compacting performance on UNSAT while emitting complete SAT models.
+    cmd = [str(CADICAL_BIN), "--modelalllits=true", "-t", str(int(max(1, round(timeout_sec))))]
     if lrat_path is not None:
         cmd.extend(["--lrat", "--binary=false", str(cnf_path), str(lrat_path)])
     else:
