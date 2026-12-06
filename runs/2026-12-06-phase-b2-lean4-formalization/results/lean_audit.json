@@ -1,0 +1,527 @@
+{
+  "status": "PASS",
+  "toolchain": {
+    "lean_toolchain": "leanprover/lean4:v4.36.0",
+    "zero_external_deps": true
+  },
+  "forbidden_scan": {
+    "files_scanned": 8,
+    "total_lines": 5225,
+    "line_counts": {
+      "formal/Audit.lean": 95,
+      "formal/StructuredMM/LowerBounds/Algebra.lean": 825,
+      "formal/StructuredMM/LowerBounds/CNFSoundness.lean": 1794,
+      "formal/StructuredMM/LowerBounds/Certificates.lean": 564,
+      "formal/StructuredMM/LowerBounds/Reductions.lean": 1105,
+      "formal/StructuredMM/LowerBounds/StructuredTensors.lean": 825,
+      "formal/StructuredMM/LowerBounds.lean": 16,
+      "formal/StructuredMM.lean": 1
+    },
+    "violations": []
+  },
+  "build_and_axioms": {
+    "clean_build": true,
+    "lake_build_sec": 9.74,
+    "audit_lean_sec": 0.169,
+    "theorems_audited": 68,
+    "allowed_axioms": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "axiom_map": {
+      "StructuredMM.LowerBounds.hasRank_map": [
+        "propext"
+      ],
+      "StructuredMM.LowerBounds.rank_ge_of_hom": [
+        "propext"
+      ],
+      "StructuredMM.LowerBounds.hasRank_of_scaled_int": [
+        "propext"
+      ],
+      "StructuredMM.LowerBounds.hasRank_Q_of_scaled_int": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.identity_rank_ge": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.mat_rank_ge_of_right_inv": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.restrict_rank_le": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.hasRank_swap01": [
+        "propext"
+      ],
+      "StructuredMM.LowerBounds.hasRank_swap12": [
+        "propext"
+      ],
+      "StructuredMM.LowerBounds.hasRank_swap02": [
+        "propext"
+      ],
+      "StructuredMM.LowerBounds.hasRank_reindex": [
+        "propext"
+      ],
+      "StructuredMM.LowerBounds.aut_orbit_reduction": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.aut_orbit_reduction_2level": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.assume_minimal_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.corner_peeling_lower_bound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.rankGE_of_corner_peel_m01": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.rankGE_of_corner_peel_m02": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.rankGE_of_corner_peel_m10": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.rankGE_of_corner_peel_m12": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.rankGE_of_corner_peel_m20": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.rankGE_of_corner_peel_m21": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.flattening_rank_lb_m2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.skew3_rank_le_2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.koszul_k1_rank_lb_m0": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.koszul_k1_rank_lb_m1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.cube_split_sound": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.andClauses_sound": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.xorTreeClauses_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.lexClauses_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.f2_encoding_sound_base": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.f2_encoding_sound_minimal": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.f2_orbit_partition_sound": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uu3_rank_ge_10": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.ut3_rank_ge_10": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.ul3_rank_ge_of_mm222": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.ug3_rank_ge_of_mm223": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.gt3_rank_ge_of_mm223": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uu4_rank_ge_of_mm222": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.ut4_rank_ge_of_mm222": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uk3_peel_to_uk3_core": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.us3_peel_to_us3_core": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uw3_peel_to_uw3_core": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.st3_peel_to_st3_p1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.st3_peel_to_st3_core": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.wt3_peel_to_wt3_p1": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.wt3_peel_to_wt3_core": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kt4_peel_to_kt4_d2_f2": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kt4_peel_to_kt4_d2_f3": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kt3_f3_rank_ge_6": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kt3_int_rank_ge_6": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kk3_f3_rank_ge_9": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kk3_int_rank_ge_9": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kg3_f3_rank_ge_14": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kg3_int_rank_ge_14": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uk3_core_f3_rank_ge_8": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uk3_f3_rank_ge_10": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uk3_int_rank_ge_10": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kk3_f2_hasRank_8": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.ss2_f3_hasRank_5": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uk3_f3_hasRank_10": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.st3_f3_hasRank_10": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kt4_d2_f2_hasRank_10": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kt4_d2_f3_hasRank_10": [
+        "propext",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.ss2_Q_hasRank_5": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uk3_Q_hasRank_10": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.st3_Q_hasRank_10": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.kk3_char2_drop": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "StructuredMM.LowerBounds.uk3_f3_exact_rank_10": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    }
+  },
+  "tensor_crosscheck": {
+    "tensors_cross_checked": 19,
+    "all_bit_identical": true,
+    "details": [
+      {
+        "name": "uu3",
+        "dims": [
+          6,
+          6,
+          6
+        ],
+        "nnz": 10
+      },
+      {
+        "name": "ut3",
+        "dims": [
+          6,
+          6,
+          6
+        ],
+        "nnz": 10
+      },
+      {
+        "name": "ul3",
+        "dims": [
+          6,
+          6,
+          9
+        ],
+        "nnz": 14
+      },
+      {
+        "name": "ug3",
+        "dims": [
+          6,
+          9,
+          9
+        ],
+        "nnz": 18
+      },
+      {
+        "name": "gt3",
+        "dims": [
+          9,
+          9,
+          6
+        ],
+        "nnz": 18
+      },
+      {
+        "name": "uu4",
+        "dims": [
+          10,
+          10,
+          10
+        ],
+        "nnz": 20
+      },
+      {
+        "name": "ut4",
+        "dims": [
+          10,
+          10,
+          10
+        ],
+        "nnz": 20
+      },
+      {
+        "name": "kt3",
+        "dims": [
+          3,
+          3,
+          6
+        ],
+        "nnz": 9
+      },
+      {
+        "name": "kk3",
+        "dims": [
+          3,
+          3,
+          9
+        ],
+        "nnz": 12
+      },
+      {
+        "name": "kg3",
+        "dims": [
+          3,
+          9,
+          9
+        ],
+        "nnz": 18
+      },
+      {
+        "name": "uk3",
+        "dims": [
+          6,
+          3,
+          9
+        ],
+        "nnz": 12
+      },
+      {
+        "name": "us3",
+        "dims": [
+          6,
+          6,
+          9
+        ],
+        "nnz": 18
+      },
+      {
+        "name": "uw3",
+        "dims": [
+          6,
+          6,
+          9
+        ],
+        "nnz": 18
+      },
+      {
+        "name": "st3",
+        "dims": [
+          6,
+          6,
+          6
+        ],
+        "nnz": 18
+      },
+      {
+        "name": "wt3",
+        "dims": [
+          6,
+          6,
+          6
+        ],
+        "nnz": 18
+      },
+      {
+        "name": "ss2",
+        "dims": [
+          3,
+          3,
+          4
+        ],
+        "nnz": 8
+      },
+      {
+        "name": "kt4",
+        "dims": [
+          6,
+          6,
+          10
+        ],
+        "nnz": 24
+      },
+      {
+        "name": "mm222",
+        "dims": [
+          4,
+          4,
+          4
+        ],
+        "nnz": 8
+      },
+      {
+        "name": "mm223",
+        "dims": [
+          4,
+          6,
+          6
+        ],
+        "nnz": 12
+      }
+    ]
+  }
+}

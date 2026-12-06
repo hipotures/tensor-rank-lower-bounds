@@ -28,6 +28,9 @@ venv/
 runs/*/results/proofs/*.lrat.gz
 runs/*/results/proofs/*.tar.gz
 
+# Lean 4 build cache
+formal/.lake/
+
 # OS / editor noise
 .DS_Store
 Thumbs.db

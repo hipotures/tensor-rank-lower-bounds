@@ -1,0 +1,95 @@
+import StructuredMM.LowerBounds
+
+/-!
+# Machina Mundi Category B Axiom Audit (`Audit.lean`)
+
+Prints the axiom dependencies of EVERY headline theorem in `StructuredMM.LowerBounds`.
+Verified by `tools/audit_lean.py` (matching `conjectures/scripts/check_axioms.py`):
+ONLY `{propext, Classical.choice, Quot.sound}` are permitted.
+-/
+
+open StructuredMM.LowerBounds
+
+-- Theorem 1: Homomorphism monotonicity & rational lifting (Algebra.lean)
+#print axioms hasRank_map
+#print axioms rank_ge_of_hom
+#print axioms hasRank_of_scaled_int
+#print axioms hasRank_Q_of_scaled_int
+
+-- Theorems 2–6: Core lower-bound machinery over any field K (Reductions.lean)
+#print axioms identity_rank_ge
+#print axioms mat_rank_ge_of_right_inv
+#print axioms restrict_rank_le
+#print axioms hasRank_swap01
+#print axioms hasRank_swap12
+#print axioms hasRank_swap02
+#print axioms hasRank_reindex
+#print axioms aut_orbit_reduction
+#print axioms aut_orbit_reduction_2level
+#print axioms assume_minimal_sound
+#print axioms corner_peeling_lower_bound
+#print axioms rankGE_of_corner_peel_m01
+#print axioms rankGE_of_corner_peel_m02
+#print axioms rankGE_of_corner_peel_m10
+#print axioms rankGE_of_corner_peel_m12
+#print axioms rankGE_of_corner_peel_m20
+#print axioms rankGE_of_corner_peel_m21
+#print axioms flattening_rank_lb_m2
+#print axioms skew3_rank_le_2
+#print axioms koszul_k1_rank_lb_m0
+#print axioms koszul_k1_rank_lb_m1
+
+-- Theorem 7: Propositional CNF encoding & Cube-and-Conquer soundness (CNFSoundness.lean)
+#print axioms cube_split_sound
+#print axioms andClauses_sound
+#print axioms xorTreeClauses_sound
+#print axioms lexClauses_sound
+#print axioms f2_encoding_sound_base
+#print axioms f2_encoding_sound_minimal
+#print axioms f2_orbit_partition_sound
+
+-- Concrete arbitrary-field peeling closures & base-core reductions (Certificates.lean)
+#print axioms uu3_rank_ge_10
+#print axioms ut3_rank_ge_10
+#print axioms ul3_rank_ge_of_mm222
+#print axioms ug3_rank_ge_of_mm223
+#print axioms gt3_rank_ge_of_mm223
+#print axioms uu4_rank_ge_of_mm222
+#print axioms ut4_rank_ge_of_mm222
+
+-- Concrete arbitrary-field peeling chains for SAT-refuted cores (Certificates.lean)
+#print axioms uk3_peel_to_uk3_core
+#print axioms us3_peel_to_us3_core
+#print axioms uw3_peel_to_uw3_core
+#print axioms st3_peel_to_st3_p1
+#print axioms st3_peel_to_st3_core
+#print axioms wt3_peel_to_wt3_p1
+#print axioms wt3_peel_to_wt3_core
+#print axioms kt4_peel_to_kt4_d2_f2
+#print axioms kt4_peel_to_kt4_d2_f3
+
+-- Concrete F3 & Int flattening / Koszul K1 lower bounds (Certificates.lean)
+#print axioms kt3_f3_rank_ge_6
+#print axioms kt3_int_rank_ge_6
+#print axioms kk3_f3_rank_ge_9
+#print axioms kk3_int_rank_ge_9
+#print axioms kg3_f3_rank_ge_14
+#print axioms kg3_int_rank_ge_14
+#print axioms uk3_core_f3_rank_ge_8
+#print axioms uk3_f3_rank_ge_10
+#print axioms uk3_int_rank_ge_10
+
+-- Concrete kernel-verified witnesses over F2, F3, and Q (Certificates.lean)
+#print axioms kk3_f2_hasRank_8
+#print axioms ss2_f3_hasRank_5
+#print axioms uk3_f3_hasRank_10
+#print axioms st3_f3_hasRank_10
+#print axioms kt4_d2_f2_hasRank_10
+#print axioms kt4_d2_f3_hasRank_10
+#print axioms ss2_Q_hasRank_5
+#print axioms uk3_Q_hasRank_10
+#print axioms st3_Q_hasRank_10
+
+-- Headline self-contained Category A theorems (Certificates.lean)
+#print axioms kk3_char2_drop
+#print axioms uk3_f3_exact_rank_10

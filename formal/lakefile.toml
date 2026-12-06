@@ -1,0 +1,6 @@
+name = "structured_mm_lower_bounds"
+version = "1.0.0"
+defaultTargets = ["StructuredMM"]
+
+[[lean_lib]]
+name = "StructuredMM"
