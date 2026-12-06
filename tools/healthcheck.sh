@@ -10,9 +10,9 @@ RAM_MIN_GB=16
 
 ISSUES=()
 
-# 1. Disk usage on / and /home (deduplicated by mount target)
+# 1. Disk usage on /, /home, and $HOME (deduplicated by mount target)
 declare -A SEEN_MOUNTS=()
-for path in / /home; do
+for path in / /home "$HOME"; do
   if [ -d "$path" ]; then
     mount_target=$(df -P "$path" | awk 'NR==2 {print $6}')
     if [ -n "${SEEN_MOUNTS[$mount_target]:-}" ]; then
@@ -65,8 +65,8 @@ else
     echo "  - $issue"
   done
   echo "--- Summary ---"
-  df -h / /home
-  df -i / /home
+  df -h / "$HOME"
+  df -i / "$HOME"
   free -g
   exit 1
 fi

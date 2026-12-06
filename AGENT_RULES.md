@@ -14,8 +14,8 @@ All agents and contributors operating in this repository MUST follow these rules
 
 ## 3. System, Disk & Inode Hygiene
 - **Silent-When-Healthy Monitoring:** Run `tools/healthcheck.sh` before and after major compute runs. It prints a single line `HEALTH: OK` when healthy, and only emits diagnostics when a threshold is breached:
-  - Disk usage on `/` or `/home` `> 80%`
-  - Inode usage on `/` or `/home` `> 70%`
+  - Disk usage on `/` or `$HOME` (`/home/user`) `> 80%`
+  - Inode usage on `/` or `$HOME` (`/home/user`) `> 70%`
   - Available RAM `< 16 GB`
   - Zombie or orphaned `user`-owned `julia` / `python3` compute processes
 - **No Ad-Hoc Manual Cleanup:** NEVER fix recurring operational issues (inode growth, log bloat, messy scratch directories) with one-off manual `rm` commands. Use or extend reusable scripts in `tools/` (e.g., `tools/cleanup_scratch.sh`) so fixes are permanent and repeatable.
