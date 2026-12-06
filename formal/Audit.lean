@@ -68,16 +68,21 @@ open StructuredMM.LowerBounds
 #print axioms kt4_peel_to_kt4_d2_f2
 #print axioms kt4_peel_to_kt4_d2_f3
 
--- Concrete F3 & Int flattening / Koszul K1 lower bounds (Certificates.lean)
+-- Concrete F3, Int, & Q flattening / Koszul K1 lower bounds (Certificates.lean)
 #print axioms kt3_f3_rank_ge_6
 #print axioms kt3_int_rank_ge_6
+#print axioms kt3_Q_rank_ge_6
 #print axioms kk3_f3_rank_ge_9
 #print axioms kk3_int_rank_ge_9
+#print axioms kk3_Q_rank_ge_9
 #print axioms kg3_f3_rank_ge_14
 #print axioms kg3_int_rank_ge_14
+#print axioms kg3_Q_rank_ge_14
 #print axioms uk3_core_f3_rank_ge_8
 #print axioms uk3_f3_rank_ge_10
 #print axioms uk3_int_rank_ge_10
+#print axioms uk3_core_Q_rank_ge_8
+#print axioms uk3_Q_rank_ge_10
 
 -- Concrete kernel-verified witnesses over F2, F3, and Q (Certificates.lean)
 #print axioms kk3_f2_hasRank_8
@@ -89,7 +94,12 @@ open StructuredMM.LowerBounds
 #print axioms ss2_Q_hasRank_5
 #print axioms uk3_Q_hasRank_10
 #print axioms st3_Q_hasRank_10
+#print axioms kg3_Q_hasRank_14
+#print axioms kg3_f3_hasRank_14
 
 -- Headline self-contained Category A theorems (Certificates.lean)
 #print axioms kk3_char2_drop
 #print axioms uk3_f3_exact_rank_10
+#print axioms uk3_Q_exact_rank_10
+#print axioms kg3_f3_exact_rank_14
+#print axioms kg3_Q_exact_rank_14

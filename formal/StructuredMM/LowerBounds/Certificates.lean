@@ -212,7 +212,7 @@ theorem kt4_peel_to_kt4_d2_f3 {K : Type} [CField K] {r : Nat}
     exact hCore
   ))
 
-/-! ## 3. `F3` & `Int` Flattening and Koszul `K₁` Lower-Bound Certificates -/
+/-! ## 3. `F3`, `Int`, and `Q` Flattening and Koszul `K₁` Lower-Bound Certificates -/
 
 private def kt3_flat_rowM : Fin 6 → List (Fin 6 × F3) :=
   fun i : Fin 6 => match i.val with
@@ -242,6 +242,31 @@ theorem kt3_f3_rank_ge_6 : RankGE F3 (mapTensor intToF3 kt3) 6 :=
 /-- Integer rank lower bound via `intToF3`: `R_ℤ(kt3) ≥ 6`. -/
 theorem kt3_int_rank_ge_6 : RankGE Int kt3 6 :=
   rank_ge_of_hom intToF3 kt3_f3_rank_ge_6
+private def kt3_flat_rowM_int : Fin 6 → List (Fin 6 × Int) :=
+  fun i : Fin 6 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (1 : Int)), (⟨3, by decide⟩, (1 : Int))]
+    | 1 => [(⟨4, by decide⟩, (1 : Int))]
+    | 2 => [(⟨2, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨0, by decide⟩, (1 : Int)), (⟨5, by decide⟩, (1 : Int))]
+    | 4 => [(⟨1, by decide⟩, (1 : Int))]
+    | 5 => [(⟨3, by decide⟩, (1 : Int)), (⟨5, by decide⟩, (1 : Int))]
+    | _ => []
+private def kt3_flat_colN_int : Fin 6 → List (Fin 6 × Int) :=
+  fun i : Fin 6 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (1 : Int)), (⟨3, by decide⟩, (1 : Int)), (⟨5, by decide⟩, (-1 : Int))]
+    | 1 => [(⟨4, by decide⟩, (2 : Int))]
+    | 2 => [(⟨2, by decide⟩, (-2 : Int))]
+    | 3 => [(⟨0, by decide⟩, (1 : Int)), (⟨3, by decide⟩, (-1 : Int)), (⟨5, by decide⟩, (1 : Int))]
+    | 4 => [(⟨1, by decide⟩, (2 : Int))]
+    | 5 => [(⟨0, by decide⟩, (-1 : Int)), (⟨3, by decide⟩, (1 : Int)), (⟨5, by decide⟩, (1 : Int))]
+    | _ => []
+/-- Direct rational mode-2 flattening certificate (`M * N = 2 • I`): `R_ℚ(kt3) ≥ 6`. -/
+theorem kt3_Q_rank_ge_6 : RankGE Q (mapTensor intToQ kt3) 6 :=
+  rankGE_sparse_flat_m2_Q kt3 2 (by omega)
+    (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 6))
+    (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 6 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨2, by decide⟩ | 5 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    kt3_flat_rowM_int kt3_flat_colN_int (by decide)
 
 private def kk3_flat_rowM : Fin 9 → List (Fin 9 × F3) :=
   fun i : Fin 9 => match i.val with
@@ -277,6 +302,37 @@ theorem kk3_f3_rank_ge_9 : RankGE F3 (mapTensor intToF3 kk3) 9 :=
 /-- Integer rank lower bound via `intToF3`: `R_ℤ(kk3) ≥ 9`. -/
 theorem kk3_int_rank_ge_9 : RankGE Int kk3 9 :=
   rank_ge_of_hom intToF3 kk3_f3_rank_ge_9
+private def kk3_flat_rowM_int : Fin 9 → List (Fin 9 × Int) :=
+  fun i : Fin 9 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (-1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨2, by decide⟩, (1 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨0, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨1, by decide⟩, (-1 : Int))]
+    | 6 => [(⟨6, by decide⟩, (1 : Int))]
+    | 7 => [(⟨3, by decide⟩, (-1 : Int))]
+    | 8 => [(⟨4, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (-1 : Int))]
+    | _ => []
+private def kk3_flat_colN_int : Fin 9 → List (Fin 9 × Int) :=
+  fun i : Fin 9 => match i.val with
+    | 0 => [(⟨0, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (1 : Int))]
+    | 1 => [(⟨5, by decide⟩, (-2 : Int))]
+    | 2 => [(⟨2, by decide⟩, (2 : Int))]
+    | 3 => [(⟨7, by decide⟩, (-2 : Int))]
+    | 4 => [(⟨0, by decide⟩, (-1 : Int)), (⟨4, by decide⟩, (1 : Int)), (⟨8, by decide⟩, (-1 : Int))]
+    | 5 => [(⟨1, by decide⟩, (-2 : Int))]
+    | 6 => [(⟨6, by decide⟩, (2 : Int))]
+    | 7 => [(⟨3, by decide⟩, (-2 : Int))]
+    | 8 => [(⟨0, by decide⟩, (1 : Int)), (⟨4, by decide⟩, (-1 : Int)), (⟨8, by decide⟩, (-1 : Int))]
+    | _ => []
+/-- Direct rational mode-2 flattening certificate (`M * N = 2 • I`): `R_ℚ(kk3) ≥ 9`. -/
+theorem kk3_Q_rank_ge_9 : RankGE Q (mapTensor intToQ kk3) 9 :=
+  rankGE_sparse_flat_m2_Q kk3 2 (by omega)
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨1, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨2, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 9 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨1, by decide⟩ | 5 => ⟨2, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    kk3_flat_rowM_int kk3_flat_colN_int (by decide)
 
 private def kg3_k1_rowM : Fin 27 → List (Fin 27 × F3) :=
   fun i : Fin 27 => match i.val with
@@ -349,6 +405,74 @@ theorem kg3_f3_rank_ge_14 : RankGE F3 (mapTensor intToF3 kg3) 14 :=
 /-- Integer rank lower bound via `intToF3`: `R_ℤ(kg3) ≥ 14`. -/
 theorem kg3_int_rank_ge_14 : RankGE Int kg3 14 :=
   rank_ge_of_hom intToF3 kg3_f3_rank_ge_14
+private def kg3_k1_rowM_int : Fin 27 → List (Fin 27 × Int) :=
+  fun i : Fin 27 => match i.val with
+    | 0 => [(⟨24, by decide⟩, (-1 : Int))]
+    | 1 => [(⟨25, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨26, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨15, by decide⟩, (1 : Int))]
+    | 4 => [(⟨16, by decide⟩, (1 : Int))]
+    | 5 => [(⟨17, by decide⟩, (1 : Int))]
+    | 6 => [(⟨12, by decide⟩, (-1 : Int)), (⟨18, by decide⟩, (1 : Int))]
+    | 7 => [(⟨13, by decide⟩, (-1 : Int)), (⟨19, by decide⟩, (1 : Int))]
+    | 8 => [(⟨14, by decide⟩, (-1 : Int)), (⟨20, by decide⟩, (1 : Int))]
+    | 9 => [(⟨21, by decide⟩, (1 : Int))]
+    | 10 => [(⟨22, by decide⟩, (1 : Int))]
+    | 11 => [(⟨23, by decide⟩, (1 : Int))]
+    | 12 => [(⟨6, by decide⟩, (-1 : Int)), (⟨18, by decide⟩, (-1 : Int))]
+    | 13 => [(⟨7, by decide⟩, (-1 : Int)), (⟨19, by decide⟩, (-1 : Int))]
+    | 14 => [(⟨8, by decide⟩, (-1 : Int)), (⟨20, by decide⟩, (-1 : Int))]
+    | 15 => [(⟨3, by decide⟩, (1 : Int))]
+    | 16 => [(⟨4, by decide⟩, (1 : Int))]
+    | 17 => [(⟨5, by decide⟩, (1 : Int))]
+    | 18 => [(⟨6, by decide⟩, (1 : Int)), (⟨12, by decide⟩, (-1 : Int))]
+    | 19 => [(⟨7, by decide⟩, (1 : Int)), (⟨13, by decide⟩, (-1 : Int))]
+    | 20 => [(⟨8, by decide⟩, (1 : Int)), (⟨14, by decide⟩, (-1 : Int))]
+    | 21 => [(⟨9, by decide⟩, (1 : Int))]
+    | 22 => [(⟨10, by decide⟩, (1 : Int))]
+    | 23 => [(⟨11, by decide⟩, (1 : Int))]
+    | 24 => [(⟨0, by decide⟩, (-1 : Int))]
+    | 25 => [(⟨1, by decide⟩, (-1 : Int))]
+    | 26 => [(⟨2, by decide⟩, (-1 : Int))]
+    | _ => []
+private def kg3_k1_colN_int : Fin 27 → List (Fin 27 × Int) :=
+  fun i : Fin 27 => match i.val with
+    | 0 => [(⟨24, by decide⟩, (-2 : Int))]
+    | 1 => [(⟨25, by decide⟩, (-2 : Int))]
+    | 2 => [(⟨26, by decide⟩, (-2 : Int))]
+    | 3 => [(⟨15, by decide⟩, (2 : Int))]
+    | 4 => [(⟨16, by decide⟩, (2 : Int))]
+    | 5 => [(⟨17, by decide⟩, (2 : Int))]
+    | 6 => [(⟨6, by decide⟩, (-1 : Int)), (⟨12, by decide⟩, (-1 : Int)), (⟨18, by decide⟩, (1 : Int))]
+    | 7 => [(⟨7, by decide⟩, (-1 : Int)), (⟨13, by decide⟩, (-1 : Int)), (⟨19, by decide⟩, (1 : Int))]
+    | 8 => [(⟨8, by decide⟩, (-1 : Int)), (⟨14, by decide⟩, (-1 : Int)), (⟨20, by decide⟩, (1 : Int))]
+    | 9 => [(⟨21, by decide⟩, (2 : Int))]
+    | 10 => [(⟨22, by decide⟩, (2 : Int))]
+    | 11 => [(⟨23, by decide⟩, (2 : Int))]
+    | 12 => [(⟨6, by decide⟩, (-1 : Int)), (⟨12, by decide⟩, (-1 : Int)), (⟨18, by decide⟩, (-1 : Int))]
+    | 13 => [(⟨7, by decide⟩, (-1 : Int)), (⟨13, by decide⟩, (-1 : Int)), (⟨19, by decide⟩, (-1 : Int))]
+    | 14 => [(⟨8, by decide⟩, (-1 : Int)), (⟨14, by decide⟩, (-1 : Int)), (⟨20, by decide⟩, (-1 : Int))]
+    | 15 => [(⟨3, by decide⟩, (2 : Int))]
+    | 16 => [(⟨4, by decide⟩, (2 : Int))]
+    | 17 => [(⟨5, by decide⟩, (2 : Int))]
+    | 18 => [(⟨6, by decide⟩, (1 : Int)), (⟨12, by decide⟩, (-1 : Int)), (⟨18, by decide⟩, (-1 : Int))]
+    | 19 => [(⟨7, by decide⟩, (1 : Int)), (⟨13, by decide⟩, (-1 : Int)), (⟨19, by decide⟩, (-1 : Int))]
+    | 20 => [(⟨8, by decide⟩, (1 : Int)), (⟨14, by decide⟩, (-1 : Int)), (⟨20, by decide⟩, (-1 : Int))]
+    | 21 => [(⟨9, by decide⟩, (2 : Int))]
+    | 22 => [(⟨10, by decide⟩, (2 : Int))]
+    | 23 => [(⟨11, by decide⟩, (2 : Int))]
+    | 24 => [(⟨0, by decide⟩, (-2 : Int))]
+    | 25 => [(⟨1, by decide⟩, (-2 : Int))]
+    | 26 => [(⟨2, by decide⟩, (-2 : Int))]
+    | _ => []
+/-- Direct rational Koszul `K₁` (`27 × 27`, `M * N = 2 • I`) certificate: `R_ℚ(kg3) ≥ 14`. -/
+theorem kg3_Q_rank_ge_14 : RankGE Q (mapTensor intToQ kg3) 14 :=
+  rankGE_sparse_koszul_m0_Q kg3 2 (by omega)
+    (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨1, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨1, by decide⟩ | 15 => ⟨1, by decide⟩ | 16 => ⟨1, by decide⟩ | 17 => ⟨1, by decide⟩ | 18 => ⟨2, by decide⟩ | 19 => ⟨2, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨2, by decide⟩ | 22 => ⟨2, by decide⟩ | 23 => ⟨2, by decide⟩ | 24 => ⟨2, by decide⟩ | 25 => ⟨2, by decide⟩ | 26 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | 9 => ⟨0, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨3, by decide⟩ | 13 => ⟨4, by decide⟩ | 14 => ⟨5, by decide⟩ | 15 => ⟨6, by decide⟩ | 16 => ⟨7, by decide⟩ | 17 => ⟨8, by decide⟩ | 18 => ⟨0, by decide⟩ | 19 => ⟨1, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨3, by decide⟩ | 22 => ⟨4, by decide⟩ | 23 => ⟨5, by decide⟩ | 24 => ⟨6, by decide⟩ | 25 => ⟨7, by decide⟩ | 26 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
+    (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨0, by decide⟩ | 8 => ⟨0, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨1, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨1, by decide⟩ | 15 => ⟨1, by decide⟩ | 16 => ⟨1, by decide⟩ | 17 => ⟨1, by decide⟩ | 18 => ⟨2, by decide⟩ | 19 => ⟨2, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨2, by decide⟩ | 22 => ⟨2, by decide⟩ | 23 => ⟨2, by decide⟩ | 24 => ⟨2, by decide⟩ | 25 => ⟨2, by decide⟩ | 26 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 27 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨6, by decide⟩ | 7 => ⟨7, by decide⟩ | 8 => ⟨8, by decide⟩ | 9 => ⟨0, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨3, by decide⟩ | 13 => ⟨4, by decide⟩ | 14 => ⟨5, by decide⟩ | 15 => ⟨6, by decide⟩ | 16 => ⟨7, by decide⟩ | 17 => ⟨8, by decide⟩ | 18 => ⟨0, by decide⟩ | 19 => ⟨1, by decide⟩ | 20 => ⟨2, by decide⟩ | 21 => ⟨3, by decide⟩ | 22 => ⟨4, by decide⟩ | 23 => ⟨5, by decide⟩ | 24 => ⟨6, by decide⟩ | 25 => ⟨7, by decide⟩ | 26 => ⟨8, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
+    kg3_k1_rowM_int kg3_k1_colN_int (by decide)
 
 private def uk3_core_k1_rowM : Fin 15 → List (Fin 15 × F3) :=
   fun i : Fin 15 => match i.val with
@@ -403,6 +527,56 @@ theorem uk3_f3_rank_ge_10 : RankGE F3 (mapTensor intToF3 uk3) 10 := by
 /-- Integer rank lower bound via `intToF3`: `R_ℤ(uk3) ≥ 10`. -/
 theorem uk3_int_rank_ge_10 : RankGE Int uk3 10 :=
   rank_ge_of_hom intToF3 uk3_f3_rank_ge_10
+private def uk3_core_k1_rowM_int : Fin 15 → List (Fin 15 × Int) :=
+  fun i : Fin 15 => match i.val with
+    | 0 => [(⟨14, by decide⟩, (1 : Int))]
+    | 1 => [(⟨8, by decide⟩, (-1 : Int))]
+    | 2 => [(⟨7, by decide⟩, (1 : Int)), (⟨12, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨11, by decide⟩, (-1 : Int))]
+    | 4 => [(⟨10, by decide⟩, (1 : Int))]
+    | 5 => [(⟨13, by decide⟩, (-1 : Int))]
+    | 6 => [(⟨2, by decide⟩, (1 : Int)), (⟨12, by decide⟩, (1 : Int))]
+    | 7 => [(⟨1, by decide⟩, (-1 : Int))]
+    | 8 => [(⟨5, by decide⟩, (1 : Int))]
+    | 9 => [(⟨4, by decide⟩, (-1 : Int))]
+    | 10 => [(⟨2, by decide⟩, (-1 : Int)), (⟨7, by decide⟩, (1 : Int))]
+    | 11 => [(⟨6, by decide⟩, (-1 : Int))]
+    | 12 => [(⟨0, by decide⟩, (1 : Int))]
+    | 13 => [(⟨9, by decide⟩, (-1 : Int))]
+    | 14 => [(⟨3, by decide⟩, (1 : Int))]
+    | _ => []
+private def uk3_core_k1_colN_int : Fin 15 → List (Fin 15 × Int) :=
+  fun i : Fin 15 => match i.val with
+    | 0 => [(⟨14, by decide⟩, (2 : Int))]
+    | 1 => [(⟨8, by decide⟩, (-2 : Int))]
+    | 2 => [(⟨2, by decide⟩, (1 : Int)), (⟨7, by decide⟩, (1 : Int)), (⟨12, by decide⟩, (-1 : Int))]
+    | 3 => [(⟨11, by decide⟩, (-2 : Int))]
+    | 4 => [(⟨10, by decide⟩, (2 : Int))]
+    | 5 => [(⟨13, by decide⟩, (-2 : Int))]
+    | 6 => [(⟨2, by decide⟩, (1 : Int)), (⟨7, by decide⟩, (1 : Int)), (⟨12, by decide⟩, (1 : Int))]
+    | 7 => [(⟨1, by decide⟩, (-2 : Int))]
+    | 8 => [(⟨5, by decide⟩, (2 : Int))]
+    | 9 => [(⟨4, by decide⟩, (-2 : Int))]
+    | 10 => [(⟨2, by decide⟩, (-1 : Int)), (⟨7, by decide⟩, (1 : Int)), (⟨12, by decide⟩, (1 : Int))]
+    | 11 => [(⟨6, by decide⟩, (-2 : Int))]
+    | 12 => [(⟨0, by decide⟩, (2 : Int))]
+    | 13 => [(⟨9, by decide⟩, (-2 : Int))]
+    | 14 => [(⟨3, by decide⟩, (2 : Int))]
+    | _ => []
+/-- Direct rational Koszul `K₁` (`15 × 15`, `M * N = 2 • I`) certificate: `R_ℚ(uk3_core) ≥ 8`. -/
+theorem uk3_core_Q_rank_ge_8 : RankGE Q (mapTensor intToQ uk3_core) 8 :=
+  rankGE_sparse_koszul_m1_Q uk3_core 2 (by omega)
+    (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨1, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨1, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨2, by decide⟩ | 11 => ⟨2, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨2, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨2, by decide⟩ | 8 => ⟨3, by decide⟩ | 9 => ⟨4, by decide⟩ | 10 => ⟨0, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨3, by decide⟩ | 14 => ⟨4, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 6))
+    (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨0, by decide⟩ | 2 => ⟨0, by decide⟩ | 3 => ⟨0, by decide⟩ | 4 => ⟨0, by decide⟩ | 5 => ⟨0, by decide⟩ | 6 => ⟨1, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨1, by decide⟩ | 9 => ⟨1, by decide⟩ | 10 => ⟨1, by decide⟩ | 11 => ⟨1, by decide⟩ | 12 => ⟨2, by decide⟩ | 13 => ⟨2, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 3))
+    (fun i : Fin 15 => (match i.val with | 0 => ⟨0, by decide⟩ | 1 => ⟨1, by decide⟩ | 2 => ⟨2, by decide⟩ | 3 => ⟨3, by decide⟩ | 4 => ⟨4, by decide⟩ | 5 => ⟨5, by decide⟩ | 6 => ⟨0, by decide⟩ | 7 => ⟨1, by decide⟩ | 8 => ⟨2, by decide⟩ | 9 => ⟨3, by decide⟩ | 10 => ⟨4, by decide⟩ | 11 => ⟨5, by decide⟩ | 12 => ⟨0, by decide⟩ | 13 => ⟨1, by decide⟩ | 14 => ⟨2, by decide⟩ | _ => ⟨0, by decide⟩ : Fin 9))
+    uk3_core_k1_rowM_int uk3_core_k1_colN_int (by decide)
+/-- Combined peeling + Koszul `K₁` theorem directly over `Q`: `R_ℚ(uk3) ≥ 10`. -/
+theorem uk3_Q_rank_ge_10 : RankGE Q (mapTensor intToQ uk3) 10 := by
+  rw [← liftInt_Q_eq]
+  apply uk3_peel_to_uk3_core (K := Q) (r := 8)
+  rw [liftInt_Q_eq]
+  exact uk3_core_Q_rank_ge_8
 
 /-! ## 4. Kernel-Checked Rank Witnesses (`F2`, `F3`, and Dyadic `Q`) -/
 
@@ -547,10 +721,52 @@ private def st3_Q_r10_terms : List SparseTerm :=
 theorem st3_Q_hasRank_10 : HasRank Q (mapTensor intToQ st3) 10 :=
   hasRank_Q_of_sparse st3 2 (by omega) st3_Q_r10_terms (by decide)
 
+private def kg3_Q_r14_terms : List SparseTerm :=
+[
+  ⟨1, [(0, 1), (1, -1), (2, 1)], [(0, 1), (1, -1), (5, 1), (6, -1), (7, 1)], [(0, 2), (1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (7, -1)]⟩,
+  ⟨1, [(0, 1), (1, -1), (2, 1)], [(0, 1), (5, 1), (7, 1), (8, -1)], [(0, -1), (1, -1), (3, -1), (4, -1), (5, -1), (6, 1), (7, 1)]⟩,
+  ⟨1, [(0, 1), (2, 1)], [(0, 1), (1, -1), (3, 1), (4, -1), (5, -1), (6, -1), (7, 1)], [(0, -1), (2, -1), (3, -1), (5, -1), (6, -1)]⟩,
+  ⟨2, [(0, 1)], [(0, 1), (1, 1), (2, -1), (4, 1)], [(0, 2), (2, 1), (3, 1), (5, 2)]⟩,
+  ⟨1, [(0, 1), (2, -1)], [(0, 1), (3, 1), (5, -1), (7, -1), (8, 1)], [(0, 1), (1, 1), (5, -1), (6, 1), (7, 1)]⟩,
+  ⟨1, [(0, 1), (1, 1), (2, -1)], [(0, 1), (5, 1), (7, -1), (8, 1)], [(0, 1), (2, 1), (6, -1)]⟩,
+  ⟨1, [(1, 1), (2, -2)], [(5, 1), (6, 1), (7, 1), (8, -1)], [(3, -2), (4, -2), (5, -2), (6, -2), (8, -1)]⟩,
+  ⟨1, [(0, 1), (1, 1), (2, -1)], [(1, 1), (6, -1), (8, 1)], [(0, -2), (1, -1), (2, -1), (3, -1), (4, -1), (5, -1), (7, -1)]⟩,
+  ⟨1, [(0, 1), (2, 1)], [(1, 1), (4, 1), (6, 1), (8, -1)], [(0, 1), (1, 1), (5, -1), (6, -1), (7, -1)]⟩,
+  ⟨1, [(1, 1)], [(2, 2), (5, 1)], [(0, -2), (1, -2), (2, -2), (3, -1), (4, -1), (5, -1), (8, -1)]⟩,
+  ⟨1, [(0, 1), (2, -1)], [(0, 1), (1, -1), (3, 1), (4, -1), (5, -1), (6, 1), (7, -1)], [(0, -2), (1, -1), (2, -1), (3, -1), (7, -1)]⟩,
+  ⟨1, [(1, 1), (2, -2)], [(5, 2), (6, 1), (7, 1), (8, -1)], [(3, 1), (4, 1), (5, 1), (6, 2), (8, 1)]⟩,
+  ⟨1, [(1, 1)], [(2, 2), (5, 1), (6, -1), (7, 1), (8, 1)], [(0, 2), (1, 2), (2, 2), (3, 1), (4, 1), (5, 1)]⟩,
+  ⟨2, [(0, 1)], [(0, 1), (1, 1), (2, -1), (3, -1), (4, 2), (5, 1)], [(0, -2), (2, -1), (3, -1), (5, -1)]⟩
+]
+/-- Exact dyadic (`D = 2`) rank-14 decomposition of `kg3` over `Q` (kernel-verified). -/
+theorem kg3_Q_hasRank_14 : HasRank Q (mapTensor intToQ kg3) 14 :=
+  hasRank_Q_of_sparse kg3 2 (by omega) kg3_Q_r14_terms (by decide)
+
+private def kg3_f3_r14_terms : List SparseTerm :=
+[
+  ⟨2, [(0, 1), (1, 2), (2, 1)], [(0, 1), (1, 2), (5, 1), (6, 2), (7, 1)], [(0, 2), (1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (7, 2)]⟩,
+  ⟨2, [(0, 1), (1, 2), (2, 1)], [(0, 1), (5, 1), (7, 1), (8, 2)], [(0, 2), (1, 2), (3, 2), (4, 2), (5, 2), (6, 1), (7, 1)]⟩,
+  ⟨2, [(0, 1), (2, 1)], [(0, 1), (1, 2), (3, 1), (4, 2), (5, 2), (6, 2), (7, 1)], [(0, 2), (2, 2), (3, 2), (5, 2), (6, 2)]⟩,
+  ⟨1, [(0, 1)], [(0, 1), (1, 1), (2, 2), (4, 1)], [(0, 2), (2, 1), (3, 1), (5, 2)]⟩,
+  ⟨2, [(0, 1), (2, 2)], [(0, 1), (3, 1), (5, 2), (7, 2), (8, 1)], [(0, 1), (1, 1), (5, 2), (6, 1), (7, 1)]⟩,
+  ⟨2, [(0, 1), (1, 1), (2, 2)], [(0, 1), (5, 1), (7, 2), (8, 1)], [(0, 1), (2, 1), (6, 2)]⟩,
+  ⟨2, [(1, 1), (2, 1)], [(5, 1), (6, 1), (7, 1), (8, 2)], [(3, 1), (4, 1), (5, 1), (6, 1), (8, 2)]⟩,
+  ⟨2, [(0, 1), (1, 1), (2, 2)], [(1, 1), (6, 2), (8, 1)], [(0, 1), (1, 2), (2, 2), (3, 2), (4, 2), (5, 2), (7, 2)]⟩,
+  ⟨2, [(0, 1), (2, 1)], [(1, 1), (4, 1), (6, 1), (8, 2)], [(0, 1), (1, 1), (5, 2), (6, 2), (7, 2)]⟩,
+  ⟨2, [(1, 1)], [(2, 2), (5, 1)], [(0, 1), (1, 1), (2, 1), (3, 2), (4, 2), (5, 2), (8, 2)]⟩,
+  ⟨2, [(0, 1), (2, 2)], [(0, 1), (1, 2), (3, 1), (4, 2), (5, 2), (6, 1), (7, 2)], [(0, 1), (1, 2), (2, 2), (3, 2), (7, 2)]⟩,
+  ⟨2, [(1, 1), (2, 1)], [(5, 2), (6, 1), (7, 1), (8, 2)], [(3, 1), (4, 1), (5, 1), (6, 2), (8, 1)]⟩,
+  ⟨2, [(1, 1)], [(2, 2), (5, 1), (6, 2), (7, 1), (8, 1)], [(0, 2), (1, 2), (2, 2), (3, 1), (4, 1), (5, 1)]⟩,
+  ⟨1, [(0, 1)], [(0, 1), (1, 1), (2, 2), (3, 2), (4, 2), (5, 1)], [(0, 1), (2, 2), (3, 2), (5, 2)]⟩
+]
+/-- Exact rank-14 decomposition of `kg3` over `F3` (mod-3 reduction of `D = 2` scheme). -/
+theorem kg3_f3_hasRank_14 : HasRank F3 (mapTensor intToF3 kg3) 14 :=
+  hasRank_F3_of_sparse kg3 kg3_f3_r14_terms (by decide)
+
 /-! ## 5. Headline Self-Contained Category A Theorems -/
 
 /-- **Category A Characteristic-2 Rank Drop (`kk3_char2_drop`)**:
-100% kernel-verified separation: `R_{F2}(kk3) ≤ 8` while `R_{F3}(kk3) ≥ 9` (and `R_ℤ(kk3) ≥ 9`). -/
+100% kernel-verified separation: `R_{F2}(kk3) ≤ 8` while `R_{F3}(kk3) ≥ 9` (and `R_ℚ(kk3) ≥ 9`). -/
 theorem kk3_char2_drop :
     HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F3 (mapTensor intToF3 kk3) 9 :=
   ⟨kk3_f2_hasRank_8, kk3_f3_rank_ge_9⟩
@@ -560,5 +776,23 @@ theorem kk3_char2_drop :
 theorem uk3_f3_exact_rank_10 :
     HasRank F3 (mapTensor intToF3 uk3) 10 ∧ RankGE F3 (mapTensor intToF3 uk3) 10 :=
   ⟨uk3_f3_hasRank_10, uk3_f3_rank_ge_10⟩
+
+/-- **Category A Exact `Q` Rank Closure (`uk3_Q_exact_rank_10`)**:
+100% kernel-verified exact rank over `Q`: `R_ℚ(uk3) = 10` (peeling + scaled-integer Koszul `K₁` + dyadic scheme). -/
+theorem uk3_Q_exact_rank_10 :
+    HasRank Q (mapTensor intToQ uk3) 10 ∧ RankGE Q (mapTensor intToQ uk3) 10 :=
+  ⟨uk3_Q_hasRank_10, uk3_Q_rank_ge_10⟩
+
+/-- **Category A Exact `F3` Rank Closure (`kg3_f3_exact_rank_14`)**:
+100% kernel-verified exact rank over `F3`: `R_{F3}(kg3) = 14` (Koszul `K₁` + mod-3 dyadic scheme). -/
+theorem kg3_f3_exact_rank_14 :
+    HasRank F3 (mapTensor intToF3 kg3) 14 ∧ RankGE F3 (mapTensor intToF3 kg3) 14 :=
+  ⟨kg3_f3_hasRank_14, kg3_f3_rank_ge_14⟩
+
+/-- **Category A Exact `Q` Rank Closure (`kg3_Q_exact_rank_14`)**:
+100% kernel-verified exact rank over `Q`: `R_ℚ(kg3) = 14` (scaled-integer Koszul `K₁` + dyadic scheme). -/
+theorem kg3_Q_exact_rank_14 :
+    HasRank Q (mapTensor intToQ kg3) 14 ∧ RankGE Q (mapTensor intToQ kg3) 14 :=
+  ⟨kg3_Q_hasRank_14, kg3_Q_rank_ge_14⟩
 
 end StructuredMM.LowerBounds

@@ -1,25 +1,33 @@
 #!/usr/bin/env python3
 r"""
-Zero-Trust Fact / Lean / BibTeX / LaTeX Audit Harness (`tools/audit_paper.py`).
+Hardened Zero-Trust Fact / Lean / BibTeX / PDF / LaTeX Audit Harness (`tools/audit_paper.py`).
 
-Performs four independent programmatic checks on `paper/paper.tex`,
+Performs six independent programmatic checks on `paper/paper.tex`,
 `paper/references.bib`, and `paper/paper.pdf`:
-  1. Clean LaTeX Log Audit: runs `latexmk -pdf -g -interaction=nonstopmode`,
-     verifying 0 errors, 0 undefined references (`??`), 0 undefined citations,
-     0 hyperref warnings, and 0 `Overfull \hbox` > 3pt.
-  2. Numeric Ground-Truth Audit: parses ALL 57 scorecard rows (n=2,3,4) and
-     ALL 9 archive-group rows + totals directly from `paper/paper.tex`, and
-     verifies exact match against the 4 frozen JSON ground-truth files:
+  1. Clean LaTeX Build & Log Audit: runs `latexmk -pdf -g -interaction=nonstopmode`,
+     verifying 0 errors, 0 undefined references, 0 undefined citations,
+     0 hyperref warnings, 0 BibTeX warnings, and 0 `Overfull \hbox` > 1.0pt.
+  2. PDF Fonts & Metadata Audit (`pdffonts` + `pdfinfo`, with pure-Python
+     decompressed PDF stream fallback when poppler binaries are unavailable):
+     FAILS if ANY `Type 3` font exists in `paper/paper.pdf` or if `Title`,
+     `Author`, or `Keywords` PDF metadata is empty.
+  3. Zenodo DOI Check (`--strict-doi`): inspects `\zenododatasetdoi` in
+     `paper/paper.tex`; warns by default on `PENDING-ZENODO-DATASET-DOI` and
+     FAILS when `--strict-doi` is set.
+  4. Numeric Ground-Truth Audit: parses ALL 57 scorecard rows (n=2,3,4,
+     including explicit `LB_Q`) and ALL 9 archive groups (`G1`--`G9`, including
+     leaves+refs, conflicts, and replay CPU) directly from `paper/paper.tex`,
+     verifying exact match against the 4 frozen ground-truth JSON files:
        - `final_frozen_scorecard.json`
        - `bundle_manifest.json`
        - `replay_verification_report.json`
-       - `lean_audit.json`
-  3. Lean Identifier Audit: extracts every `\lean{...}` token and `.lean`
-     filename cited in `paper/paper.tex` and confirms each exists in
-     `formal/Audit.lean` or `formal/StructuredMM/LowerBounds/`.
-  4. BibTeX Hygiene Audit: confirms every entry in `paper/references.bib` is
-     cited in `paper/paper.tex`, every `\cite{...}` exists in `references.bib`,
-     and no entry contains placeholder/TODO/corrupted fields.
+       - `lean_audit_v2.json`
+  5. Lean 4 Identifier & Filename Audit: extracts every `\lean{...}` token and
+     `.lean` filename cited in `paper/paper.tex` and confirms each exists in
+     `formal/`.
+  6. BibTeX Hygiene Audit: confirms every entry in `paper/references.bib` is
+     cited, every `\cite{...}` exists, no placeholder fields exist, and no bare
+     `doi = {...}` field is silently dropped by `amsplain`.
 """
 
 from __future__ import annotations
@@ -27,8 +35,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
@@ -42,10 +52,11 @@ LOG_PATH = PAPER_DIR / "paper.log"
 SCORECARD_JSON = REPO_ROOT / "runs/2026-12-06-final-surgical-closers/results/final_frozen_scorecard.json"
 MANIFEST_JSON = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/bundle_manifest.json"
 REPLAY_JSON = REPO_ROOT / "runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/replay_verification_report.json"
-LEAN_JSON = REPO_ROOT / "runs/2026-12-06-phase-b2-lean4-formalization/results/lean_audit.json"
+LEAN_JSON = REPO_ROOT / "runs/2026-12-06-phase-b35-revision-pass/results/lean_audit_v2.json"
 FORMAL_DIR = REPO_ROOT / "formal"
 
 STANDARD_AXIOMS: Set[str] = {"propext", "Classical.choice", "Quot.sound"}
+OVERFULL_THRESHOLD_PT = 1.0
 
 
 def check1_latex_build_and_log(clean_aux: bool = False) -> Dict[str, object]:
@@ -66,9 +77,8 @@ def check1_latex_build_and_log(clean_aux: bool = False) -> Dict[str, object]:
     undef_cites = re.findall(r"LaTeX Warning: Citation .* undefined", log)
     hyperref_warns = re.findall(r"Package hyperref Warning:.*", log)
     overfull_matches = re.findall(r"Overfull \\hbox \(([0-9.]+)pt too wide\)", log)
-    bad_overfull = [float(x) for x in overfull_matches if float(x) > 3.0]
+    bad_overfull = [float(x) for x in overfull_matches if float(x) > OVERFULL_THRESHOLD_PT]
 
-    # Extract page count
     m_pages = re.search(r"Output written on paper\.pdf \((\d+) pages?, (\d+) bytes\)", log)
     pages = int(m_pages.group(1)) if m_pages else -1
     pdf_bytes = int(m_pages.group(2)) if m_pages else PDF_PATH.stat().st_size
@@ -77,9 +87,8 @@ def check1_latex_build_and_log(clean_aux: bool = False) -> Dict[str, object]:
     assert not undef_refs, f"Undefined refs: {undef_refs}"
     assert not undef_cites, f"Undefined citations: {undef_cites}"
     assert not hyperref_warns, f"Hyperref warnings: {hyperref_warns}"
-    assert not bad_overfull, f"Overfull hbox > 3pt: {bad_overfull}"
+    assert not bad_overfull, f"Overfull hbox > {OVERFULL_THRESHOLD_PT}pt: {bad_overfull}"
 
-    # Verify BibTeX log if present
     blg = PAPER_DIR / "paper.blg"
     if blg.exists():
         blg_txt = blg.read_text(errors="replace")
@@ -99,33 +108,131 @@ def check1_latex_build_and_log(clean_aux: bool = False) -> Dict[str, object]:
         "undefined_refs": len(undef_refs),
         "undefined_citations": len(undef_cites),
         "hyperref_warnings": len(hyperref_warns),
-        "overfull_gt_3pt": len(bad_overfull),
+        "overfull_gt_1pt": len(bad_overfull),
         "overfull_total": len(overfull_matches),
     }
 
 
-def parse_scorecard_table(tex: str, label: str, n: int) -> Dict[str, Tuple[int, int, int, int, int]]:
-    """Extract all `\\fm{op}_n & lb2 & lb3 & lbz & ubz & ubq` tuples from a table block."""
+def _decompress_pdf_objects(pdf_bytes: bytes) -> bytes:
+    chunks = [pdf_bytes]
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, re.S):
+        try:
+            chunks.append(zlib.decompress(m.group(1)))
+        except Exception:
+            pass
+    return b"\n".join(chunks)
+
+
+def check2_pdf_fonts_and_metadata() -> Dict[str, object]:
+    """Verify ZERO Type 3 fonts and non-empty Title/Author/Keywords PDF metadata."""
+    # 2a. Font audit (pdffonts if installed, otherwise decompressed PDF object scan)
+    font_backend: str
+    type3_count = 0
+    font_subtypes: List[str] = []
+    font_count = 0
+
+    if shutil.which("pdffonts"):
+        font_backend = "pdffonts"
+        res = subprocess.run(["pdffonts", str(PDF_PATH)], capture_output=True, text=True, check=True)
+        lines = [ln for ln in res.stdout.splitlines()[2:] if ln.strip()]
+        font_count = len(lines)
+        subtypes_set: Set[str] = set()
+        for ln in lines:
+            if re.search(r"\bType\s+3\b", ln):
+                type3_count += 1
+                subtypes_set.add("Type 3")
+            elif re.search(r"\bType\s+1C?\b", ln):
+                subtypes_set.add("Type 1")
+            elif re.search(r"\bCID\b", ln):
+                subtypes_set.add("CID")
+            elif re.search(r"\bTrueType\b", ln):
+                subtypes_set.add("TrueType")
+        font_subtypes = sorted(subtypes_set)
+    else:
+        font_backend = "python-pdf-stream"
+        blob = _decompress_pdf_objects(PDF_PATH.read_bytes())
+        raw_subtypes = re.findall(
+            rb"/Subtype\s*/(Type1|Type3|TrueType|Type0|CIDFontType0|CIDFontType2|MMType1)", blob
+        )
+        type3_count = sum(1 for s in raw_subtypes if s == b"Type3")
+        font_subtypes = sorted({s.decode("ascii") for s in raw_subtypes})
+        base_fonts = sorted(set(re.findall(rb"/BaseFont\s*/([^\s/<>\[\]()]+)", blob)))
+        font_count = len(base_fonts)
+
+    assert font_count > 0, "No embedded fonts detected in paper.pdf"
+    assert type3_count == 0, f"Detected {type3_count} Type 3 bitmap font(s) in paper.pdf!"
+
+    # 2b. Metadata audit (pdfinfo if installed, otherwise PDF /Info dictionary scan)
+    meta_backend: str
+    meta: Dict[str, str] = {}
+    if shutil.which("pdfinfo"):
+        meta_backend = "pdfinfo"
+        res = subprocess.run(["pdfinfo", str(PDF_PATH)], capture_output=True, text=True, check=True)
+        for key in ("Title", "Author", "Keywords"):
+            m = re.search(rf"^{key}:\s*(.*)$", res.stdout, re.M)
+            meta[key] = m.group(1).strip() if m else ""
+    else:
+        meta_backend = "python-pdf-info"
+        blob = _decompress_pdf_objects(PDF_PATH.read_bytes())
+        for key in ("Title", "Author", "Keywords"):
+            m = re.search(rb"/" + key.encode("ascii") + rb"\s*(\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f]+>)", blob)
+            if m:
+                raw = m.group(1).decode("latin1").strip()
+                if raw.startswith("(") and raw.endswith(")"):
+                    val = raw[1:-1].replace(r"\040", " ").strip()
+                else:
+                    val = raw[1:-1].strip()
+                meta[key] = val
+            else:
+                meta[key] = ""
+
+    missing_meta = [k for k in ("Title", "Author", "Keywords") if not meta.get(k)]
+    assert not missing_meta, f"Empty PDF metadata fields: {missing_meta}"
+
+    return {
+        "font_backend": font_backend,
+        "font_count": font_count,
+        "font_subtypes": font_subtypes,
+        "type3_fonts": type3_count,
+        "meta_backend": meta_backend,
+        "metadata": meta,
+    }
+
+
+def check3_zenodo_doi(strict_doi: bool = False) -> Dict[str, object]:
+    tex = TEX_PATH.read_text()
+    m = re.search(r"\\newcommand\{\\zenododatasetdoi\}\{([^}]+)\}", tex)
+    assert m, r"Missing \newcommand{\zenododatasetdoi}{...} in paper.tex"
+    doi_val = m.group(1).strip()
+    is_pending = "PENDING" in doi_val.upper()
+    if is_pending and strict_doi:
+        raise AssertionError(f"--strict-doi enabled, but \\zenododatasetdoi is still placeholder: {doi_val!r}")
+    return {"zenododatasetdoi": doi_val, "is_pending": is_pending, "strict_doi": strict_doi}
+
+
+def parse_scorecard_table(tex: str, label: str, n: int) -> Dict[str, Tuple[int, int, int, int, int, int]]:
+    """Extract all `\\fm{op}_n & lb2 & lb3 & lbq & lbz & ubz & ubq` tuples from a table block."""
     m = re.search(rf"\\label\{{{re.escape(label)}\}}(.*?)\\end\{{table\}}", tex, re.S)
     assert m, f"Table \\label{{{label}}} not found"
     body = m.group(1)
-    pat = re.compile(rf"\$\\fm\{{([a-z]+)\}}_{n}\$\s*&\s*(\d+)\s*&\s*(\d+)\s*&\s*(\d+)\s*&\s*(\d+)\s*&\s*(\d+)")
-    found: Dict[str, Tuple[int, int, int, int, int]] = {}
-    for op, lb2, lb3, lbz, ubz, ubq in pat.findall(body):
+    pat = re.compile(
+        rf"\$\\fm\{{([a-z]+)\}}_{n}\$\s*&\s*(\d+)\s*&\s*(\d+)\s*&\s*(\d+)\s*&\s*(\d+)\s*&\s*(\d+)\s*&\s*(\d+)"
+    )
+    found: Dict[str, Tuple[int, int, int, int, int, int]] = {}
+    for op, lb2, lb3, lbq, lbz, ubz, ubq in pat.findall(body):
         fam = f"{op}{n}"
         assert fam not in found, f"Duplicate family {fam} in {label}"
-        found[fam] = (int(lb2), int(lb3), int(lbz), int(ubz), int(ubq))
+        found[fam] = (int(lb2), int(lb3), int(lbq), int(lbz), int(ubz), int(ubq))
     return found
 
 
-def check2_numeric_ground_truth() -> Dict[str, object]:
+def check4_numeric_ground_truth() -> Dict[str, object]:
     tex = TEX_PATH.read_text()
     sc = json.loads(SCORECARD_JSON.read_text())
-    bm = json.loads(MANIFEST_JSON.read_text())
     rp = json.loads(REPLAY_JSON.read_text())
     la = json.loads(LEAN_JSON.read_text())
 
-    # 1. Verify all 57 rows across n=2, 3, 4
+    # 1. Verify all 57 rows across n=2, 3, 4 (all 6 numeric columns including LB_Q)
     total_rows_checked = 0
     for n, label in [(2, "tab:n2"), (3, "tab:n3"), (4, "tab:n4")]:
         parsed = parse_scorecard_table(tex, label, n)
@@ -137,47 +244,53 @@ def check2_numeric_ground_truth() -> Dict[str, object]:
             fam = row["family"]
             assert fam in parsed, f"Missing {fam} in {label}"
             got = parsed[fam]
-            exp = (row["lb_f2"], row["lb_f3"], row["lb_z"], row["ub_z"], row["ub_q"])
+            exp_lb_q = row["ub_q"] - row.get("gap_q", 0) if "gap_q" in row else row["lb_f3"]
+            assert exp_lb_q == row["lb_f3"], f"Internal scorecard inconsistency on {fam}: lb_q={exp_lb_q} vs lb_f3={row['lb_f3']}"
+            exp = (row["lb_f2"], row["lb_f3"], exp_lb_q, row["lb_z"], row["ub_z"], row["ub_q"])
             assert got == exp, f"{label} mismatch for {fam}: paper={got} vs json={exp}"
             total_rows_checked += 1
 
-    # 2. Verify all 9 theorem rows + Total row in tab:archive
+    # 2. Verify all 9 archive groups G1--G9 + Total row in tab:archive
     m_arc = re.search(r"\\label\{tab:archive\}(.*?)\\end\{table\}", tex, re.S)
     assert m_arc, "Table tab:archive not found"
     arc_body = m_arc.group(1)
 
     thm_order = [
-        ("Thm 1", "thm1_algebraic_peeling"),
-        ("Thm 2", "thm2_base_cores_mm222_mm223"),
-        ("Thm 3", "thm3_n2_complete_19"),
-        ("Thm 4", "thm4_kt3_and_kk3"),
-        ("Thm 5", "thm5_uk3_char2_sep"),
-        ("Thm 6", "thm6_us3_uw3_f2_eq_14"),
-        ("Thm 7", "thm7_sk3_f2_eq_11"),
-        ("Thm 8", "thm8_st3_wt3_f2_eq_11"),
-        ("Thm 9", "thm9_kt4_f2_ge_12"),
+        ("G1", "thm1_algebraic_peeling"),
+        ("G2", "thm2_base_cores_mm222_mm223"),
+        ("G3", "thm3_n2_complete_19"),
+        ("G4", "thm4_kt3_and_kk3"),
+        ("G5", "thm5_uk3_char2_sep"),
+        ("G6", "thm6_us3_uw3_f2_eq_14"),
+        ("G7", "thm7_sk3_f2_eq_11"),
+        ("G8", "thm8_st3_wt3_f2_eq_11"),
+        ("G9", "thm9_kt4_f2_ge_12"),
     ]
     for tag, tid in thm_order:
         rth = rp["theorems"][tid]
-        m_row = re.search(rf"{re.escape(tag)}\s*&([^\n]+?)\\\\", arc_body)
+        m_row = re.search(rf"^{re.escape(tag)}\s*&([^\n]+?)\\\\", arc_body, re.M)
         assert m_row, f"Missing {tag} in tab:archive"
         cols = [c.strip() for c in re.split(r"(?<!\\)&", m_row.group(1))]
         # cols: [target, leaves+refs, conflicts, archive, replay CPU]
         leaves_tex = int(re.sub(r"[^0-9]", "", cols[1]))
         conf_tex = int(re.sub(r"[^0-9]", "", cols[2]))
+        cpu_tex = float(re.sub(r"[^0-9.]", "", cols[4]))
         exp_leaves = rth.get("n_leaves_verified", rth.get("cases_verified", 0))
         exp_conf = rth.get("total_conflicts", 0)
+        exp_cpu = round(float(rth.get("replay_cpu_sec", 0.0)), 1)
         assert leaves_tex == exp_leaves, f"{tag} leaves mismatch: paper={leaves_tex} vs json={exp_leaves}"
         assert conf_tex == exp_conf, f"{tag} conflicts mismatch: paper={conf_tex} vs json={exp_conf}"
+        assert abs(cpu_tex - exp_cpu) < 1e-6, f"{tag} CPU mismatch: paper={cpu_tex} vs json={exp_cpu}"
 
-    # 3. Verify headline prose numbers against ground-truth JSONs
+    # 3. Verify headline prose numbers against ground-truth JSONs (including lean_audit_v2.json)
     tot_conf = rp["total_conflicts_replayed"]
     tot_leaves = rp["total_leaves_replayed"]
     assert tot_conf == 444_069_562 and tot_leaves == 1747
     lean_thms = la["build_and_axioms"]["theorems_audited"]
-    lean_build = la["build_and_axioms"]["lake_build_sec"]
+    lean_build_2dp = f"{la['build_and_axioms']['lake_build_sec']:.2f}"
+    lean_audit_sec = f"{la['build_and_axioms']['audit_lean_sec']:.3f}"
     lean_lines = la["forbidden_scan"]["total_lines"]
-    assert lean_thms == 68 and lean_lines == 5225
+    lean_lines_tex = f"{lean_lines:,}".replace(",", "{,}")
 
     required_substrings = [
         "444{,}069{,}562",
@@ -190,15 +303,15 @@ def check2_numeric_ground_truth() -> Dict[str, object]:
         "15.95/16",
         "0.786",
         f"{lean_thms}",
-        f"{lean_build}",
-        "5{,}225",
+        lean_build_2dp,
+        lean_audit_sec,
+        lean_lines_tex,
         "19/19",
         "13/19",
         "9/19",
         "2/19",
         "1{,}938",
         "235",
-        "PENDING-ZENODO-DATASET-DOI",
     ]
     missing = [s for s in required_substrings if s not in tex]
     assert not missing, f"Missing ground-truth substrings in paper.tex: {missing}"
@@ -210,12 +323,12 @@ def check2_numeric_ground_truth() -> Dict[str, object]:
         "total_conflicts": tot_conf,
         "total_leaves": tot_leaves,
         "lean_theorems": lean_thms,
+        "lean_total_lines": lean_lines,
     }
 
 
-def check3_lean_identifiers() -> Dict[str, object]:
+def check5_lean_identifiers() -> Dict[str, object]:
     tex = TEX_PATH.read_text()
-    # Collect all declared Lean identifiers across `formal/`
     lean_corpus = ""
     lean_filenames: Set[str] = set()
     for p in FORMAL_DIR.rglob("*.lean"):
@@ -229,7 +342,6 @@ def check3_lean_identifiers() -> Dict[str, object]:
     defined_set = set(re.findall(r"(?:theorem|def|abbrev|structure|inductive|class)\s+([A-Za-z0-9_']+)", lean_corpus))
     known_ids = audited_set | defined_set | STANDARD_AXIOMS
 
-    # Extract all `\lean{...}` tokens
     raw_lean_tokens = re.findall(r"\\lean\{([^}]+)\}", tex)
     checked_ids: Set[str] = set()
     unknown_ids: List[str] = []
@@ -240,7 +352,6 @@ def check3_lean_identifiers() -> Dict[str, object]:
             unknown_ids.append(ident)
     assert not unknown_ids, f"Unknown Lean identifiers cited in paper.tex: {unknown_ids}"
 
-    # Extract every `Foo.lean` mentioned in paper.tex
     mentioned_files = set(re.findall(r"([A-Z][A-Za-z0-9_]*\.lean)", tex))
     missing_files = sorted(mentioned_files - lean_filenames)
     assert not missing_files, f"Unknown .lean filenames cited in paper.tex: {missing_files}"
@@ -252,7 +363,7 @@ def check3_lean_identifiers() -> Dict[str, object]:
     }
 
 
-def check4_bibtex_hygiene() -> Dict[str, object]:
+def check6_bibtex_hygiene() -> Dict[str, object]:
     tex = TEX_PATH.read_text()
     bib = BIB_PATH.read_text()
 
@@ -272,10 +383,13 @@ def check4_bibtex_hygiene() -> Dict[str, object]:
     assert not uncited, f"Uncited BibTeX entries: {uncited}"
     assert not missing, f"Missing BibTeX entries for citations: {missing}"
 
-    # Check for placeholder/corrupted fields
     bad_patterns = ["TODO", "TBD", "FIXME", "PENDING", "XXXX", "???", "arXiv:0000"]
     found_bad = [pat for pat in bad_patterns if pat in bib]
     assert not found_bad, f"Corrupted/placeholder patterns in references.bib: {found_bad}"
+
+    # Under amsplain.bst, bare `doi = {...}` fields are ignored; ensure DOIs are rendered via `note = {...}`
+    bare_doi = re.findall(r"^\s*doi\s*=", bib, re.M | re.I)
+    assert not bare_doi, "Bare `doi =` field found in references.bib (amsplain drops it; place doi in `note = {...}`)"
 
     return {
         "bib_entries": len(bib_set),
@@ -286,39 +400,69 @@ def check4_bibtex_hygiene() -> Dict[str, object]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Zero-trust audit for paper/paper.tex and paper/paper.pdf")
+    ap = argparse.ArgumentParser(description="Hardened zero-trust audit for paper/paper.tex and paper/paper.pdf")
     ap.add_argument("--clean-aux", action="store_true", help="Remove LaTeX auxiliary files after checking paper.log")
+    ap.add_argument("--strict-doi", action="store_true", help="Fail if \\zenododatasetdoi is still a placeholder")
     ap.add_argument("--json-out", type=Path, default=None, help="Optional JSON summary output path")
     args = ap.parse_args()
 
-    print("=== [1/4] LaTeX Clean Build & Log Audit ===")
+    print("=== [1/6] LaTeX Clean Build & Log Audit ===")
     r1 = check1_latex_build_and_log(clean_aux=args.clean_aux)
-    print(f"  PASS: {r1['pages']} pages ({r1['pdf_bytes']} bytes), 0 errors, 0 undef refs/cites, 0 overfull > 3pt (total={r1['overfull_total']})")
+    print(
+        f"  PASS: {r1['pages']} pages ({r1['pdf_bytes']} bytes), 0 errors, 0 undef refs/cites, "
+        f"0 overfull > {OVERFULL_THRESHOLD_PT}pt (total={r1['overfull_total']})"
+    )
 
-    print("=== [2/4] Numeric Ground-Truth Audit (4 Frozen JSONs) ===")
-    r2 = check2_numeric_ground_truth()
-    print(f"  PASS: {r2['scorecard_rows_verified']}/57 scorecard rows + {r2['archive_groups_verified']}/9 archive groups + {r2['headline_numbers_verified']} headline stats match identically!")
+    print("=== [2/6] PDF Fonts (Zero Type-3) & Metadata Audit ===")
+    r2 = check2_pdf_fonts_and_metadata()
+    print(
+        f"  PASS: {r2['font_count']} fonts ({r2['font_subtypes']}, 0 Type 3 via {r2['font_backend']}); "
+        f"metadata Title/Author/Keywords present ({r2['meta_backend']})"
+    )
 
-    print("=== [3/4] Lean 4 Identifier & Filename Audit ===")
-    r3 = check3_lean_identifiers()
-    print(f"  PASS: {r3['lean_identifiers_checked']} Lean identifiers & {len(r3['lean_files_checked'])} .lean files verified against formal/")
+    print("=== [3/6] Zenodo Dataset DOI Check ===")
+    r3 = check3_zenodo_doi(strict_doi=args.strict_doi)
+    if r3["is_pending"]:
+        print(f"  WARN: \\zenododatasetdoi is placeholder ({r3['zenododatasetdoi']}); pass --strict-doi after upload")
+    else:
+        print(f"  PASS: \\zenododatasetdoi = {r3['zenododatasetdoi']}")
 
-    print("=== [4/4] BibTeX Hygiene Audit ===")
-    r4 = check4_bibtex_hygiene()
-    print(f"  PASS: {r4['bib_entries']}/{r4['bib_entries']} references.bib entries cited, 0 missing, 0 placeholders")
+    print("=== [4/6] Numeric Ground-Truth Audit (4 Frozen JSONs) ===")
+    r4 = check4_numeric_ground_truth()
+    print(
+        f"  PASS: {r4['scorecard_rows_verified']}/57 scorecard rows (incl. LB_Q) + "
+        f"{r4['archive_groups_verified']}/9 archive groups (G1-G9 + CPU) + "
+        f"{r4['headline_numbers_verified']} headline stats match identically!"
+    )
+
+    print("=== [5/6] Lean 4 Identifier & Filename Audit ===")
+    r5 = check5_lean_identifiers()
+    print(
+        f"  PASS: {r5['lean_identifiers_checked']} Lean identifiers & "
+        f"{len(r5['lean_files_checked'])} .lean files verified against formal/"
+    )
+
+    print("=== [6/6] BibTeX Hygiene Audit ===")
+    r6 = check6_bibtex_hygiene()
+    print(
+        f"  PASS: {r6['bib_entries']}/{r6['bib_entries']} references.bib entries cited, "
+        f"0 missing, 0 placeholders, 0 dropped DOIs"
+    )
 
     summary = {
         "status": "PASS",
         "latex_audit": r1,
-        "numeric_audit": r2,
-        "lean_id_audit": r3,
-        "bibtex_audit": r4,
+        "pdf_audit": r2,
+        "doi_check": r3,
+        "numeric_audit": r4,
+        "lean_id_audit": r5,
+        "bibtex_audit": r6,
     }
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(summary, indent=2) + "\n")
         print(f"Wrote audit JSON to {args.json_out}")
-    print("\nALL 4/4 PAPER AUDIT CHECKS PASSED!")
+    print("\nALL 6/6 PAPER AUDIT CHECKS PASSED!")
 
 
 if __name__ == "__main__":

@@ -215,6 +215,48 @@ def lean_f3(v: int) -> str:
     return f"(⟨{v}, by decide⟩ : F3)"
 
 
+def int_scaled_inv(mat: List[List[int]]) -> Tuple[int, List[List[int]]]:
+    """Exact rational inverse scaled by LCM denominator D > 0 so M * N = D * I over Z."""
+    n = len(mat)
+    A = [[Fraction(mat[i][j]) for j in range(n)] + [Fraction(1 if i == j else 0) for j in range(n)] for i in range(n)]
+    for col in range(n):
+        piv = next((r for r in range(col, n) if A[r][col] != 0), None)
+        assert piv is not None, "Singular integer matrix over Q"
+        A[col], A[piv] = A[piv], A[col]
+        p = A[col][col]
+        A[col] = [x / p for x in A[col]]
+        for r in range(n):
+            if r != col and A[r][col] != 0:
+                f = A[r][col]
+                A[r] = [A[r][c] - f * A[col][c] for c in range(2 * n)]
+    inv_q = [row[n:] for row in A]
+    D = 1
+    for row in inv_q:
+        for x in row:
+            D = math.lcm(D, x.denominator)
+    inv_z = [[int(x * D) for x in row] for row in inv_q]
+    for i in range(n):
+        for j in range(n):
+            s = sum(mat[i][k] * inv_z[k][j] for k in range(n))
+            assert s == (D if i == j else 0)
+    return D, inv_z
+
+
+def lean_sparse_int_rows(mat: List[List[int]], transpose: bool = False) -> str:
+    """Emit `Fin k -> List (Fin k × Int)` where row i contains sparse (j, mat[i][j]) (or col j if transpose)."""
+    n = len(mat)
+    lines = [f"fun i : Fin {n} => match i.val with"]
+    for i in range(n):
+        entries = []
+        for j in range(n):
+            v = mat[j][i] if transpose else mat[i][j]
+            if v != 0:
+                entries.append(f"(⟨{j}, by decide⟩, ({v} : Int))")
+        lines.append(f"  | {i} => [{', '.join(entries)}]")
+    lines.append("  | _ => []")
+    return "\n".join(lines)
+
+
 def lean_sparse_f3_rows(mat: List[List[int]], transpose: bool = False) -> str:
     """Emit `Fin k -> List (Fin k × F3)` where row i contains sparse (j, mat[i][j]) (or col j if transpose)."""
     n = len(mat)
@@ -619,17 +661,19 @@ def main() -> None:
         out.append("")
 
     # =========================================================================
-    # SECTION 3: F3 (and Int) Flattening & Koszul K1 Lower-Bound Certificates
+    # SECTION 3: F3, Int, and Q Flattening & Koszul K1 Lower-Bound Certificates
     # =========================================================================
-    out.append("/-! ## 3. `F3` & `Int` Flattening and Koszul `K₁` Lower-Bound Certificates -/")
+    out.append("/-! ## 3. `F3`, `Int`, and `Q` Flattening and Koszul `K₁` Lower-Bound Certificates -/")
     out.append("")
 
-    # 3a. kt3 >= 6, kk3 >= 9 via mode-2 flattening over F3
+    # 3a. kt3 >= 6, kk3 >= 9 via mode-2 flattening over F3, Int, and Q
     for name, op, target_k in [("kt3", "kt", 6), ("kk3", "kk", 9)]:
         T = st.build_structured_tensor(op, 3)
         d0, d1, d2 = T.dims
         rows_d = {(c, a * d1 + b): v for (a, b, c), v in T.entries.items()}
         pr, pc, sub, inv = find_submatrix_inv_f3(rows_d, d2, d0 * d1, target_k)
+        sub_z = [[rows_d.get((r, c), 0) for c in pc] for r in pr]
+        D_q, inv_z = int_scaled_inv(sub_z)
         colA = [c // d1 for c in pc]
         colB = [c % d1 for c in pc]
         out.append(f"private def {name}_flat_rowM : Fin {target_k} → List (Fin {target_k} × F3) :=")
@@ -646,23 +690,39 @@ def main() -> None:
         out.append(f"/-- Integer rank lower bound via `intToF3`: `R_ℤ({name}) ≥ {target_k}`. -/")
         out.append(f"theorem {name}_int_rank_ge_{target_k} : RankGE Int {name} {target_k} :=")
         out.append(f"  rank_ge_of_hom intToF3 {name}_f3_rank_ge_{target_k}")
+        out.append(f"private def {name}_flat_rowM_int : Fin {target_k} → List (Fin {target_k} × Int) :=")
+        out.append("  " + lean_sparse_int_rows(sub_z, transpose=False).replace("\n", "\n  "))
+        out.append(f"private def {name}_flat_colN_int : Fin {target_k} → List (Fin {target_k} × Int) :=")
+        out.append("  " + lean_sparse_int_rows(inv_z, transpose=True).replace("\n", "\n  "))
+        out.append(f"/-- Direct rational mode-2 flattening certificate (`M * N = {D_q} • I`): `R_ℚ({name}) ≥ {target_k}`. -/")
+        out.append(f"theorem {name}_Q_rank_ge_{target_k} : RankGE Q (mapTensor intToQ {name}) {target_k} :=")
+        out.append(f"  rankGE_sparse_flat_m2_Q {name} {D_q} (by omega)")
+        out.append(f"    {lean_fin_vec(pr, target_k, d2)}")
+        out.append(f"    {lean_fin_vec(colA, target_k, d0)}")
+        out.append(f"    {lean_fin_vec(colB, target_k, d1)}")
+        out.append(f"    {name}_flat_rowM_int {name}_flat_colN_int (by decide)")
         out.append("")
 
-    # 3b. kg3 >= 14 via 27x27 Koszul K1 (mode 0, dim 3) over F3
+    # 3b. kg3 >= 14 via 27x27 Koszul K1 (mode 0, dim 3) over F3, Int, and Q
     def skew3_entries(u0: int, u1: int, u2: int) -> List[Tuple[int, int, int]]:
         return [(0, 1, -u2), (0, 2, u1), (1, 0, u2), (1, 2, -u0), (2, 0, -u1), (2, 1, u0)]
 
     Tkg = st.build_structured_tensor("kg", 3)
     _, d1, d2 = Tkg.dims
+    k1_kg_z: Dict[Tuple[int, int], int] = {}
     k1_kg: Dict[Tuple[int, int], int] = {}
     for b in range(d1):
         for c in range(d2):
             u = [Tkg.entries.get((a, b, c), 0) for a in range(3)]
             if any(u):
                 for i, j, val in skew3_entries(*u):
+                    if val != 0:
+                        k1_kg_z[(i * d1 + b, j * d2 + c)] = val
                     if val % 3 != 0:
                         k1_kg[(i * d1 + b, j * d2 + c)] = val % 3
     pr, pc, sub, inv = find_submatrix_inv_f3(k1_kg, 3 * d1, 3 * d2, 27)
+    sub_z = [[k1_kg_z.get((r, c), 0) for c in pc] for r in pr]
+    D_kg, inv_z = int_scaled_inv(sub_z)
     rI, rB = [r // d1 for r in pr], [r % d1 for r in pr]
     cJ, cC = [c // d2 for c in pc], [c % d2 for c in pc]
     out.append("private def kg3_k1_rowM : Fin 27 → List (Fin 27 × F3) :=")
@@ -680,20 +740,37 @@ def main() -> None:
     out.append("/-- Integer rank lower bound via `intToF3`: `R_ℤ(kg3) ≥ 14`. -/")
     out.append("theorem kg3_int_rank_ge_14 : RankGE Int kg3 14 :=")
     out.append("  rank_ge_of_hom intToF3 kg3_f3_rank_ge_14")
+    out.append("private def kg3_k1_rowM_int : Fin 27 → List (Fin 27 × Int) :=")
+    out.append("  " + lean_sparse_int_rows(sub_z, transpose=False).replace("\n", "\n  "))
+    out.append("private def kg3_k1_colN_int : Fin 27 → List (Fin 27 × Int) :=")
+    out.append("  " + lean_sparse_int_rows(inv_z, transpose=True).replace("\n", "\n  "))
+    out.append(f"/-- Direct rational Koszul `K₁` (`27 × 27`, `M * N = {D_kg} • I`) certificate: `R_ℚ(kg3) ≥ 14`. -/")
+    out.append("theorem kg3_Q_rank_ge_14 : RankGE Q (mapTensor intToQ kg3) 14 :=")
+    out.append(f"  rankGE_sparse_koszul_m0_Q kg3 {D_kg} (by omega)")
+    out.append(f"    {lean_fin_vec(rI, 27, 3)}")
+    out.append(f"    {lean_fin_vec(rB, 27, 9)}")
+    out.append(f"    {lean_fin_vec(cJ, 27, 3)}")
+    out.append(f"    {lean_fin_vec(cC, 27, 9)}")
+    out.append("    kg3_k1_rowM_int kg3_k1_colN_int (by decide)")
     out.append("")
 
-    # 3c. uk3_core >= 8 via 15x15 Koszul K1 (mode 1, dim 3) over F3 -> uk3 >= 10!
+    # 3c. uk3_core >= 8 via 15x15 Koszul K1 (mode 1, dim 3) over F3, Int, and Q -> uk3 >= 10!
     Tuk_z = zero_slice(st.build_structured_tensor("uk", 3), 0, 5)
     d0, _, d2 = Tuk_z.dims
+    k1_uk_z: Dict[Tuple[int, int], int] = {}
     k1_uk: Dict[Tuple[int, int], int] = {}
     for a in range(d0):
         for c in range(d2):
             u = [Tuk_z.entries.get((a, b, c), 0) for b in range(3)]
             if any(u):
                 for i, j, val in skew3_entries(*u):
+                    if val != 0:
+                        k1_uk_z[(i * d0 + a, j * d2 + c)] = val
                     if val % 3 != 0:
                         k1_uk[(i * d0 + a, j * d2 + c)] = val % 3
     pr, pc, sub, inv = find_submatrix_inv_f3(k1_uk, 3 * d0, 3 * d2, 15)
+    sub_z = [[k1_uk_z.get((r, c), 0) for c in pc] for r in pr]
+    D_uk, inv_z = int_scaled_inv(sub_z)
     rI, rA = [r // d0 for r in pr], [r % d0 for r in pr]
     cJ, cC = [c // d2 for c in pc], [c % d2 for c in pc]
     out.append("private def uk3_core_k1_rowM : Fin 15 → List (Fin 15 × F3) :=")
@@ -717,6 +794,24 @@ def main() -> None:
     out.append("/-- Integer rank lower bound via `intToF3`: `R_ℤ(uk3) ≥ 10`. -/")
     out.append("theorem uk3_int_rank_ge_10 : RankGE Int uk3 10 :=")
     out.append("  rank_ge_of_hom intToF3 uk3_f3_rank_ge_10")
+    out.append("private def uk3_core_k1_rowM_int : Fin 15 → List (Fin 15 × Int) :=")
+    out.append("  " + lean_sparse_int_rows(sub_z, transpose=False).replace("\n", "\n  "))
+    out.append("private def uk3_core_k1_colN_int : Fin 15 → List (Fin 15 × Int) :=")
+    out.append("  " + lean_sparse_int_rows(inv_z, transpose=True).replace("\n", "\n  "))
+    out.append(f"/-- Direct rational Koszul `K₁` (`15 × 15`, `M * N = {D_uk} • I`) certificate: `R_ℚ(uk3_core) ≥ 8`. -/")
+    out.append("theorem uk3_core_Q_rank_ge_8 : RankGE Q (mapTensor intToQ uk3_core) 8 :=")
+    out.append(f"  rankGE_sparse_koszul_m1_Q uk3_core {D_uk} (by omega)")
+    out.append(f"    {lean_fin_vec(rI, 15, 3)}")
+    out.append(f"    {lean_fin_vec(rA, 15, 6)}")
+    out.append(f"    {lean_fin_vec(cJ, 15, 3)}")
+    out.append(f"    {lean_fin_vec(cC, 15, 9)}")
+    out.append("    uk3_core_k1_rowM_int uk3_core_k1_colN_int (by decide)")
+    out.append("/-- Combined peeling + Koszul `K₁` theorem directly over `Q`: `R_ℚ(uk3) ≥ 10`. -/")
+    out.append("theorem uk3_Q_rank_ge_10 : RankGE Q (mapTensor intToQ uk3) 10 := by")
+    out.append("  rw [← liftInt_Q_eq]")
+    out.append("  apply uk3_peel_to_uk3_core (K := Q) (r := 8)")
+    out.append("  rw [liftInt_Q_eq]")
+    out.append("  exact uk3_core_Q_rank_ge_8")
     out.append("")
 
     # =========================================================================
@@ -748,14 +843,15 @@ def main() -> None:
         out.append(f"  {bridge} {tensor_name} {wid}_terms (by decide)")
         out.append("")
 
-    # Dyadic Q witnesses from flip-cpd
+    # Dyadic Q witnesses from flip-cpd (plus F3 reduction of kg3 rank-14 since D=2 is coprime to 3)
     q_dir = REPO_ROOT / "work/ref/flip-cpd/data/schemes_paper"
     q_specs = [
-        ("ss2_Q_r5", "ss2", "ss", 2, 5, "ss-222-rank5-rec-0-2-0-q.txt"),
-        ("uk3_Q_r10", "uk3", "uk", 3, 10, "uk-333-rank10-rec-0-3-0-q.txt"),
-        ("st3_Q_r10", "st3", "st", 3, 10, "st-333-rank10-rec-0-3-0-q.txt"),
+        ("ss2_Q_r5", "ss2", "ss", 2, 5, "ss-222-rank5-rec-0-2-0-q.txt", False),
+        ("uk3_Q_r10", "uk3", "uk", 3, 10, "uk-333-rank10-rec-0-3-0-q.txt", False),
+        ("st3_Q_r10", "st3", "st", 3, 10, "st-333-rank10-rec-0-3-0-q.txt", False),
+        ("kg3_Q_r14", "kg3", "kg", 3, 14, "kg-333-rank14-rec-0-0-0-q.txt", True),
     ]
-    for qid, tensor_name, op, n, rank, fname in q_specs:
+    for qid, tensor_name, op, n, rank, fname, emit_f3 in q_specs:
         D, terms = parse_flip_cpd_q(q_dir / fname, st.build_structured_tensor(op, n))
         assert len(terms) == rank and D > 0
         out.append(f"private def {qid}_terms : List SparseTerm :=")
@@ -764,6 +860,18 @@ def main() -> None:
         out.append(f"theorem {tensor_name}_Q_hasRank_{rank} : HasRank Q (mapTensor intToQ {tensor_name}) {rank} :=")
         out.append(f"  hasRank_Q_of_sparse {tensor_name} {D} (by omega) {qid}_terms (by decide)")
         out.append("")
+        if emit_f3:
+            assert D % 3 != 0, f"Denominator {D} of {qid} is divisible by 3"
+            inv_d_f3 = pow(D, -1, 3)
+            f3_terms = [((c * inv_d_f3) % 3, [(i, v % 3) for i, v in u if v % 3 != 0],
+                         [(i, v % 3) for i, v in v_l if v % 3 != 0],
+                         [(i, v % 3) for i, v in w if v % 3 != 0]) for c, u, v_l, w in terms]
+            out.append(f"private def {tensor_name}_f3_r{rank}_terms : List SparseTerm :=")
+            out.append(lean_sparse_terms(f3_terms))
+            out.append(f"/-- Exact rank-{rank} decomposition of `{tensor_name}` over `F3` (mod-3 reduction of `D = {D}` scheme). -/")
+            out.append(f"theorem {tensor_name}_f3_hasRank_{rank} : HasRank F3 (mapTensor intToF3 {tensor_name}) {rank} :=")
+            out.append(f"  hasRank_F3_of_sparse {tensor_name} {tensor_name}_f3_r{rank}_terms (by decide)")
+            out.append("")
 
     # =========================================================================
     # SECTION 5: Headline Self-Contained Category A Theorems
@@ -771,7 +879,7 @@ def main() -> None:
     out.append("/-! ## 5. Headline Self-Contained Category A Theorems -/")
     out.append("")
     out.append("/-- **Category A Characteristic-2 Rank Drop (`kk3_char2_drop`)**:")
-    out.append("100% kernel-verified separation: `R_{F2}(kk3) ≤ 8` while `R_{F3}(kk3) ≥ 9` (and `R_ℤ(kk3) ≥ 9`). -/")
+    out.append("100% kernel-verified separation: `R_{F2}(kk3) ≤ 8` while `R_{F3}(kk3) ≥ 9` (and `R_ℚ(kk3) ≥ 9`). -/")
     out.append("theorem kk3_char2_drop :")
     out.append("    HasRank F2 (mapTensor intToF2 kk3) 8 ∧ RankGE F3 (mapTensor intToF3 kk3) 9 :=")
     out.append("  ⟨kk3_f2_hasRank_8, kk3_f3_rank_ge_9⟩")
@@ -781,6 +889,24 @@ def main() -> None:
     out.append("theorem uk3_f3_exact_rank_10 :")
     out.append("    HasRank F3 (mapTensor intToF3 uk3) 10 ∧ RankGE F3 (mapTensor intToF3 uk3) 10 :=")
     out.append("  ⟨uk3_f3_hasRank_10, uk3_f3_rank_ge_10⟩")
+    out.append("")
+    out.append("/-- **Category A Exact `Q` Rank Closure (`uk3_Q_exact_rank_10`)**:")
+    out.append("100% kernel-verified exact rank over `Q`: `R_ℚ(uk3) = 10` (peeling + scaled-integer Koszul `K₁` + dyadic scheme). -/")
+    out.append("theorem uk3_Q_exact_rank_10 :")
+    out.append("    HasRank Q (mapTensor intToQ uk3) 10 ∧ RankGE Q (mapTensor intToQ uk3) 10 :=")
+    out.append("  ⟨uk3_Q_hasRank_10, uk3_Q_rank_ge_10⟩")
+    out.append("")
+    out.append("/-- **Category A Exact `F3` Rank Closure (`kg3_f3_exact_rank_14`)**:")
+    out.append("100% kernel-verified exact rank over `F3`: `R_{F3}(kg3) = 14` (Koszul `K₁` + mod-3 dyadic scheme). -/")
+    out.append("theorem kg3_f3_exact_rank_14 :")
+    out.append("    HasRank F3 (mapTensor intToF3 kg3) 14 ∧ RankGE F3 (mapTensor intToF3 kg3) 14 :=")
+    out.append("  ⟨kg3_f3_hasRank_14, kg3_f3_rank_ge_14⟩")
+    out.append("")
+    out.append("/-- **Category A Exact `Q` Rank Closure (`kg3_Q_exact_rank_14`)**:")
+    out.append("100% kernel-verified exact rank over `Q`: `R_ℚ(kg3) = 14` (scaled-integer Koszul `K₁` + dyadic scheme). -/")
+    out.append("theorem kg3_Q_exact_rank_14 :")
+    out.append("    HasRank Q (mapTensor intToQ kg3) 14 ∧ RankGE Q (mapTensor intToQ kg3) 14 :=")
+    out.append("  ⟨kg3_Q_hasRank_14, kg3_Q_rank_ge_14⟩")
     out.append("")
     out.append("end StructuredMM.LowerBounds")
     out.append("")

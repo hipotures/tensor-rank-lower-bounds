@@ -467,6 +467,33 @@ theorem liftInt_F2_eq {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) :
     liftInt F2 T = mapTensor intToF2 T := by
   funext a b c; exact intToRing_F2_eq (T a b c)
 
+/-- Helper: `intToRing Q` agrees pointwise with `intToQ`. -/
+theorem intToRing_Q_eq (z : Int) : (intToRing Q).toFun z = intToQ.toFun z := by
+  have hNat : ∀ n : Nat, natToRing (R := Q) n = intToQ.toFun (Int.ofNat n) := by
+    intro n; induction n with
+    | zero => rfl
+    | succ n ih =>
+      simp only [natToRing, ih]
+      have h1 : Int.ofNat (n + 1) = CRing.add (Int.ofNat n) CRing.one := by
+        change ((n + 1 : Nat) : Int) = (n : Int) + 1; omega
+      rw [h1, intToQ.map_add, intToQ.map_one]
+  cases z with
+  | ofNat n => exact hNat n
+  | negSucc n =>
+    change CRing.neg (natToRing (R := Q) (n + 1)) = intToQ.toFun (Int.negSucc n)
+    rw [hNat (n + 1)]
+    have h0 : CRing.add (intToQ.toFun (Int.negSucc n)) (intToQ.toFun (Int.ofNat (n + 1))) = CRing.zero := by
+      rw [← intToQ.map_add]
+      have hz : CRing.add (Int.negSucc n) (Int.ofNat (n + 1)) = CRing.zero := by
+        change Int.negSucc n + Int.ofNat (n + 1) = 0
+        rw [Int.negSucc_eq, Int.ofNat_eq_natCast]; omega
+      rw [hz, intToQ.map_zero]
+    exact (CRing.eq_neg_of_add_eq_zero h0).symm
+
+theorem liftInt_Q_eq {d0 d1 d2 : Nat} (T : Tensor3 Int d0 d1 d2) :
+    liftInt Q T = mapTensor intToQ T := by
+  funext a b c; exact intToRing_Q_eq (T a b c)
+
 /-- Fast sparse row lookup and dot product over `F3` (turns `O(M³)` kernel checks into `O(M · nnz)`!). -/
 def lookupF3 {k : Nat} : List (Fin k × F3) → Fin k → F3
   | [], _ => CRing.zero
@@ -641,6 +668,222 @@ theorem rankGE_sparse_koszul_m1_F3 {d0 d2 M : Nat} (T : Tensor3 Int d0 3 d2)
     rw [← of_decide_eq_true (hp k)]
   rw [hFun]
   exact checkSparseMatInvF3_sound hInv p q
+
+/-! ### Fast Sparse Scaled-Integer (`M * N = D • I`) Flattening & Koszul `K₁` Bridges over `Q` -/
+
+/-- Sparse lookup and dot product over `Int` for fast kernel-checked rational right inverses. -/
+def lookupInt {k : Nat} : List (Fin k × Int) → Fin k → Int
+  | [], _ => 0
+  | (p, v) :: rest, q => if q = p then v else lookupInt rest q
+
+def sumSparseInt {k : Nat} : List (Fin k × Int) → (Fin k → Int) → Int
+  | [], _ => 0
+  | (p, v) :: rest, g => v * g p + sumSparseInt rest g
+
+def keysNodupInt {k : Nat} : List (Fin k × Int) → Bool
+  | [] => true
+  | (p, _) :: rest => rest.all (fun e => decide (e.1 ≠ p)) && keysNodupInt rest
+
+private theorem lookupInt_not_mem {k : Nat} (l : List (Fin k × Int)) (p0 : Fin k)
+    (h : l.all (fun e => decide (e.1 ≠ p0)) = true) :
+    lookupInt l p0 = 0 := by
+  induction l with
+  | nil => rfl
+  | cons e rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [lookupInt, h.1.symm, ↓reduceIte]
+    exact ih h.2
+
+theorem sumSparseInt_eq_sumFin {k : Nat} (l : List (Fin k × Int)) (g : Fin k → Int)
+    (hnd : keysNodupInt l = true) :
+    sumSparseInt l g = CRing.sumFin (fun p => CRing.mul (lookupInt l p) (g p)) := by
+  induction l with
+  | nil =>
+    simp only [sumSparseInt, lookupInt]
+    have h0 : (fun p : Fin k => CRing.mul (0 : Int) (g p)) = fun _ => (CRing.zero : Int) := by
+      funext p; exact CRing.zero_mul _
+    rw [h0, CRing.sumFin_zero]
+    rfl
+  | cons e rest ih =>
+    rcases e with ⟨p0, v⟩
+    simp only [keysNodupInt, Bool.and_eq_true] at hnd
+    change CRing.add (CRing.mul v (g p0)) (sumSparseInt rest g) = _
+    rw [ih hnd.2]
+    have hSplit : (fun p : Fin k => CRing.mul (lookupInt ((p0, v) :: rest) p) (g p)) =
+                  (fun p : Fin k => CRing.add (if p = p0 then CRing.mul v (g p0) else CRing.zero)
+                                              (CRing.mul (lookupInt rest p) (g p))) := by
+      funext p
+      by_cases h : p = p0
+      · subst h
+        simp only [lookupInt, ↓reduceIte, lookupInt_not_mem rest p hnd.1]
+        change CRing.mul v (g p) = CRing.add (CRing.mul v (g p)) (CRing.mul (CRing.zero : Int) (g p))
+        rw [CRing.zero_mul, CRing.add_zero]
+      · simp only [lookupInt, h, ↓reduceIte, CRing.zero_add]
+    rw [hSplit, CRing.sumFin_add, sumFin_ite_eq p0]
+
+/-- Fast sparse scaled-integer inverse check: `M * N = D • I` over `Int`. -/
+def checkSparseMatInvScaledInt {k : Nat} (D : Int)
+    (rowM : Fin k → List (Fin k × Int)) (colN : Fin k → List (Fin k × Int)) : Bool :=
+  (allFin k fun i => keysNodupInt (rowM i)) &&
+  (allFin k fun i => allFin k fun j =>
+    decide (sumSparseInt (rowM i) (fun p => lookupInt (colN j) p) = if i = j then D else 0))
+
+/-- If `M * N = D • I` over `Int` with `D > 0`, then `M` has right inverse `(1/D) • N` over `Q`. -/
+theorem checkSparseMatInvScaledInt_sound_Q {k : Nat} {D : Int} (hD : 0 < D)
+    {rowM colN : Fin k → List (Fin k × Int)}
+    (h : checkSparseMatInvScaledInt D rowM colN = true) :
+    ∀ i j : Fin k,
+      CRing.sumFin (fun p =>
+        CRing.mul (intToQ.toFun (lookupInt (rowM i) p))
+                  (CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN j) p)))) =
+      kron (R := Q) i j := by
+  unfold checkSparseMatInvScaledInt at h
+  rw [Bool.and_eq_true, allFin_iff, allFin_iff] at h
+  intro i j
+  have hi := h.2 i; rw [allFin_iff] at hi
+  have hInt : CRing.sumFin (fun p => CRing.mul (lookupInt (rowM i) p) (lookupInt (colN j) p)) =
+      if i = j then D else 0 := by
+    rw [← sumSparseInt_eq_sumFin (rowM i) (fun p => lookupInt (colN j) p) (h.1 i)]
+    exact of_decide_eq_true (hi j)
+  have hFun : (fun p : Fin k =>
+      CRing.mul (intToQ.toFun (lookupInt (rowM i) p))
+                (CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN j) p)))) =
+      (fun p : Fin k =>
+        CRing.mul (Q.mk 1 D hD)
+                  (intToQ.toFun (CRing.mul (lookupInt (rowM i) p) (lookupInt (colN j) p)))) := by
+    funext p
+    rw [intToQ.map_mul, ← CRing.mul_assoc, CRing.mul_comm (intToQ.toFun (lookupInt (rowM i) p)) (Q.mk 1 D hD),
+        CRing.mul_assoc]
+  rw [hFun, ← CRing.sumFin_mul_left, ← ringHom_sumFin intToQ, hInt]
+  by_cases hij : i = j
+  · simp only [hij, ↓reduceIte, kron]
+    exact q_inv_ofInt_pos D hD
+  · simp only [hij, ↓reduceIte, kron]
+    change CRing.mul (Q.mk 1 D hD) (intToQ.toFun (CRing.zero : Int)) = CRing.zero
+    rw [intToQ.map_zero, CRing.mul_zero]
+
+private theorem ringHom_map_neg {R S : Type} [CRing R] [CRing S] (φ : RingHom R S) (x : R) :
+    φ.toFun (CRing.neg x) = CRing.neg (φ.toFun x) := by
+  have h : CRing.add (φ.toFun (CRing.neg x)) (φ.toFun x) = CRing.zero := by
+    rw [← φ.map_add, CRing.add_left_neg, φ.map_zero]
+  exact CRing.eq_neg_of_add_eq_zero h
+
+private theorem koszulK1_m0_mapTensor {R S : Type} [CRing R] [CRing S] {d1 d2 : Nat}
+    (φ : RingHom R S) (T : Tensor3 R 3 d1 d2) (i : Fin 3) (b : Fin d1) (j : Fin 3) (c : Fin d2) :
+    φ.toFun (koszulK1_m0 T i b j c) = koszulK1_m0 (mapTensor φ T) i b j c := by
+  rcases i with ⟨iv, hi⟩
+  rcases j with ⟨jv, hj⟩
+  match iv, jv with
+  | 0, 0 => exact φ.map_zero
+  | 0, 1 => exact ringHom_map_neg φ _
+  | 0, 2 => rfl
+  | 1, 0 => rfl
+  | 1, 1 => exact φ.map_zero
+  | 1, 2 => exact ringHom_map_neg φ _
+  | 2, 0 => exact ringHom_map_neg φ _
+  | 2, 1 => rfl
+  | 2, 2 => exact φ.map_zero
+  | _ + 3, _ => omega
+  | _, _ + 3 => omega
+
+/-- Fast sparse scaled-integer mode-2 flattening lower bound directly over `Q`. -/
+def checkSparseFlatM2Int {d0 d1 d2 k : Nat} (T : Tensor3 Int d0 d1 d2) (D : Int)
+    (rowC : Fin k → Fin d2) (colA : Fin k → Fin d0) (colB : Fin k → Fin d1)
+    (rowM colN : Fin k → List (Fin k × Int)) : Bool :=
+  (allFin k fun i => allFin k fun p =>
+    decide (lookupInt (rowM i) p = T (colA p) (colB p) (rowC i))) &&
+  checkSparseMatInvScaledInt D rowM colN
+
+theorem rankGE_sparse_flat_m2_Q {d0 d1 d2 k : Nat} (T : Tensor3 Int d0 d1 d2) (D : Int)
+    (hD : 0 < D) (rowC : Fin k → Fin d2) (colA : Fin k → Fin d0) (colB : Fin k → Fin d1)
+    (rowM colN : Fin k → List (Fin k × Int))
+    (hCheck : checkSparseFlatM2Int T D rowC colA colB rowM colN = true) :
+    RankGE Q (mapTensor intToQ T) k := by
+  unfold checkSparseFlatM2Int at hCheck
+  rw [Bool.and_eq_true, allFin_iff] at hCheck
+  obtain ⟨hM, hInv⟩ := hCheck
+  apply flattening_rank_lb_m2 rowC colA colB
+    (fun p j => CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN j) p)))
+  intro i j
+  have hFun : (fun p =>
+      CRing.mul (mapTensor intToQ T (colA p) (colB p) (rowC i))
+                (CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN j) p)))) =
+      (fun p =>
+        CRing.mul (intToQ.toFun (lookupInt (rowM i) p))
+                  (CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN j) p)))) := by
+    funext p
+    have hi := hM i; rw [allFin_iff] at hi
+    unfold mapTensor
+    rw [← of_decide_eq_true (hi p)]
+  rw [hFun]
+  exact checkSparseMatInvScaledInt_sound_Q hD hInv i j
+
+/-- Fast sparse scaled-integer Koszul `K₁` (mode 0, dim 3) lower bound directly over `Q`. -/
+def checkSparseKoszulM0Int {d1 d2 M : Nat} (T : Tensor3 Int 3 d1 d2) (D : Int)
+    (rI : Fin M → Fin 3) (rB : Fin M → Fin d1)
+    (cJ : Fin M → Fin 3) (cC : Fin M → Fin d2)
+    (rowM colN : Fin M → List (Fin M × Int)) : Bool :=
+  (allFin M fun p => allFin M fun k =>
+    decide (lookupInt (rowM p) k = koszulK1_m0 T (rI p) (rB p) (cJ k) (cC k))) &&
+  checkSparseMatInvScaledInt D rowM colN
+
+theorem rankGE_sparse_koszul_m0_Q {d1 d2 M : Nat} (T : Tensor3 Int 3 d1 d2) (D : Int)
+    (hD : 0 < D) (rI : Fin M → Fin 3) (rB : Fin M → Fin d1)
+    (cJ : Fin M → Fin 3) (cC : Fin M → Fin d2)
+    (rowM colN : Fin M → List (Fin M × Int))
+    (hCheck : checkSparseKoszulM0Int T D rI rB cJ cC rowM colN = true) :
+    RankGE Q (mapTensor intToQ T) ((M + 1) / 2) := by
+  unfold checkSparseKoszulM0Int at hCheck
+  rw [Bool.and_eq_true, allFin_iff] at hCheck
+  obtain ⟨hM, hInv⟩ := hCheck
+  apply koszul_k1_rank_lb_m0 rI rB cJ cC
+    (fun k q => CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN q) k)))
+  intro p q
+  have hFun : (fun k =>
+      CRing.mul (koszulK1_m0 (mapTensor intToQ T) (rI p) (rB p) (cJ k) (cC k))
+                (CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN q) k)))) =
+      (fun k =>
+        CRing.mul (intToQ.toFun (lookupInt (rowM p) k))
+                  (CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN q) k)))) := by
+    funext k
+    have hp := hM p; rw [allFin_iff] at hp
+    rw [← koszulK1_m0_mapTensor intToQ T, ← of_decide_eq_true (hp k)]
+  rw [hFun]
+  exact checkSparseMatInvScaledInt_sound_Q hD hInv p q
+
+/-- Fast sparse scaled-integer Koszul `K₁` (mode 1, dim 3) lower bound directly over `Q`. -/
+def checkSparseKoszulM1Int {d0 d2 M : Nat} (T : Tensor3 Int d0 3 d2) (D : Int)
+    (rI : Fin M → Fin 3) (rA : Fin M → Fin d0)
+    (cJ : Fin M → Fin 3) (cC : Fin M → Fin d2)
+    (rowM colN : Fin M → List (Fin M × Int)) : Bool :=
+  (allFin M fun p => allFin M fun k =>
+    decide (lookupInt (rowM p) k = koszulK1_m0 (swap01 T) (rI p) (rA p) (cJ k) (cC k))) &&
+  checkSparseMatInvScaledInt D rowM colN
+
+theorem rankGE_sparse_koszul_m1_Q {d0 d2 M : Nat} (T : Tensor3 Int d0 3 d2) (D : Int)
+    (hD : 0 < D) (rI : Fin M → Fin 3) (rA : Fin M → Fin d0)
+    (cJ : Fin M → Fin 3) (cC : Fin M → Fin d2)
+    (rowM colN : Fin M → List (Fin M × Int))
+    (hCheck : checkSparseKoszulM1Int T D rI rA cJ cC rowM colN = true) :
+    RankGE Q (mapTensor intToQ T) ((M + 1) / 2) := by
+  unfold checkSparseKoszulM1Int at hCheck
+  rw [Bool.and_eq_true, allFin_iff] at hCheck
+  obtain ⟨hM, hInv⟩ := hCheck
+  apply koszul_k1_rank_lb_m1 rI rA cJ cC
+    (fun k q => CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN q) k)))
+  intro p q
+  have hFun : (fun k =>
+      CRing.mul (koszulK1_m0 (swap01 (mapTensor intToQ T)) (rI p) (rA p) (cJ k) (cC k))
+                (CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN q) k)))) =
+      (fun k =>
+        CRing.mul (intToQ.toFun (lookupInt (rowM p) k))
+                  (CRing.mul (Q.mk 1 D hD) (intToQ.toFun (lookupInt (colN q) k)))) := by
+    funext k
+    have hp := hM p; rw [allFin_iff] at hp
+    have hSwap : swap01 (mapTensor intToQ T) = mapTensor intToQ (swap01 T) := rfl
+    rw [hSwap, ← koszulK1_m0_mapTensor intToQ (swap01 T), ← of_decide_eq_true (hp k)]
+  rw [hFun]
+  exact checkSparseMatInvScaledInt_sound_Q hD hInv p q
 
 /-- Fast sparse dot-product lookup over `F3` (`M` and `N` as `Array (Array F3)` or `Fin k → Fin k → F3`). -/
 def checkMatInvF3 {k : Nat} (M N : Fin k → Fin k → F3) : Bool :=
