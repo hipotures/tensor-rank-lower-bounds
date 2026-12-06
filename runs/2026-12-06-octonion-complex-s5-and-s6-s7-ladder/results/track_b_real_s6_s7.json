@@ -1,0 +1,1055 @@
+{
+    "total_elapsed_s": 524.3279478549957,
+    "S_6": {
+        "sharpest_surviving_diag": {
+            "max_sphere_sigma_dplus1_Dplus": 3.0689442675903086e-5,
+            "err_UA0": 3.7174883748450715e-5,
+            "sigma_min_A0": 0.14710192716112344,
+            "ratio_s_dplus1_to_s1_E": 1.9133769094479435e-8,
+            "r": 19,
+            "err_UE": 0.00012862612704573755,
+            "pencil_m_points": 2,
+            "cond_A0": 5738.140687708971,
+            "d": 11,
+            "E_shape": [
+                19,
+                40
+            ],
+            "sigma_d_E": 1.728185487256014,
+            "k": 6,
+            "sigma_dplus1_E": 3.9640732787484094e-5,
+            "max_sphere_sigma_dplus1_rel": 2.3358031560137293e-8,
+            "pencil_n_samples": 2000
+        },
+        "metas": {
+            "S_6_R_r18": {
+                "sweep_wall_s": 34.89263105392456,
+                "total_starts": 400,
+                "agg_starts_per_sec": 11.46373855791565,
+                "worker_rss_mb_min": 547.40625,
+                "worker_rss_mb_mean": 550.597900390625,
+                "worker_rss_mb_max": 553.8515625,
+                "n_workers": 16
+            },
+            "S_6_R_r19": {
+                "sweep_wall_s": 36.89463210105896,
+                "total_starts": 400,
+                "agg_starts_per_sec": 10.841685557518247,
+                "worker_rss_mb_min": 548.71875,
+                "worker_rss_mb_mean": 550.649658203125,
+                "worker_rss_mb_max": 552.53125,
+                "n_workers": 16
+            },
+            "S_6_R_r20": {
+                "sweep_wall_s": 34.03869700431824,
+                "total_starts": 400,
+                "agg_starts_per_sec": 11.751331137888592,
+                "worker_rss_mb_min": 549.68359375,
+                "worker_rss_mb_mean": 551.31103515625,
+                "worker_rss_mb_max": 554.4140625,
+                "n_workers": 16
+            },
+            "S_6_R_r17": {
+                "sweep_wall_s": 29.31075096130371,
+                "total_starts": 400,
+                "agg_starts_per_sec": 13.646869728042219,
+                "worker_rss_mb_min": 547.625,
+                "worker_rss_mb_mean": 549.44580078125,
+                "worker_rss_mb_max": 551.25390625,
+                "n_workers": 16
+            }
+        },
+        "targets": {
+            "S_6_R_r18": {
+                "best_overall_seed": 718012,
+                "name": "S_6_R_r18",
+                "field": "real",
+                "r": 18,
+                "unreg_hits": 0,
+                "best_unreg_res": 0.11835407263714591,
+                "median_hom_res": 1.0124434499000108,
+                "best_overall_regime": "homotopy",
+                "best_overall_res": 0.034102664020259056,
+                "n_unreg": 200,
+                "continuation_top3": [
+                    {
+                        "rank_idx": 1,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 87.6653033790061,
+                                "res_norm": 0.03410266402035773,
+                                "extra_iters": 0,
+                                "bal_max_col": 22.429261924234424,
+                                "res_times_norm3": 22975.84679444756
+                            },
+                            {
+                                "bal_max_norm": 136.04490054818845,
+                                "res_norm": 0.017577189833776534,
+                                "extra_iters": 500,
+                                "bal_max_col": 34.89914097968742,
+                                "res_times_norm3": 44258.45463253613
+                            },
+                            {
+                                "bal_max_norm": 170.99602902071055,
+                                "res_norm": 0.012460525468975503,
+                                "extra_iters": 1000,
+                                "bal_max_col": 43.90806811029849,
+                                "res_times_norm3": 62300.91603964892
+                            },
+                            {
+                                "bal_max_norm": 199.99638810172934,
+                                "res_norm": 0.00984123029937138,
+                                "extra_iters": 1500,
+                                "bal_max_col": 51.3832223266825,
+                                "res_times_norm3": 78725.57700927871
+                            },
+                            {
+                                "bal_max_norm": 225.22667095239692,
+                                "res_norm": 0.008230532889609912,
+                                "extra_iters": 2000,
+                                "bal_max_col": 57.8865962038012,
+                                "res_times_norm3": 94034.54068918244
+                            }
+                        ],
+                        "seed": 718012
+                    },
+                    {
+                        "rank_idx": 2,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 279.60978158131485,
+                                "res_norm": 0.07913649168343381,
+                                "extra_iters": 0,
+                                "bal_max_col": 67.08497531995492,
+                                "res_times_norm3": 1.7299512853406e6
+                            },
+                            {
+                                "bal_max_norm": 434.18982662807485,
+                                "res_norm": 0.05645829092738852,
+                                "extra_iters": 500,
+                                "bal_max_col": 104.13702780275167,
+                                "res_times_norm3": 4.621326550265267e6
+                            },
+                            {
+                                "bal_max_norm": 504.30148667717947,
+                                "res_norm": 0.05040385191416909,
+                                "extra_iters": 1000,
+                                "bal_max_col": 120.93962537800078,
+                                "res_times_norm3": 6.464493041655576e6
+                            },
+                            {
+                                "bal_max_norm": 550.2197524319201,
+                                "res_norm": 0.047187484098432445,
+                                "extra_iters": 1500,
+                                "bal_max_col": 131.9457690484511,
+                                "res_times_norm3": 7.860231806974534e6
+                            },
+                            {
+                                "bal_max_norm": 585.0962551290387,
+                                "res_norm": 0.045045050894773314,
+                                "extra_iters": 2000,
+                                "bal_max_col": 140.30410797093649,
+                                "res_times_norm3": 9.02254459493122e6
+                            }
+                        ],
+                        "seed": 718011
+                    },
+                    {
+                        "rank_idx": 3,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 50.0073808432759,
+                                "res_norm": 0.08109104550169739,
+                                "extra_iters": 0,
+                                "bal_max_col": 13.226881850491475,
+                                "res_times_norm3": 10140.870252616907
+                            },
+                            {
+                                "bal_max_norm": 102.04703263797232,
+                                "res_norm": 0.027174420516054287,
+                                "extra_iters": 500,
+                                "bal_max_col": 26.291136112175984,
+                                "res_times_norm3": 28877.622423108613
+                            },
+                            {
+                                "bal_max_norm": 139.48967263831832,
+                                "res_norm": 0.016934905491129793,
+                                "extra_iters": 1000,
+                                "bal_max_col": 35.88092845047265,
+                                "res_times_norm3": 45963.06087197849
+                            },
+                            {
+                                "bal_max_norm": 170.16707397191308,
+                                "res_norm": 0.01255740746732487,
+                                "extra_iters": 1500,
+                                "bal_max_col": 43.76337893939826,
+                                "res_times_norm3": 61876.619694911875
+                            },
+                            {
+                                "bal_max_norm": 196.47847254136667,
+                                "res_norm": 0.010109795463243405,
+                                "extra_iters": 2000,
+                                "bal_max_col": 50.53195807850933,
+                                "res_times_norm3": 76680.91541019846
+                            }
+                        ],
+                        "seed": 718123
+                    }
+                ],
+                "tensor": "S_6",
+                "hom_hits": 0,
+                "n_hom": 200,
+                "best_overall_bal_norm": 87.6653033790061,
+                "median_unreg_res": 1.4142484081117748,
+                "best_hom_res": 0.034102664020259056,
+                "classification": "REAL BORDER-RANK SWAMP"
+            },
+            "S_6_R_r19": {
+                "best_overall_seed": 719099,
+                "name": "S_6_R_r19",
+                "field": "real",
+                "r": 19,
+                "unreg_hits": 0,
+                "best_unreg_res": 0.002462173479998775,
+                "median_hom_res": 0.0016693637801166753,
+                "best_overall_regime": "homotopy",
+                "best_overall_res": 0.0013604147794238507,
+                "n_unreg": 200,
+                "continuation_top3": [
+                    {
+                        "rank_idx": 1,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 30.809687347569575,
+                                "res_norm": 0.0013604147793854317,
+                                "extra_iters": 0,
+                                "bal_max_col": 11.99544887000435,
+                                "res_times_norm3": 39.786269029523986
+                            },
+                            {
+                                "bal_max_norm": 48.17455377437355,
+                                "res_norm": 0.0003339281139275869,
+                                "extra_iters": 500,
+                                "bal_max_col": 19.11975989990134,
+                                "res_times_norm3": 37.334134382335435
+                            },
+                            {
+                                "bal_max_norm": 60.6794437899266,
+                                "res_norm": 0.00016352178387792388,
+                                "extra_iters": 1000,
+                                "bal_max_col": 24.244355808758527,
+                                "res_times_norm3": 36.534266291300284
+                            },
+                            {
+                                "bal_max_norm": 68.95225560717185,
+                                "res_norm": 0.00011034444130301133,
+                                "extra_iters": 1500,
+                                "bal_max_col": 27.634084290943218,
+                                "res_times_norm3": 36.17394658951006
+                            },
+                            {
+                                "bal_max_norm": 73.47716452457806,
+                                "res_norm": 9.08020572604412e-5,
+                                "extra_iters": 2000,
+                                "bal_max_col": 29.48773821860762,
+                                "res_times_norm3": 36.02075852822315
+                            }
+                        ],
+                        "seed": 719099
+                    },
+                    {
+                        "rank_idx": 2,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 30.8097097318322,
+                                "res_norm": 0.001360421994883843,
+                                "extra_iters": 0,
+                                "bal_max_col": 11.995383158290727,
+                                "res_times_norm3": 39.78656677042067
+                            },
+                            {
+                                "bal_max_norm": 48.17444932336953,
+                                "res_norm": 0.0003339304385269282,
+                                "extra_iters": 500,
+                                "bal_max_col": 19.11972757730205,
+                                "res_times_norm3": 37.33415143700102
+                            },
+                            {
+                                "bal_max_norm": 60.62406333963377,
+                                "res_norm": 0.00016398262988440135,
+                                "extra_iters": 1000,
+                                "bal_max_col": 24.221818750965323,
+                                "res_times_norm3": 36.53700732017374
+                            },
+                            {
+                                "bal_max_norm": 68.84764164284617,
+                                "res_norm": 0.00011092674254107767,
+                                "extra_iters": 1500,
+                                "bal_max_col": 27.59188993928039,
+                                "res_times_norm3": 36.199574385775406
+                            },
+                            {
+                                "bal_max_norm": 73.16631815015332,
+                                "res_norm": 9.197102587673842e-5,
+                                "extra_iters": 2000,
+                                "bal_max_col": 29.361605749457535,
+                                "res_times_norm3": 36.0233945099743
+                            }
+                        ],
+                        "seed": 719173
+                    },
+                    {
+                        "rank_idx": 3,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 30.809673298165414,
+                                "res_norm": 0.0013604244097384134,
+                                "extra_iters": 0,
+                                "bal_max_col": 11.995388000898512,
+                                "res_times_norm3": 39.786496247142814
+                            },
+                            {
+                                "bal_max_norm": 48.17449247244558,
+                                "res_norm": 0.0003339294839125727,
+                                "extra_iters": 500,
+                                "bal_max_col": 19.119757619093136,
+                                "res_times_norm3": 37.33414502762586
+                            },
+                            {
+                                "bal_max_norm": 60.62396435957459,
+                                "res_norm": 0.00016398348723503788,
+                                "extra_iters": 1000,
+                                "bal_max_col": 24.221648304729506,
+                                "res_times_norm3": 36.537019385641486
+                            },
+                            {
+                                "bal_max_norm": 68.69819888624713,
+                                "res_norm": 0.00011160319237648225,
+                                "extra_iters": 1500,
+                                "bal_max_col": 27.53031162883893,
+                                "res_times_norm3": 36.18367471890284
+                            },
+                            {
+                                "bal_max_norm": 73.2516705024258,
+                                "res_norm": 9.166166652624224e-5,
+                                "extra_iters": 2000,
+                                "bal_max_col": 29.395890513375296,
+                                "res_times_norm3": 36.028016141682876
+                            }
+                        ],
+                        "seed": 719094
+                    }
+                ],
+                "tensor": "S_6",
+                "hom_hits": 0,
+                "n_hom": 200,
+                "best_overall_bal_norm": 30.809687347569575,
+                "median_unreg_res": 0.12693489172837802,
+                "best_hom_res": 0.0013604147794238507,
+                "classification": "REAL BORDER-RANK SWAMP"
+            },
+            "S_6_R_r20": {
+                "best_overall_seed": 720080,
+                "double64_iters": 7,
+                "name": "S_6_R_r20",
+                "field": "real",
+                "r": 20,
+                "unreg_hits": 2,
+                "best_unreg_res": 1.0565170943633982e-14,
+                "median_hom_res": 2.166585150956285e-13,
+                "best_overall_regime": "homotopy",
+                "bigfloat_res": 4.778867032428443e-115,
+                "best_overall_res": 2.7859206923276347e-15,
+                "n_unreg": 200,
+                "tensor": "S_6",
+                "bigfloat_xnorm": 10.457936795583398,
+                "hom_hits": 109,
+                "n_hom": 200,
+                "best_overall_bal_norm": 6.037892624098167,
+                "median_unreg_res": 0.045270682453870205,
+                "best_hom_res": 2.7859206923276347e-15,
+                "double64_res": 1.0854209420941737e-30,
+                "classification": "REAL EXACT SOLUTION"
+            },
+            "S_6_R_r17": {
+                "best_overall_seed": 717081,
+                "name": "S_6_R_r17",
+                "field": "real",
+                "r": 17,
+                "unreg_hits": 0,
+                "best_unreg_res": 1.416733731463247,
+                "median_hom_res": 1.978046217980538,
+                "best_overall_regime": "homotopy",
+                "best_overall_res": 1.4149457329218618,
+                "n_unreg": 200,
+                "continuation_top3": [
+                    {
+                        "rank_idx": 1,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 79.76326103638948,
+                                "res_norm": 1.414945732921868,
+                                "extra_iters": 0,
+                                "bal_max_col": 24.180949232518664,
+                                "res_times_norm3": 718039.7512503627
+                            },
+                            {
+                                "bal_max_norm": 106.57902088352219,
+                                "res_norm": 1.4145127965330926,
+                                "extra_iters": 500,
+                                "bal_max_col": 32.26067915442411,
+                                "res_times_norm3": 1.712466400598198e6
+                            },
+                            {
+                                "bal_max_norm": 125.70562558130054,
+                                "res_norm": 1.4143939726849555,
+                                "extra_iters": 1000,
+                                "bal_max_col": 37.98668236210209,
+                                "res_times_norm3": 2.8095355904996344e6
+                            },
+                            {
+                                "bal_max_norm": 142.02770376776527,
+                                "res_norm": 1.414337902785106,
+                                "extra_iters": 1500,
+                                "bal_max_col": 42.85587154000657,
+                                "res_times_norm3": 4.0520274345564405e6
+                            },
+                            {
+                                "bal_max_norm": 156.57205692092842,
+                                "res_norm": 1.41430592415107,
+                                "extra_iters": 2000,
+                                "bal_max_col": 47.184456617910456,
+                                "res_times_norm3": 5.428578616160523e6
+                            }
+                        ],
+                        "seed": 717081
+                    },
+                    {
+                        "rank_idx": 2,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 80.07780565299616,
+                                "res_norm": 1.4149831738979923,
+                                "extra_iters": 0,
+                                "bal_max_col": 23.574972696679012,
+                                "res_times_norm3": 726587.2403656064
+                            },
+                            {
+                                "bal_max_norm": 123.04646357652842,
+                                "res_norm": 1.4144210436299551,
+                                "extra_iters": 500,
+                                "bal_max_col": 36.47341403407774,
+                                "res_times_norm3": 2.6350333620902e6
+                            },
+                            {
+                                "bal_max_norm": 142.16294192813987,
+                                "res_norm": 1.4143467052789027,
+                                "extra_iters": 1000,
+                                "bal_max_col": 42.31394483589064,
+                                "res_times_norm3": 4.063638719203701e6
+                            },
+                            {
+                                "bal_max_norm": 155.03643273301725,
+                                "res_norm": 1.414315553392513,
+                                "extra_iters": 1500,
+                                "bal_max_col": 46.26633061411473,
+                                "res_times_norm3": 5.270449040377292e6
+                            },
+                            {
+                                "bal_max_norm": 165.04154372959337,
+                                "res_norm": 1.4142976896325938,
+                                "extra_iters": 2000,
+                                "bal_max_col": 49.34418412705772,
+                                "res_times_norm3": 6.358002048416677e6
+                            }
+                        ],
+                        "seed": 717097
+                    },
+                    {
+                        "rank_idx": 3,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 77.61210681038902,
+                                "res_norm": 1.4150081459185404,
+                                "extra_iters": 0,
+                                "bal_max_col": 23.68416388726623,
+                                "res_times_norm3": 661526.6703838108
+                            },
+                            {
+                                "bal_max_norm": 107.42059386090374,
+                                "res_norm": 1.4145051957374737,
+                                "extra_iters": 500,
+                                "bal_max_col": 32.60181651184379,
+                                "res_times_norm3": 1.7533442522422199e6
+                            },
+                            {
+                                "bal_max_norm": 128.19641727004273,
+                                "res_norm": 1.4143836037913173,
+                                "extra_iters": 1000,
+                                "bal_max_col": 38.79085132580428,
+                                "res_times_norm3": 2.979853253703905e6
+                            },
+                            {
+                                "bal_max_norm": 145.38374814879361,
+                                "res_norm": 1.4143292558072702,
+                                "extra_iters": 1500,
+                                "bal_max_col": 43.89777304639474,
+                                "res_times_norm3": 4.346083926972519e6
+                            },
+                            {
+                                "bal_max_norm": 160.67095113554183,
+                                "res_norm": 1.4142988984066178,
+                                "extra_iters": 2000,
+                                "bal_max_col": 48.43222833283058,
+                                "res_times_norm3": 5.866151797413477e6
+                            }
+                        ],
+                        "seed": 717006
+                    }
+                ],
+                "tensor": "S_6",
+                "hom_hits": 0,
+                "n_hom": 200,
+                "best_overall_bal_norm": 79.76326103638948,
+                "median_unreg_res": 2.000029394708645,
+                "best_hom_res": 1.4149457329218618,
+                "classification": "REAL HARD POSITIVE FLOOR"
+            }
+        }
+    },
+    "S_7": {
+        "sharpest_surviving_diag": {
+            "max_sphere_sigma_dplus1_Dplus": 3.5104493319421787e-6,
+            "err_UA0": 5.053873933803615e-5,
+            "sigma_min_A0": 73.69015466283344,
+            "ratio_s_dplus1_to_s1_E": 1.8851821032822764e-9,
+            "r": 21,
+            "err_UE": 0.00020601418539763108,
+            "pencil_m_points": 2,
+            "cond_A0": 10.632176232615166,
+            "d": 13,
+            "E_shape": [
+                21,
+                48
+            ],
+            "sigma_d_E": 236.81797336697085,
+            "k": 7,
+            "sigma_dplus1_E": 4.509089846856817e-6,
+            "max_sphere_sigma_dplus1_rel": 2.927366157227896e-9,
+            "pencil_n_samples": 2000
+        },
+        "metas": {
+            "S_7_R_r20": {
+                "sweep_wall_s": 49.7064151763916,
+                "total_starts": 400,
+                "agg_starts_per_sec": 8.04725101539776,
+                "worker_rss_mb_min": 550.9453125,
+                "worker_rss_mb_mean": 552.55419921875,
+                "worker_rss_mb_max": 554.08984375,
+                "n_workers": 16
+            },
+            "S_7_R_r21": {
+                "sweep_wall_s": 56.25366497039795,
+                "total_starts": 400,
+                "agg_starts_per_sec": 7.110647816644298,
+                "worker_rss_mb_min": 550.0078125,
+                "worker_rss_mb_mean": 552.8193359375,
+                "worker_rss_mb_max": 555.609375,
+                "n_workers": 16
+            },
+            "S_7_R_r19": {
+                "sweep_wall_s": 45.4189031124115,
+                "total_starts": 400,
+                "agg_starts_per_sec": 8.806905772471046,
+                "worker_rss_mb_min": 549.41015625,
+                "worker_rss_mb_mean": 551.24365234375,
+                "worker_rss_mb_max": 553.34765625,
+                "n_workers": 16
+            },
+            "S_7_R_r22": {
+                "sweep_wall_s": 54.14563822746277,
+                "total_starts": 400,
+                "agg_starts_per_sec": 7.387483333738215,
+                "worker_rss_mb_min": 550.24609375,
+                "worker_rss_mb_mean": 552.59033203125,
+                "worker_rss_mb_max": 555.640625,
+                "n_workers": 16
+            }
+        },
+        "targets": {
+            "S_7_R_r20": {
+                "best_overall_seed": 820145,
+                "name": "S_7_R_r20",
+                "field": "real",
+                "r": 20,
+                "unreg_hits": 0,
+                "best_unreg_res": 0.46712755753082463,
+                "median_hom_res": 1.4142149919547977,
+                "best_overall_regime": "homotopy",
+                "best_overall_res": 0.04973916360288436,
+                "n_unreg": 200,
+                "continuation_top3": [
+                    {
+                        "rank_idx": 1,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 319.9833105300544,
+                                "res_norm": 0.04973916360062957,
+                                "extra_iters": 0,
+                                "bal_max_col": 73.73390317901092,
+                                "res_times_norm3": 1.629597913216498e6
+                            },
+                            {
+                                "bal_max_norm": 464.4718440710467,
+                                "res_norm": 0.03426961303703312,
+                                "extra_iters": 500,
+                                "bal_max_col": 106.95283998830706,
+                                "res_times_norm3": 3.4338978996573985e6
+                            },
+                            {
+                                "bal_max_norm": 523.3586974342879,
+                                "res_norm": 0.03041374382243794,
+                                "extra_iters": 1000,
+                                "bal_max_col": 120.48766714956739,
+                                "res_times_norm3": 4.359816605537256e6
+                            },
+                            {
+                                "bal_max_norm": 561.6271358075875,
+                                "res_norm": 0.028342218223551513,
+                                "extra_iters": 1500,
+                                "bal_max_col": 129.27318725834112,
+                                "res_times_norm3": 5.020859714700365e6
+                            },
+                            {
+                                "bal_max_norm": 590.6374962122857,
+                                "res_norm": 0.026949142312198308,
+                                "extra_iters": 2000,
+                                "bal_max_col": 135.92860179681605,
+                                "res_times_norm3": 5.552748340351097e6
+                            }
+                        ],
+                        "seed": 820145
+                    },
+                    {
+                        "rank_idx": 2,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 119.5748786008608,
+                                "res_norm": 0.18240821441130275,
+                                "extra_iters": 0,
+                                "bal_max_col": 35.170199542405115,
+                                "res_times_norm3": 311863.2769132422
+                            },
+                            {
+                                "bal_max_norm": 160.89725291666207,
+                                "res_norm": 0.13632542632740272,
+                                "extra_iters": 500,
+                                "bal_max_col": 47.01961689558874,
+                                "res_times_norm3": 567835.7770394756
+                            },
+                            {
+                                "bal_max_norm": 189.75601771702375,
+                                "res_norm": 0.11581168811048734,
+                                "extra_iters": 1000,
+                                "bal_max_col": 55.31598663240477,
+                                "res_times_norm3": 791296.1718204118
+                            },
+                            {
+                                "bal_max_norm": 213.38864883414894,
+                                "res_norm": 0.10309058200045515,
+                                "extra_iters": 1500,
+                                "bal_max_col": 62.12781119149618,
+                                "res_times_norm3": 1.0016890630219269e6
+                            },
+                            {
+                                "bal_max_norm": 234.600665970339,
+                                "res_norm": 0.09383467513266526,
+                                "extra_iters": 2000,
+                                "bal_max_col": 68.25542791977257,
+                                "res_times_norm3": 1.2115771571912488e6
+                            }
+                        ],
+                        "seed": 820036
+                    },
+                    {
+                        "rank_idx": 3,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 102.36204448874106,
+                                "res_norm": 0.22151320381802492,
+                                "extra_iters": 0,
+                                "bal_max_col": 34.01329734654802,
+                                "res_times_norm3": 237583.60782541547
+                            },
+                            {
+                                "bal_max_norm": 155.55837660991176,
+                                "res_norm": 0.16168212477227176,
+                                "extra_iters": 500,
+                                "bal_max_col": 52.043438259230086,
+                                "res_times_norm3": 608614.3873375062
+                            },
+                            {
+                                "bal_max_norm": 194.56949947668454,
+                                "res_norm": 0.1366396100489383,
+                                "extra_iters": 1000,
+                                "bal_max_col": 65.28318424807554,
+                                "res_times_norm3": 1.0064701498651241e6
+                            },
+                            {
+                                "bal_max_norm": 226.87251380079812,
+                                "res_norm": 0.12172903390350658,
+                                "extra_iters": 1500,
+                                "bal_max_col": 76.25691524578804,
+                                "res_times_norm3": 1.421476959750946e6
+                            },
+                            {
+                                "bal_max_norm": 255.577253515731,
+                                "res_norm": 0.11131409757263383,
+                                "extra_iters": 2000,
+                                "bal_max_col": 86.01558591455378,
+                                "res_times_norm3": 1.85830401943013e6
+                            }
+                        ],
+                        "seed": 820087
+                    }
+                ],
+                "tensor": "S_7",
+                "hom_hits": 0,
+                "n_hom": 200,
+                "best_overall_bal_norm": 319.9833105300544,
+                "median_unreg_res": 1.4613474698825648,
+                "best_hom_res": 0.04973916360288436,
+                "classification": "REAL AMBIGUOUS / SLOW DECAY"
+            },
+            "S_7_R_r21": {
+                "best_overall_seed": 821188,
+                "name": "S_7_R_r21",
+                "field": "real",
+                "r": 21,
+                "unreg_hits": 0,
+                "best_unreg_res": 0.0033638605418344503,
+                "median_hom_res": 0.004289138930714923,
+                "best_overall_regime": "homotopy",
+                "best_overall_res": 0.0015604026889490077,
+                "n_unreg": 200,
+                "continuation_top3": [
+                    {
+                        "rank_idx": 1,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 52.74733398563571,
+                                "res_norm": 0.00156040268893464,
+                                "extra_iters": 0,
+                                "bal_max_col": 18.14472643284193,
+                                "res_times_norm3": 229.00144978379655
+                            },
+                            {
+                                "bal_max_norm": 85.92187803808095,
+                                "res_norm": 0.0003589555511397142,
+                                "extra_iters": 500,
+                                "bal_max_col": 29.568506758692962,
+                                "res_times_norm3": 227.69419425408205
+                            },
+                            {
+                                "bal_max_norm": 100.47917342996097,
+                                "res_norm": 0.00022420366403184207,
+                                "extra_iters": 1000,
+                                "bal_max_col": 34.60565821639603,
+                                "res_times_norm3": 227.4421054912624
+                            },
+                            {
+                                "bal_max_norm": 104.64672333004974,
+                                "res_norm": 0.00019836517389057494,
+                                "extra_iters": 1500,
+                                "bal_max_col": 36.072169402929404,
+                                "res_times_norm3": 227.3224512457674
+                            },
+                            {
+                                "bal_max_norm": 106.73508517997007,
+                                "res_norm": 0.00018680586754090441,
+                                "extra_iters": 2000,
+                                "bal_max_col": 36.8147406022329,
+                                "res_times_norm3": 227.14967316351087
+                            }
+                        ],
+                        "seed": 821188
+                    },
+                    {
+                        "rank_idx": 2,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 53.68205613537202,
+                                "res_norm": 0.0017735789517366787,
+                                "extra_iters": 0,
+                                "bal_max_col": 16.871001323074477,
+                                "res_times_norm3": 274.37083924055196
+                            },
+                            {
+                                "bal_max_norm": 87.07798107852007,
+                                "res_norm": 0.00041555803947154345,
+                                "extra_iters": 500,
+                                "bal_max_col": 27.34802087851181,
+                                "res_times_norm3": 274.3827108325121
+                            },
+                            {
+                                "bal_max_norm": 106.13872089731183,
+                                "res_norm": 0.00022944013389089948,
+                                "extra_iters": 1000,
+                                "bal_max_col": 33.328041780152326,
+                                "res_times_norm3": 274.3411381466376
+                            },
+                            {
+                                "bal_max_norm": 115.02315543094076,
+                                "res_norm": 0.00018027457082083045,
+                                "extra_iters": 1500,
+                                "bal_max_col": 36.11630757829041,
+                                "res_times_norm3": 274.34073800256687
+                            },
+                            {
+                                "bal_max_norm": 120.51772816459666,
+                                "res_norm": 0.0001567246451293428,
+                                "extra_iters": 2000,
+                                "bal_max_col": 37.83989299736188,
+                                "res_times_norm3": 274.3406126776166
+                            }
+                        ],
+                        "seed": 821048
+                    },
+                    {
+                        "rank_idx": 3,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 59.779290377235476,
+                                "res_norm": 0.001773855777436238,
+                                "extra_iters": 0,
+                                "bal_max_col": 17.01542574018156,
+                                "res_times_norm3": 378.94010651527884
+                            },
+                            {
+                                "bal_max_norm": 97.10020554754975,
+                                "res_norm": 0.00041392195890359843,
+                                "extra_iters": 500,
+                                "bal_max_col": 27.63807499783235,
+                                "res_times_norm3": 378.9473849693342
+                            },
+                            {
+                                "bal_max_norm": 116.85975011131809,
+                                "res_norm": 0.000237442148982725,
+                                "extra_iters": 1000,
+                                "bal_max_col": 33.26154017523392,
+                                "res_times_norm3": 378.9244894309665
+                            },
+                            {
+                                "bal_max_norm": 125.75900820000376,
+                                "res_norm": 0.00019051764695704026,
+                                "extra_iters": 1500,
+                                "bal_max_col": 35.795125099152784,
+                                "res_times_norm3": 378.9243548950759
+                            },
+                            {
+                                "bal_max_norm": 131.6536112083746,
+                                "res_norm": 0.00016605583532822014,
+                                "extra_iters": 2000,
+                                "bal_max_col": 37.47292639978009,
+                                "res_times_norm3": 378.924311391619
+                            }
+                        ],
+                        "seed": 821067
+                    }
+                ],
+                "tensor": "S_7",
+                "hom_hits": 0,
+                "n_hom": 200,
+                "best_overall_bal_norm": 52.74733398563571,
+                "median_unreg_res": 0.47475065206036116,
+                "best_hom_res": 0.0015604026889490077,
+                "classification": "REAL BORDER-RANK SWAMP"
+            },
+            "S_7_R_r19": {
+                "best_overall_seed": 819009,
+                "name": "S_7_R_r19",
+                "field": "real",
+                "r": 19,
+                "unreg_hits": 0,
+                "best_unreg_res": 1.4171795834057348,
+                "median_hom_res": 2.0000044343511787,
+                "best_overall_regime": "homotopy",
+                "best_overall_res": 1.4145573773844144,
+                "n_unreg": 200,
+                "continuation_top3": [
+                    {
+                        "rank_idx": 1,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 180.1860519244611,
+                                "res_norm": 1.4145573773822793,
+                                "extra_iters": 0,
+                                "bal_max_col": 48.36255026514869,
+                                "res_times_norm3": 8.275306280384627e6
+                            },
+                            {
+                                "bal_max_norm": 311.1901835631884,
+                                "res_norm": 1.4143260406517721,
+                                "extra_iters": 500,
+                                "bal_max_col": 84.15893196088301,
+                                "res_times_norm3": 4.2621350248391286e7
+                            },
+                            {
+                                "bal_max_norm": 362.14185176438343,
+                                "res_norm": 1.414296185789105,
+                                "extra_iters": 1000,
+                                "bal_max_col": 98.11229905274756,
+                                "res_times_norm3": 6.717018184470777e7
+                            },
+                            {
+                                "bal_max_norm": 392.53037239468574,
+                                "res_norm": 1.4142837079807735,
+                                "extra_iters": 1500,
+                                "bal_max_col": 106.43960028326596,
+                                "res_times_norm3": 8.553745754087743e7
+                            },
+                            {
+                                "bal_max_norm": 415.162275305569,
+                                "res_norm": 1.41427616158093,
+                                "extra_iters": 2000,
+                                "bal_max_col": 112.64585155483206,
+                                "res_times_norm3": 1.0120171481881405e8
+                            }
+                        ],
+                        "seed": 819009
+                    },
+                    {
+                        "rank_idx": 2,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 178.4356084218241,
+                                "res_norm": 1.414564183559388,
+                                "extra_iters": 0,
+                                "bal_max_col": 47.87541364045973,
+                                "res_times_norm3": 8.036505305664197e6
+                            },
+                            {
+                                "bal_max_norm": 311.54560206786795,
+                                "res_norm": 1.414325745422751,
+                                "extra_iters": 500,
+                                "bal_max_col": 84.25133665497937,
+                                "res_times_norm3": 4.27675450771029e7
+                            },
+                            {
+                                "bal_max_norm": 362.29859554881523,
+                                "res_norm": 1.414296091726424,
+                                "extra_iters": 1000,
+                                "bal_max_col": 98.15192752439413,
+                                "res_times_norm3": 6.725743378308879e7
+                            },
+                            {
+                                "bal_max_norm": 392.35426385727044,
+                                "res_norm": 1.4142837551916647,
+                                "extra_iters": 1500,
+                                "bal_max_col": 106.38927536427832,
+                                "res_times_norm3": 8.542238303626953e7
+                            },
+                            {
+                                "bal_max_norm": 414.93029509565963,
+                                "res_norm": 1.414276218539016,
+                                "extra_iters": 2000,
+                                "bal_max_col": 112.57768747554552,
+                                "res_times_norm3": 1.0103216822702321e8
+                            }
+                        ],
+                        "seed": 819110
+                    },
+                    {
+                        "rank_idx": 3,
+                        "regime": "homotopy",
+                        "history": [
+                            {
+                                "bal_max_norm": 143.01935259221918,
+                                "res_norm": 1.4158260895121881,
+                                "extra_iters": 0,
+                                "bal_max_col": 40.799613305235084,
+                                "res_times_norm3": 4.141849691195423e6
+                            },
+                            {
+                                "bal_max_norm": 250.184593727095,
+                                "res_norm": 1.4147323684396416,
+                                "extra_iters": 500,
+                                "bal_max_col": 71.75153152437075,
+                                "res_times_norm3": 2.2154195180994015e7
+                            },
+                            {
+                                "bal_max_norm": 336.6088899388758,
+                                "res_norm": 1.4144990175632468,
+                                "extra_iters": 1000,
+                                "bal_max_col": 96.70568497972278,
+                                "res_times_norm3": 5.394850262420332e7
+                            },
+                            {
+                                "bal_max_norm": 395.64078448724473,
+                                "res_norm": 1.414419814023457,
+                                "extra_iters": 1500,
+                                "bal_max_col": 113.75418756263694,
+                                "res_times_norm3": 8.759543920563217e7
+                            },
+                            {
+                                "bal_max_norm": 432.88223425174687,
+                                "res_norm": 1.4143857055564864,
+                                "extra_iters": 2000,
+                                "bal_max_col": 124.511464582459,
+                                "res_times_norm3": 1.1473004024363981e8
+                            }
+                        ],
+                        "seed": 819106
+                    }
+                ],
+                "tensor": "S_7",
+                "hom_hits": 0,
+                "n_hom": 200,
+                "best_overall_bal_norm": 180.1860519244611,
+                "median_unreg_res": 2.009811274896398,
+                "best_hom_res": 1.4145573773844144,
+                "classification": "REAL HARD POSITIVE FLOOR"
+            },
+            "S_7_R_r22": {
+                "best_overall_seed": 822193,
+                "double64_iters": 24,
+                "name": "S_7_R_r22",
+                "field": "real",
+                "r": 22,
+                "unreg_hits": 0,
+                "best_unreg_res": 0.004935274375540649,
+                "median_hom_res": 0.07190873910176473,
+                "best_overall_regime": "homotopy",
+                "bigfloat_res": 5.440211769021821e-94,
+                "best_overall_res": 3.57170034846674e-15,
+                "n_unreg": 200,
+                "tensor": "S_7",
+                "bigfloat_xnorm": 11.932544555730807,
+                "hom_hits": 29,
+                "n_hom": 200,
+                "best_overall_bal_norm": 6.889257811368386,
+                "median_unreg_res": 0.13320323246069404,
+                "best_hom_res": 3.57170034846674e-15,
+                "double64_res": 6.447871546063294e-31,
+                "classification": "REAL EXACT SOLUTION"
+            }
+        }
+    }
+}

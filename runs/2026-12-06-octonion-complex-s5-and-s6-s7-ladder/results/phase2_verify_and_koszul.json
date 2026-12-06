@@ -1,0 +1,2214 @@
+{
+    "intertwiner_k6": {
+        "pass": true,
+        "k": 6,
+        "expected_nullity": 2,
+        "max_intertwine_err": 1.0275838427618918e-14,
+        "min_abs_det_P": 0.9999999999999998,
+        "observed_nullities_unique": [
+            2
+        ],
+        "max_cond_P": 1.0000000000000024,
+        "n_frames": 20
+    },
+    "G5_verify": {
+        "pass": true,
+        "G5_anti_err": 9.563983780805894e-16,
+        "K_sq_plus_I_err": 1.9302390416741724e-15,
+        "invariance_err": 8.867561026670836e-16,
+        "K_comm_err": 2.619009837745527e-15,
+        "G5_id_err": 5.376501343119785e-16,
+        "Vplus_orthonorm_err": 5.376501343119785e-16,
+        "G5_sq_err": 9.051144629088487e-16
+    },
+    "intertwiner_k7": {
+        "pass": true,
+        "k": 7,
+        "expected_nullity": 1,
+        "max_intertwine_err": 3.673027331765885e-15,
+        "min_abs_det_P": 0.9999999999999999,
+        "observed_nullities_unique": [
+            1
+        ],
+        "max_cond_P": 1.000000000000001,
+        "n_frames": 20
+    },
+    "clifford_k7": {
+        "pass": true,
+        "max_anti_err": 4.522450586296882e-15,
+        "k": 7,
+        "max_id_err": 1.9796861154503622e-15,
+        "max_sq_err": 4.1209293655254885e-15,
+        "n_frames": 100
+    },
+    "koszul_bounds": {
+        "T_O": {
+            "max_border_rank_lb": 13,
+            "modes": {
+                "W_ext:V->U": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            448
+                        ]
+                    }
+                },
+                "V_ext:W->U": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            448
+                        ]
+                    }
+                },
+                "W_ext:U->V": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            448
+                        ]
+                    }
+                },
+                "V_ext:U->W": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:V->W": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:W->V": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 448,
+                        "border_rank_lb": 13,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            448
+                        ]
+                    }
+                }
+            },
+            "best_config": "W_ext:V->U (p=4)"
+        },
+        "S_4": {
+            "max_border_rank_lb": 11,
+            "modes": {
+                "W_ext:V->U": {
+                    "p=1": {
+                        "rank": 32,
+                        "border_rank_lb": 11,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            48,
+                            32
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 32,
+                        "border_rank_lb": 11,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            32,
+                            48
+                        ]
+                    }
+                },
+                "V_ext:W->U": {
+                    "p=1": {
+                        "rank": 32,
+                        "border_rank_lb": 5,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            32
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 264,
+                        "border_rank_lb": 8,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            280
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 112,
+                        "border_rank_lb": 6,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            112
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 224,
+                        "border_rank_lb": 7,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            224
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 60,
+                        "border_rank_lb": 9,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            112
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 176,
+                        "border_rank_lb": 9,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            224
+                        ]
+                    }
+                },
+                "W_ext:U->V": {
+                    "p=1": {
+                        "rank": 32,
+                        "border_rank_lb": 11,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            48,
+                            32
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 32,
+                        "border_rank_lb": 11,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            32,
+                            48
+                        ]
+                    }
+                },
+                "V_ext:U->W": {
+                    "p=1": {
+                        "rank": 60,
+                        "border_rank_lb": 9,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            112,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 224,
+                        "border_rank_lb": 7,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            224,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 176,
+                        "border_rank_lb": 9,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 264,
+                        "border_rank_lb": 8,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            280,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 32,
+                        "border_rank_lb": 5,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            32,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 112,
+                        "border_rank_lb": 6,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            112,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:V->W": {
+                    "p=1": {
+                        "rank": 60,
+                        "border_rank_lb": 9,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            112,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 224,
+                        "border_rank_lb": 7,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            224,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 176,
+                        "border_rank_lb": 9,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 264,
+                        "border_rank_lb": 8,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            280,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 32,
+                        "border_rank_lb": 5,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            32,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 112,
+                        "border_rank_lb": 6,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            112,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:W->V": {
+                    "p=1": {
+                        "rank": 32,
+                        "border_rank_lb": 5,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            32
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 264,
+                        "border_rank_lb": 8,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            280
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 112,
+                        "border_rank_lb": 6,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            112
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 224,
+                        "border_rank_lb": 7,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            224
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 60,
+                        "border_rank_lb": 9,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            112
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 176,
+                        "border_rank_lb": 9,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            224
+                        ]
+                    }
+                }
+            },
+            "best_config": "W_ext:V->U (p=1)"
+        },
+        "S_6": {
+            "max_border_rank_lb": 12,
+            "modes": {
+                "W_ext:V->U": {
+                    "p=1": {
+                        "rank": 48,
+                        "border_rank_lb": 10,
+                        "denom_binom": 5,
+                        "matrix_shape": [
+                            120,
+                            48
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 48,
+                        "border_rank_lb": 10,
+                        "denom_binom": 5,
+                        "matrix_shape": [
+                            48,
+                            120
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 120,
+                        "border_rank_lb": 12,
+                        "denom_binom": 10,
+                        "matrix_shape": [
+                            160,
+                            120
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 120,
+                        "border_rank_lb": 12,
+                        "denom_binom": 10,
+                        "matrix_shape": [
+                            120,
+                            160
+                        ]
+                    }
+                },
+                "V_ext:W->U": {
+                    "p=1": {
+                        "rank": 48,
+                        "border_rank_lb": 7,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            48
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 370,
+                        "border_rank_lb": 11,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            420
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 168,
+                        "border_rank_lb": 8,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            168
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 336,
+                        "border_rank_lb": 10,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            336
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            168
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 216,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            336
+                        ]
+                    }
+                },
+                "W_ext:U->V": {
+                    "p=1": {
+                        "rank": 48,
+                        "border_rank_lb": 10,
+                        "denom_binom": 5,
+                        "matrix_shape": [
+                            120,
+                            48
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 48,
+                        "border_rank_lb": 10,
+                        "denom_binom": 5,
+                        "matrix_shape": [
+                            48,
+                            120
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 120,
+                        "border_rank_lb": 12,
+                        "denom_binom": 10,
+                        "matrix_shape": [
+                            160,
+                            120
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 120,
+                        "border_rank_lb": 12,
+                        "denom_binom": 10,
+                        "matrix_shape": [
+                            120,
+                            160
+                        ]
+                    }
+                },
+                "V_ext:U->W": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            168,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 336,
+                        "border_rank_lb": 10,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            336,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 216,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            336,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 370,
+                        "border_rank_lb": 11,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            420,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 48,
+                        "border_rank_lb": 7,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            48,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 168,
+                        "border_rank_lb": 8,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            168,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:V->W": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            168,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 336,
+                        "border_rank_lb": 10,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            336,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 216,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            336,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 370,
+                        "border_rank_lb": 11,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            420,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 48,
+                        "border_rank_lb": 7,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            48,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 168,
+                        "border_rank_lb": 8,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            168,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:W->V": {
+                    "p=1": {
+                        "rank": 48,
+                        "border_rank_lb": 7,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            48
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 370,
+                        "border_rank_lb": 11,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            420
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 168,
+                        "border_rank_lb": 8,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            168
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 336,
+                        "border_rank_lb": 10,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            336
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            168
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 216,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            336
+                        ]
+                    }
+                }
+            },
+            "best_config": "W_ext:V->U (p=2)"
+        },
+        "S_7": {
+            "max_border_rank_lb": 14,
+            "modes": {
+                "W_ext:V->U": {
+                    "p=1": {
+                        "rank": 56,
+                        "border_rank_lb": 10,
+                        "denom_binom": 6,
+                        "matrix_shape": [
+                            168,
+                            56
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 168,
+                        "border_rank_lb": 12,
+                        "denom_binom": 15,
+                        "matrix_shape": [
+                            168,
+                            280
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 168,
+                        "border_rank_lb": 12,
+                        "denom_binom": 15,
+                        "matrix_shape": [
+                            280,
+                            168
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 280,
+                        "border_rank_lb": 14,
+                        "denom_binom": 20,
+                        "matrix_shape": [
+                            280,
+                            280
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 56,
+                        "border_rank_lb": 10,
+                        "denom_binom": 6,
+                        "matrix_shape": [
+                            56,
+                            168
+                        ]
+                    }
+                },
+                "V_ext:W->U": {
+                    "p=1": {
+                        "rank": 56,
+                        "border_rank_lb": 8,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            56
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 413,
+                        "border_rank_lb": 12,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            490
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 196,
+                        "border_rank_lb": 10,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            196
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 392,
+                        "border_rank_lb": 12,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            392
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            196
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            392
+                        ]
+                    }
+                },
+                "W_ext:U->V": {
+                    "p=1": {
+                        "rank": 56,
+                        "border_rank_lb": 10,
+                        "denom_binom": 6,
+                        "matrix_shape": [
+                            168,
+                            56
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 168,
+                        "border_rank_lb": 12,
+                        "denom_binom": 15,
+                        "matrix_shape": [
+                            168,
+                            280
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 168,
+                        "border_rank_lb": 12,
+                        "denom_binom": 15,
+                        "matrix_shape": [
+                            280,
+                            168
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 280,
+                        "border_rank_lb": 14,
+                        "denom_binom": 20,
+                        "matrix_shape": [
+                            280,
+                            280
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 56,
+                        "border_rank_lb": 10,
+                        "denom_binom": 6,
+                        "matrix_shape": [
+                            56,
+                            168
+                        ]
+                    }
+                },
+                "V_ext:U->W": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            196,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 392,
+                        "border_rank_lb": 12,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            392,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            392,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 413,
+                        "border_rank_lb": 12,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            490,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 56,
+                        "border_rank_lb": 8,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            56,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 196,
+                        "border_rank_lb": 10,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            196,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:V->W": {
+                    "p=1": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            196,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 392,
+                        "border_rank_lb": 12,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            392,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            392,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 413,
+                        "border_rank_lb": 12,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            490,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 56,
+                        "border_rank_lb": 8,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            56,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 196,
+                        "border_rank_lb": 10,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            196,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:W->V": {
+                    "p=1": {
+                        "rank": 56,
+                        "border_rank_lb": 8,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            56
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 413,
+                        "border_rank_lb": 12,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            490
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 196,
+                        "border_rank_lb": 10,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            196
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 392,
+                        "border_rank_lb": 12,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            392
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 64,
+                        "border_rank_lb": 10,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            196
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 224,
+                        "border_rank_lb": 11,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            392
+                        ]
+                    }
+                }
+            },
+            "best_config": "W_ext:V->U (p=3)"
+        },
+        "S_5": {
+            "max_border_rank_lb": 14,
+            "modes": {
+                "W_ext:V->U": {
+                    "p=1": {
+                        "rank": 40,
+                        "border_rank_lb": 10,
+                        "denom_binom": 4,
+                        "matrix_shape": [
+                            80,
+                            40
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 80,
+                        "border_rank_lb": 14,
+                        "denom_binom": 6,
+                        "matrix_shape": [
+                            80,
+                            80
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 40,
+                        "border_rank_lb": 10,
+                        "denom_binom": 4,
+                        "matrix_shape": [
+                            40,
+                            80
+                        ]
+                    }
+                },
+                "V_ext:W->U": {
+                    "p=1": {
+                        "rank": 40,
+                        "border_rank_lb": 6,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            40
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 320,
+                        "border_rank_lb": 10,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            350
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 140,
+                        "border_rank_lb": 7,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            140
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 280,
+                        "border_rank_lb": 8,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            280
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 63,
+                        "border_rank_lb": 9,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            140
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 200,
+                        "border_rank_lb": 10,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            280
+                        ]
+                    }
+                },
+                "W_ext:U->V": {
+                    "p=1": {
+                        "rank": 40,
+                        "border_rank_lb": 10,
+                        "denom_binom": 4,
+                        "matrix_shape": [
+                            80,
+                            40
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 80,
+                        "border_rank_lb": 14,
+                        "denom_binom": 6,
+                        "matrix_shape": [
+                            80,
+                            80
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 40,
+                        "border_rank_lb": 10,
+                        "denom_binom": 4,
+                        "matrix_shape": [
+                            40,
+                            80
+                        ]
+                    }
+                },
+                "V_ext:U->W": {
+                    "p=1": {
+                        "rank": 63,
+                        "border_rank_lb": 9,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            140,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 280,
+                        "border_rank_lb": 8,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            280,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 200,
+                        "border_rank_lb": 10,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            280,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 320,
+                        "border_rank_lb": 10,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            350,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 40,
+                        "border_rank_lb": 6,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            40,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 140,
+                        "border_rank_lb": 7,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            140,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:V->W": {
+                    "p=1": {
+                        "rank": 63,
+                        "border_rank_lb": 9,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            140,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 280,
+                        "border_rank_lb": 8,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            280,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 200,
+                        "border_rank_lb": 10,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            280,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 320,
+                        "border_rank_lb": 10,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            350,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 40,
+                        "border_rank_lb": 6,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            40,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 140,
+                        "border_rank_lb": 7,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            140,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:W->V": {
+                    "p=1": {
+                        "rank": 40,
+                        "border_rank_lb": 6,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            40
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 320,
+                        "border_rank_lb": 10,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            350
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 140,
+                        "border_rank_lb": 7,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            140
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 280,
+                        "border_rank_lb": 8,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            280
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 63,
+                        "border_rank_lb": 9,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            140
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 200,
+                        "border_rank_lb": 10,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            280
+                        ]
+                    }
+                }
+            },
+            "best_config": "W_ext:V->U (p=2)"
+        },
+        "G_5": {
+            "max_border_rank_lb": 7,
+            "modes": {
+                "W_ext:V->U": {
+                    "p=1": {
+                        "rank": 20,
+                        "border_rank_lb": 5,
+                        "denom_binom": 4,
+                        "matrix_shape": [
+                            40,
+                            20
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 40,
+                        "border_rank_lb": 7,
+                        "denom_binom": 6,
+                        "matrix_shape": [
+                            40,
+                            40
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 20,
+                        "border_rank_lb": 5,
+                        "denom_binom": 4,
+                        "matrix_shape": [
+                            20,
+                            40
+                        ]
+                    }
+                },
+                "V_ext:W->U": {
+                    "p=1": {
+                        "rank": 20,
+                        "border_rank_lb": 7,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            24,
+                            20
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 16,
+                        "border_rank_lb": 6,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            16,
+                            30
+                        ]
+                    }
+                },
+                "W_ext:U->V": {
+                    "p=1": {
+                        "rank": 20,
+                        "border_rank_lb": 5,
+                        "denom_binom": 4,
+                        "matrix_shape": [
+                            40,
+                            20
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 40,
+                        "border_rank_lb": 7,
+                        "denom_binom": 6,
+                        "matrix_shape": [
+                            40,
+                            40
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 20,
+                        "border_rank_lb": 5,
+                        "denom_binom": 4,
+                        "matrix_shape": [
+                            20,
+                            40
+                        ]
+                    }
+                },
+                "V_ext:U->W": {
+                    "p=1": {
+                        "rank": 16,
+                        "border_rank_lb": 6,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            30,
+                            16
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 20,
+                        "border_rank_lb": 7,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            20,
+                            24
+                        ]
+                    }
+                },
+                "U_ext:V->W": {
+                    "p=1": {
+                        "rank": 16,
+                        "border_rank_lb": 6,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            30,
+                            16
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 20,
+                        "border_rank_lb": 7,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            20,
+                            24
+                        ]
+                    }
+                },
+                "U_ext:W->V": {
+                    "p=1": {
+                        "rank": 20,
+                        "border_rank_lb": 7,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            24,
+                            20
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 16,
+                        "border_rank_lb": 6,
+                        "denom_binom": 3,
+                        "matrix_shape": [
+                            16,
+                            30
+                        ]
+                    }
+                }
+            },
+            "best_config": "W_ext:V->U (p=2)"
+        },
+        "S_2": {
+            "max_border_rank_lb": 7,
+            "modes": {
+                "W_ext:V->U": {
+                },
+                "V_ext:W->U": {
+                    "p=1": {
+                        "rank": 16,
+                        "border_rank_lb": 3,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            16
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 138,
+                        "border_rank_lb": 4,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            140
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 56,
+                        "border_rank_lb": 3,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            56
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 112,
+                        "border_rank_lb": 4,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            112
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 44,
+                        "border_rank_lb": 7,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            56
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 104,
+                        "border_rank_lb": 5,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            112
+                        ]
+                    }
+                },
+                "W_ext:U->V": {
+                },
+                "V_ext:U->W": {
+                    "p=1": {
+                        "rank": 44,
+                        "border_rank_lb": 7,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            56,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 112,
+                        "border_rank_lb": 4,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            112,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 104,
+                        "border_rank_lb": 5,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            112,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 138,
+                        "border_rank_lb": 4,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            140,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 16,
+                        "border_rank_lb": 3,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            16,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 56,
+                        "border_rank_lb": 3,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            56,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:V->W": {
+                    "p=1": {
+                        "rank": 44,
+                        "border_rank_lb": 7,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            56,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 112,
+                        "border_rank_lb": 4,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            112,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 104,
+                        "border_rank_lb": 5,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            112,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 138,
+                        "border_rank_lb": 4,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            140,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 16,
+                        "border_rank_lb": 3,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            16,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 56,
+                        "border_rank_lb": 3,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            56,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:W->V": {
+                    "p=1": {
+                        "rank": 16,
+                        "border_rank_lb": 3,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            16
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 138,
+                        "border_rank_lb": 4,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            140
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 56,
+                        "border_rank_lb": 3,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            56
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 112,
+                        "border_rank_lb": 4,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            112
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 44,
+                        "border_rank_lb": 7,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            56
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 104,
+                        "border_rank_lb": 5,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            112
+                        ]
+                    }
+                }
+            },
+            "best_config": "U_ext:V->W (p=1)"
+        },
+        "S_3": {
+            "max_border_rank_lb": 12,
+            "modes": {
+                "W_ext:V->U": {
+                    "p=1": {
+                        "rank": 24,
+                        "border_rank_lb": 12,
+                        "denom_binom": 2,
+                        "matrix_shape": [
+                            24,
+                            24
+                        ]
+                    }
+                },
+                "V_ext:W->U": {
+                    "p=1": {
+                        "rank": 24,
+                        "border_rank_lb": 4,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            24
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 203,
+                        "border_rank_lb": 6,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            210
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 84,
+                        "border_rank_lb": 4,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            84
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 168,
+                        "border_rank_lb": 5,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            168
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 54,
+                        "border_rank_lb": 8,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            84
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 144,
+                        "border_rank_lb": 7,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            168
+                        ]
+                    }
+                },
+                "W_ext:U->V": {
+                    "p=1": {
+                        "rank": 24,
+                        "border_rank_lb": 12,
+                        "denom_binom": 2,
+                        "matrix_shape": [
+                            24,
+                            24
+                        ]
+                    }
+                },
+                "V_ext:U->W": {
+                    "p=1": {
+                        "rank": 54,
+                        "border_rank_lb": 8,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            84,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 168,
+                        "border_rank_lb": 5,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            168,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 144,
+                        "border_rank_lb": 7,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            168,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 203,
+                        "border_rank_lb": 6,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            210,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 24,
+                        "border_rank_lb": 4,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            24,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 84,
+                        "border_rank_lb": 4,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            84,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:V->W": {
+                    "p=1": {
+                        "rank": 54,
+                        "border_rank_lb": 8,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            84,
+                            64
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 168,
+                        "border_rank_lb": 5,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            168,
+                            560
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 144,
+                        "border_rank_lb": 7,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            168,
+                            224
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 203,
+                        "border_rank_lb": 6,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            210,
+                            448
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 24,
+                        "border_rank_lb": 4,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            24,
+                            224
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 84,
+                        "border_rank_lb": 4,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            84,
+                            448
+                        ]
+                    }
+                },
+                "U_ext:W->V": {
+                    "p=1": {
+                        "rank": 24,
+                        "border_rank_lb": 4,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            224,
+                            24
+                        ]
+                    },
+                    "p=4": {
+                        "rank": 203,
+                        "border_rank_lb": 6,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            448,
+                            210
+                        ]
+                    },
+                    "p=2": {
+                        "rank": 84,
+                        "border_rank_lb": 4,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            448,
+                            84
+                        ]
+                    },
+                    "p=3": {
+                        "rank": 168,
+                        "border_rank_lb": 5,
+                        "denom_binom": 35,
+                        "matrix_shape": [
+                            560,
+                            168
+                        ]
+                    },
+                    "p=6": {
+                        "rank": 54,
+                        "border_rank_lb": 8,
+                        "denom_binom": 7,
+                        "matrix_shape": [
+                            64,
+                            84
+                        ]
+                    },
+                    "p=5": {
+                        "rank": 144,
+                        "border_rank_lb": 7,
+                        "denom_binom": 21,
+                        "matrix_shape": [
+                            224,
+                            168
+                        ]
+                    }
+                }
+            },
+            "best_config": "W_ext:V->U (p=1)"
+        }
+    },
+    "clifford_k6": {
+        "pass": true,
+        "max_anti_err": 3.6973388801111454e-15,
+        "k": 6,
+        "max_id_err": 1.887972648754975e-15,
+        "max_sq_err": 3.4995809925632645e-15,
+        "n_frames": 100
+    }
+}
