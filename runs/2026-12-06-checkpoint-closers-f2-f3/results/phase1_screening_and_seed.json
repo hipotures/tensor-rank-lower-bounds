@@ -1,0 +1,1438 @@
+{
+  "wall_sec": 83.24,
+  "total_cpu_sec": 953.157,
+  "effective_parallelism": 11.45,
+  "targets": {
+    "kt4_d2_f3_r9": {
+      "op": "kt",
+      "n": 4,
+      "q": 3,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "peel_cost": 2,
+      "core_rank": 9,
+      "assume_minimal": false,
+      "implied_full_lb_if_unsat": 12,
+      "core_dims": [
+        4,
+        5,
+        9
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 15,
+        "group_closure_size": 8192,
+        "effective_group_order": 8192,
+        "mode_swap_active": false,
+        "n_a_orbits": 8,
+        "a_orbit_sizes": [
+          27,
+          4,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 8
+      },
+      "n_branches": 8,
+      "branches_done": 8,
+      "branches_unsat": 7,
+      "branches_timeout": 1,
+      "sat_found": false,
+      "total_conflicts": 784107,
+      "total_cpu_sec": 25.25,
+      "verified_branch_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "timeout_branch_ids": [
+        0
+      ],
+      "branch_records": {
+        "1": {
+          "branch_id": 1,
+          "branch_tag": "kt4_d2_f3_r9_b001",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 536,
+          "cpu_sec": 0.042
+        },
+        "2": {
+          "branch_id": 2,
+          "branch_tag": "kt4_d2_f3_r9_b002",
+          "a_orbit_idx": 2,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 648,
+          "cpu_sec": 0.043
+        },
+        "3": {
+          "branch_id": 3,
+          "branch_tag": "kt4_d2_f3_r9_b003",
+          "a_orbit_idx": 3,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 537,
+          "cpu_sec": 0.042
+        },
+        "4": {
+          "branch_id": 4,
+          "branch_tag": "kt4_d2_f3_r9_b004",
+          "a_orbit_idx": 4,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 747,
+          "cpu_sec": 0.043
+        },
+        "5": {
+          "branch_id": 5,
+          "branch_tag": "kt4_d2_f3_r9_b005",
+          "a_orbit_idx": 5,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 603,
+          "cpu_sec": 0.044
+        },
+        "6": {
+          "branch_id": 6,
+          "branch_tag": "kt4_d2_f3_r9_b006",
+          "a_orbit_idx": 6,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 412,
+          "cpu_sec": 0.043
+        },
+        "7": {
+          "branch_id": 7,
+          "branch_tag": "kt4_d2_f3_r9_b007",
+          "a_orbit_idx": 7,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 560,
+          "cpu_sec": 0.043
+        },
+        "0": {
+          "branch_id": 0,
+          "branch_tag": "kt4_d2_f3_r9_b000",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": null,
+          "a_orbit_size": 27,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 780064,
+          "cpu_sec": 24.95
+        }
+      },
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    },
+    "kt4_d2_f3_r10": {
+      "op": "kt",
+      "n": 4,
+      "q": 3,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "peel_cost": 2,
+      "core_rank": 10,
+      "assume_minimal": false,
+      "implied_full_lb_if_unsat": 13,
+      "core_dims": [
+        4,
+        5,
+        9
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 15,
+        "group_closure_size": 8192,
+        "effective_group_order": 8192,
+        "mode_swap_active": false,
+        "n_a_orbits": 8,
+        "a_orbit_sizes": [
+          27,
+          4,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 8
+      },
+      "n_branches": 8,
+      "branches_done": 0,
+      "branches_unsat": 0,
+      "branches_timeout": 0,
+      "sat_found": true,
+      "total_conflicts": 0,
+      "total_cpu_sec": 0.0,
+      "verified_branch_ids": [],
+      "timeout_branch_ids": [],
+      "branch_records": {},
+      "status": "SAT_BY_KISSAT",
+      "witness_file": "runs/2026-12-06-checkpoint-closers-f2-f3/results/witness_kt4_d2_f3_r10_kissat.json"
+    },
+    "kt4_d2_f3_r10_kissat": {
+      "kind": "kissat",
+      "op": "kt",
+      "n": 4,
+      "q": 3,
+      "peel_cost": 2,
+      "core_rank": 10,
+      "core_dims": [
+        4,
+        5,
+        9
+      ],
+      "n_branches": 1,
+      "branches_done": 1,
+      "branches_unsat": 0,
+      "branches_timeout": 0,
+      "sat_found": true,
+      "total_conflicts": 11304,
+      "total_cpu_sec": 0.28,
+      "status": "SAT",
+      "witness_file": "runs/2026-12-06-checkpoint-closers-f2-f3/results/witness_kt4_d2_f3_r10_kissat.json"
+    },
+    "us3_pp_f3_r8": {
+      "op": "us",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 4,
+      "core_rank": 8,
+      "assume_minimal": false,
+      "implied_full_lb_if_unsat": 13,
+      "core_dims": [
+        4,
+        5,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 13,
+        "group_closure_size": 20736,
+        "effective_group_order": 20736,
+        "mode_swap_active": false,
+        "n_a_orbits": 2,
+        "a_orbit_sizes": [
+          24,
+          16
+        ],
+        "n_total_branches": 14
+      },
+      "n_branches": 14,
+      "branches_done": 14,
+      "branches_unsat": 0,
+      "branches_timeout": 14,
+      "sat_found": false,
+      "total_conflicts": 12559879,
+      "total_cpu_sec": 418.7,
+      "verified_branch_ids": [],
+      "timeout_branch_ids": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "branch_records": {
+        "0": {
+          "branch_id": 0,
+          "branch_tag": "us3_pp_f3_r8_b000",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": 0,
+          "a_orbit_size": 24,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 947939,
+          "cpu_sec": 29.91
+        },
+        "1": {
+          "branch_id": 1,
+          "branch_tag": "us3_pp_f3_r8_b001",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": 1,
+          "a_orbit_size": 24,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 849782,
+          "cpu_sec": 29.86
+        },
+        "2": {
+          "branch_id": 2,
+          "branch_tag": "us3_pp_f3_r8_b002",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": 2,
+          "a_orbit_size": 24,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 803000,
+          "cpu_sec": 29.86
+        },
+        "3": {
+          "branch_id": 3,
+          "branch_tag": "us3_pp_f3_r8_b003",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": 3,
+          "a_orbit_size": 24,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 984743,
+          "cpu_sec": 29.94
+        },
+        "4": {
+          "branch_id": 4,
+          "branch_tag": "us3_pp_f3_r8_b004",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": 4,
+          "a_orbit_size": 24,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 780061,
+          "cpu_sec": 29.89
+        },
+        "5": {
+          "branch_id": 5,
+          "branch_tag": "us3_pp_f3_r8_b005",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 0,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 949651,
+          "cpu_sec": 29.89
+        },
+        "7": {
+          "branch_id": 7,
+          "branch_tag": "us3_pp_f3_r8_b007",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 2,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 905357,
+          "cpu_sec": 29.95
+        },
+        "6": {
+          "branch_id": 6,
+          "branch_tag": "us3_pp_f3_r8_b006",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 1,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 979001,
+          "cpu_sec": 29.92
+        },
+        "8": {
+          "branch_id": 8,
+          "branch_tag": "us3_pp_f3_r8_b008",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 3,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 907575,
+          "cpu_sec": 29.95
+        },
+        "9": {
+          "branch_id": 9,
+          "branch_tag": "us3_pp_f3_r8_b009",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 4,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 913258,
+          "cpu_sec": 29.94
+        },
+        "10": {
+          "branch_id": 10,
+          "branch_tag": "us3_pp_f3_r8_b010",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 5,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 940922,
+          "cpu_sec": 29.86
+        },
+        "11": {
+          "branch_id": 11,
+          "branch_tag": "us3_pp_f3_r8_b011",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 6,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 921777,
+          "cpu_sec": 29.9
+        },
+        "12": {
+          "branch_id": 12,
+          "branch_tag": "us3_pp_f3_r8_b012",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 7,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 851517,
+          "cpu_sec": 29.94
+        },
+        "13": {
+          "branch_id": 13,
+          "branch_tag": "us3_pp_f3_r8_b013",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": 8,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 825296,
+          "cpu_sec": 29.89
+        }
+      },
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    },
+    "us3_pp_f3_r8_kissat": {
+      "kind": "kissat",
+      "op": "us",
+      "n": 3,
+      "q": 3,
+      "peel_cost": 4,
+      "core_rank": 8,
+      "core_dims": [
+        4,
+        5,
+        6
+      ],
+      "n_branches": 1,
+      "branches_done": 1,
+      "branches_unsat": 0,
+      "branches_timeout": 1,
+      "sat_found": false,
+      "total_conflicts": 1482680,
+      "total_cpu_sec": 30.004,
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    },
+    "uw3_pp_f3_r8": {
+      "op": "uw",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 4,
+      "core_rank": 8,
+      "assume_minimal": false,
+      "implied_full_lb_if_unsat": 13,
+      "core_dims": [
+        4,
+        5,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 8,
+        "group_closure_size": 128,
+        "effective_group_order": 128,
+        "mode_swap_active": false,
+        "n_a_orbits": 7,
+        "a_orbit_sizes": [
+          16,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "n_total_branches": 7
+      },
+      "n_branches": 7,
+      "branches_done": 7,
+      "branches_unsat": 2,
+      "branches_timeout": 5,
+      "sat_found": false,
+      "total_conflicts": 5512147,
+      "total_cpu_sec": 167.389,
+      "verified_branch_ids": [
+        5,
+        6
+      ],
+      "timeout_branch_ids": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "branch_records": {
+        "6": {
+          "branch_id": 6,
+          "branch_tag": "uw3_pp_f3_r8_b006",
+          "a_orbit_idx": 6,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 23794,
+          "cpu_sec": 0.533
+        },
+        "0": {
+          "branch_id": 0,
+          "branch_tag": "uw3_pp_f3_r8_b000",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": null,
+          "a_orbit_size": 16,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 968527,
+          "cpu_sec": 29.96
+        },
+        "1": {
+          "branch_id": 1,
+          "branch_tag": "uw3_pp_f3_r8_b001",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 1001086,
+          "cpu_sec": 29.95
+        },
+        "5": {
+          "branch_id": 5,
+          "branch_tag": "uw3_pp_f3_r8_b005",
+          "a_orbit_idx": 5,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 553371,
+          "cpu_sec": 17.006
+        },
+        "2": {
+          "branch_id": 2,
+          "branch_tag": "uw3_pp_f3_r8_b002",
+          "a_orbit_idx": 2,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 963727,
+          "cpu_sec": 29.98
+        },
+        "3": {
+          "branch_id": 3,
+          "branch_tag": "uw3_pp_f3_r8_b003",
+          "a_orbit_idx": 3,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 953633,
+          "cpu_sec": 29.98
+        },
+        "4": {
+          "branch_id": 4,
+          "branch_tag": "uw3_pp_f3_r8_b004",
+          "a_orbit_idx": 4,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 1048009,
+          "cpu_sec": 29.98
+        }
+      },
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    },
+    "uw3_pp_f3_r8_kissat": {
+      "kind": "kissat",
+      "op": "uw",
+      "n": 3,
+      "q": 3,
+      "peel_cost": 4,
+      "core_rank": 8,
+      "core_dims": [
+        4,
+        5,
+        6
+      ],
+      "n_branches": 1,
+      "branches_done": 1,
+      "branches_unsat": 0,
+      "branches_timeout": 1,
+      "sat_found": false,
+      "total_conflicts": 1552286,
+      "total_cpu_sec": 30.004,
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    },
+    "st3_pp_f3_r6": {
+      "op": "st",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 2,
+      "core_rank": 6,
+      "assume_minimal": false,
+      "implied_full_lb_if_unsat": 9,
+      "core_dims": [
+        4,
+        4,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 6,
+        "group_closure_size": 144,
+        "effective_group_order": 144,
+        "mode_swap_active": false,
+        "n_a_orbits": 11,
+        "a_orbit_sizes": [
+          12,
+          6,
+          6,
+          4,
+          3,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 11
+      },
+      "n_branches": 11,
+      "branches_done": 11,
+      "branches_unsat": 9,
+      "branches_timeout": 2,
+      "sat_found": false,
+      "total_conflicts": 1840144,
+      "total_cpu_sec": 53.398,
+      "verified_branch_ids": [
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "timeout_branch_ids": [
+        0,
+        2
+      ],
+      "branch_records": {
+        "6": {
+          "branch_id": 6,
+          "branch_tag": "st3_pp_f3_r6_b006",
+          "a_orbit_idx": 6,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 411,
+          "cpu_sec": 0.029
+        },
+        "7": {
+          "branch_id": 7,
+          "branch_tag": "st3_pp_f3_r6_b007",
+          "a_orbit_idx": 7,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 439,
+          "cpu_sec": 0.029
+        },
+        "5": {
+          "branch_id": 5,
+          "branch_tag": "st3_pp_f3_r6_b005",
+          "a_orbit_idx": 5,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 595,
+          "cpu_sec": 0.031
+        },
+        "10": {
+          "branch_id": 10,
+          "branch_tag": "st3_pp_f3_r6_b010",
+          "a_orbit_idx": 10,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 198,
+          "cpu_sec": 0.021
+        },
+        "8": {
+          "branch_id": 8,
+          "branch_tag": "st3_pp_f3_r6_b008",
+          "a_orbit_idx": 8,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 814,
+          "cpu_sec": 0.03
+        },
+        "9": {
+          "branch_id": 9,
+          "branch_tag": "st3_pp_f3_r6_b009",
+          "a_orbit_idx": 9,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 225,
+          "cpu_sec": 0.026
+        },
+        "4": {
+          "branch_id": 4,
+          "branch_tag": "st3_pp_f3_r6_b004",
+          "a_orbit_idx": 4,
+          "b_orbit_idx": null,
+          "a_orbit_size": 3,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 13758,
+          "cpu_sec": 0.314
+        },
+        "1": {
+          "branch_id": 1,
+          "branch_tag": "st3_pp_f3_r6_b001",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": null,
+          "a_orbit_size": 6,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 177542,
+          "cpu_sec": 4.713
+        },
+        "3": {
+          "branch_id": 3,
+          "branch_tag": "st3_pp_f3_r6_b003",
+          "a_orbit_idx": 3,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 276653,
+          "cpu_sec": 8.335
+        },
+        "0": {
+          "branch_id": 0,
+          "branch_tag": "st3_pp_f3_r6_b000",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": null,
+          "a_orbit_size": 12,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 713235,
+          "cpu_sec": 19.93
+        },
+        "2": {
+          "branch_id": 2,
+          "branch_tag": "st3_pp_f3_r6_b002",
+          "a_orbit_idx": 2,
+          "b_orbit_idx": null,
+          "a_orbit_size": 6,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 656274,
+          "cpu_sec": 19.94
+        }
+      },
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    },
+    "wt3_pp_f3_r6": {
+      "op": "wt",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 2,
+      "core_rank": 6,
+      "assume_minimal": false,
+      "implied_full_lb_if_unsat": 9,
+      "core_dims": [
+        4,
+        4,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 6,
+        "group_closure_size": 144,
+        "effective_group_order": 144,
+        "mode_swap_active": false,
+        "n_a_orbits": 11,
+        "a_orbit_sizes": [
+          12,
+          6,
+          6,
+          4,
+          3,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 11
+      },
+      "n_branches": 11,
+      "branches_done": 11,
+      "branches_unsat": 9,
+      "branches_timeout": 2,
+      "sat_found": false,
+      "total_conflicts": 1876454,
+      "total_cpu_sec": 52.357,
+      "verified_branch_ids": [
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "timeout_branch_ids": [
+        0,
+        2
+      ],
+      "branch_records": {
+        "6": {
+          "branch_id": 6,
+          "branch_tag": "wt3_pp_f3_r6_b006",
+          "a_orbit_idx": 6,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 169,
+          "cpu_sec": 0.028
+        },
+        "5": {
+          "branch_id": 5,
+          "branch_tag": "wt3_pp_f3_r6_b005",
+          "a_orbit_idx": 5,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 626,
+          "cpu_sec": 0.032
+        },
+        "8": {
+          "branch_id": 8,
+          "branch_tag": "wt3_pp_f3_r6_b008",
+          "a_orbit_idx": 8,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 834,
+          "cpu_sec": 0.031
+        },
+        "7": {
+          "branch_id": 7,
+          "branch_tag": "wt3_pp_f3_r6_b007",
+          "a_orbit_idx": 7,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 337,
+          "cpu_sec": 0.029
+        },
+        "10": {
+          "branch_id": 10,
+          "branch_tag": "wt3_pp_f3_r6_b010",
+          "a_orbit_idx": 10,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 166,
+          "cpu_sec": 0.027
+        },
+        "9": {
+          "branch_id": 9,
+          "branch_tag": "wt3_pp_f3_r6_b009",
+          "a_orbit_idx": 9,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 190,
+          "cpu_sec": 0.017
+        },
+        "4": {
+          "branch_id": 4,
+          "branch_tag": "wt3_pp_f3_r6_b004",
+          "a_orbit_idx": 4,
+          "b_orbit_idx": null,
+          "a_orbit_size": 3,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 15421,
+          "cpu_sec": 0.349
+        },
+        "1": {
+          "branch_id": 1,
+          "branch_tag": "wt3_pp_f3_r6_b001",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": null,
+          "a_orbit_size": 6,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 140343,
+          "cpu_sec": 3.445
+        },
+        "3": {
+          "branch_id": 3,
+          "branch_tag": "wt3_pp_f3_r6_b003",
+          "a_orbit_idx": 3,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 273379,
+          "cpu_sec": 8.499
+        },
+        "0": {
+          "branch_id": 0,
+          "branch_tag": "wt3_pp_f3_r6_b000",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": null,
+          "a_orbit_size": 12,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 806900,
+          "cpu_sec": 19.95
+        },
+        "2": {
+          "branch_id": 2,
+          "branch_tag": "wt3_pp_f3_r6_b002",
+          "a_orbit_idx": 2,
+          "b_orbit_idx": null,
+          "a_orbit_size": 6,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 638089,
+          "cpu_sec": 19.95
+        }
+      },
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    },
+    "st3_pp_f3_r7": {
+      "op": "st",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 2,
+      "core_rank": 7,
+      "assume_minimal": false,
+      "implied_full_lb_if_unsat": 10,
+      "core_dims": [
+        4,
+        4,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 6,
+        "group_closure_size": 144,
+        "effective_group_order": 144,
+        "mode_swap_active": false,
+        "n_a_orbits": 11,
+        "a_orbit_sizes": [
+          12,
+          6,
+          6,
+          4,
+          3,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 11
+      },
+      "n_branches": 11,
+      "branches_done": 11,
+      "branches_unsat": 7,
+      "branches_timeout": 4,
+      "sat_found": false,
+      "total_conflicts": 2807511,
+      "total_cpu_sec": 86.293,
+      "verified_branch_ids": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "timeout_branch_ids": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "branch_records": {
+        "5": {
+          "branch_id": 5,
+          "branch_tag": "st3_pp_f3_r7_b005",
+          "a_orbit_idx": 5,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 509,
+          "cpu_sec": 0.028
+        },
+        "6": {
+          "branch_id": 6,
+          "branch_tag": "st3_pp_f3_r7_b006",
+          "a_orbit_idx": 6,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 455,
+          "cpu_sec": 0.027
+        },
+        "7": {
+          "branch_id": 7,
+          "branch_tag": "st3_pp_f3_r7_b007",
+          "a_orbit_idx": 7,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 358,
+          "cpu_sec": 0.028
+        },
+        "8": {
+          "branch_id": 8,
+          "branch_tag": "st3_pp_f3_r7_b008",
+          "a_orbit_idx": 8,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 487,
+          "cpu_sec": 0.028
+        },
+        "9": {
+          "branch_id": 9,
+          "branch_tag": "st3_pp_f3_r7_b009",
+          "a_orbit_idx": 9,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 366,
+          "cpu_sec": 0.028
+        },
+        "10": {
+          "branch_id": 10,
+          "branch_tag": "st3_pp_f3_r7_b010",
+          "a_orbit_idx": 10,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 303,
+          "cpu_sec": 0.028
+        },
+        "4": {
+          "branch_id": 4,
+          "branch_tag": "st3_pp_f3_r7_b004",
+          "a_orbit_idx": 4,
+          "b_orbit_idx": null,
+          "a_orbit_size": 3,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 253045,
+          "cpu_sec": 6.856
+        },
+        "0": {
+          "branch_id": 0,
+          "branch_tag": "st3_pp_f3_r7_b000",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": null,
+          "a_orbit_size": 12,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 688637,
+          "cpu_sec": 19.83
+        },
+        "1": {
+          "branch_id": 1,
+          "branch_tag": "st3_pp_f3_r7_b001",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": null,
+          "a_orbit_size": 6,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 617135,
+          "cpu_sec": 19.86
+        },
+        "2": {
+          "branch_id": 2,
+          "branch_tag": "st3_pp_f3_r7_b002",
+          "a_orbit_idx": 2,
+          "b_orbit_idx": null,
+          "a_orbit_size": 6,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 610245,
+          "cpu_sec": 19.82
+        },
+        "3": {
+          "branch_id": 3,
+          "branch_tag": "st3_pp_f3_r7_b003",
+          "a_orbit_idx": 3,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 635971,
+          "cpu_sec": 19.76
+        }
+      },
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    },
+    "wt3_pp_f3_r7": {
+      "op": "wt",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 2,
+      "core_rank": 7,
+      "assume_minimal": false,
+      "implied_full_lb_if_unsat": 10,
+      "core_dims": [
+        4,
+        4,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 6,
+        "group_closure_size": 144,
+        "effective_group_order": 144,
+        "mode_swap_active": false,
+        "n_a_orbits": 11,
+        "a_orbit_sizes": [
+          12,
+          6,
+          6,
+          4,
+          3,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 11
+      },
+      "n_branches": 11,
+      "branches_done": 11,
+      "branches_unsat": 7,
+      "branches_timeout": 4,
+      "sat_found": false,
+      "total_conflicts": 3004527,
+      "total_cpu_sec": 89.482,
+      "verified_branch_ids": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "timeout_branch_ids": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "branch_records": {
+        "5": {
+          "branch_id": 5,
+          "branch_tag": "wt3_pp_f3_r7_b005",
+          "a_orbit_idx": 5,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 427,
+          "cpu_sec": 0.028
+        },
+        "6": {
+          "branch_id": 6,
+          "branch_tag": "wt3_pp_f3_r7_b006",
+          "a_orbit_idx": 6,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 487,
+          "cpu_sec": 0.027
+        },
+        "7": {
+          "branch_id": 7,
+          "branch_tag": "wt3_pp_f3_r7_b007",
+          "a_orbit_idx": 7,
+          "b_orbit_idx": null,
+          "a_orbit_size": 2,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 447,
+          "cpu_sec": 0.028
+        },
+        "8": {
+          "branch_id": 8,
+          "branch_tag": "wt3_pp_f3_r7_b008",
+          "a_orbit_idx": 8,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 1056,
+          "cpu_sec": 0.039
+        },
+        "9": {
+          "branch_id": 9,
+          "branch_tag": "wt3_pp_f3_r7_b009",
+          "a_orbit_idx": 9,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 624,
+          "cpu_sec": 0.028
+        },
+        "10": {
+          "branch_id": 10,
+          "branch_tag": "wt3_pp_f3_r7_b010",
+          "a_orbit_idx": 10,
+          "b_orbit_idx": null,
+          "a_orbit_size": 1,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 309,
+          "cpu_sec": 0.028
+        },
+        "4": {
+          "branch_id": 4,
+          "branch_tag": "wt3_pp_f3_r7_b004",
+          "a_orbit_idx": 4,
+          "b_orbit_idx": null,
+          "a_orbit_size": 3,
+          "status": "UNSAT",
+          "lrat_verified": true,
+          "conflicts": 324436,
+          "cpu_sec": 9.574
+        },
+        "0": {
+          "branch_id": 0,
+          "branch_tag": "wt3_pp_f3_r7_b000",
+          "a_orbit_idx": 0,
+          "b_orbit_idx": null,
+          "a_orbit_size": 12,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 711445,
+          "cpu_sec": 19.97
+        },
+        "1": {
+          "branch_id": 1,
+          "branch_tag": "wt3_pp_f3_r7_b001",
+          "a_orbit_idx": 1,
+          "b_orbit_idx": null,
+          "a_orbit_size": 6,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 666057,
+          "cpu_sec": 19.95
+        },
+        "2": {
+          "branch_id": 2,
+          "branch_tag": "wt3_pp_f3_r7_b002",
+          "a_orbit_idx": 2,
+          "b_orbit_idx": null,
+          "a_orbit_size": 6,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 636033,
+          "cpu_sec": 19.89
+        },
+        "3": {
+          "branch_id": 3,
+          "branch_tag": "wt3_pp_f3_r7_b003",
+          "a_orbit_idx": 3,
+          "b_orbit_idx": null,
+          "a_orbit_size": 4,
+          "status": "TIMEOUT",
+          "lrat_verified": false,
+          "conflicts": 663206,
+          "cpu_sec": 19.92
+        }
+      },
+      "last_status": "TIMEOUT",
+      "status": "TIMEOUT"
+    }
+  }
+}
