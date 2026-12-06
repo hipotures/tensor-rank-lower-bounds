@@ -42,6 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CADICAL_BIN = REPO_ROOT / "work/bin/cadical"
 LRAT_CHECK_BIN = REPO_ROOT / "work/bin/lrat-check"
 KISSAT_BIN = REPO_ROOT / "work/bin/kissat"
+MARCH_CU_BIN = REPO_ROOT / "work/bin/march_cu"
 
 
 # ---------------------------------------------------------------------------
@@ -1355,6 +1356,213 @@ def solve_single_branch_task(task: Dict[str, object]) -> Dict[str, object]:
     if lrat_path.exists():
         lrat_path.unlink()
     return res
+
+
+# ---------------------------------------------------------------------------
+# Lookahead Cubing (march_cu) + Zero-Trust Refutation & Cube Task Solver
+# ---------------------------------------------------------------------------
+
+def generate_march_cubes(
+    cnf_path: Path,
+    cubes_path: Path,
+    depth: int = 4,
+    timeout_sec: float = 15.0,
+) -> Tuple[bool, List[List[int]]]:
+    """
+    Run work/bin/march_cu on `cnf_path` with lookahead depth `depth`.
+    Returns (ok, cubes) where each cube is a list of signed DIMACS literals.
+    Note: cubes may be empty if march_cu refuted the CNF directly (still 100% sound
+    because we always run CaDiCaL + lrat-check on the refutation formula!).
+    """
+    try:
+        proc = subprocess.run(
+            [str(MARCH_CU_BIN), str(cnf_path), "-d", str(depth), "-o", str(cubes_path)],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+        )
+    except subprocess.TimeoutExpired:
+        return False, []
+
+    if proc.returncode not in (0, 10, 20) or not cubes_path.exists():
+        return False, []
+
+    cubes: List[List[int]] = []
+    for line in cubes_path.read_text().splitlines():
+        if line.startswith("a "):
+            lits = [int(x) for x in line.split()[1:] if int(x) != 0]
+            cubes.append(lits)
+    return True, cubes
+
+
+def generate_tautology_cubes(top_vars: Sequence[int]) -> List[List[int]]:
+    """Fallback guaranteed-exhaustive 2^d disjoint cube partition over `top_vars`."""
+    cubes: List[List[int]] = []
+    for bits in itertools.product((-1, 1), repeat=len(top_vars)):
+        cubes.append([s * v for s, v in zip(bits, top_vars)])
+    return cubes
+
+
+def solve_cubed_cnf_task(task: Dict[str, object]) -> Dict[str, object]:
+    """
+    Worker for a single cubed CNF job or refutation job in the flat 16-core LPT queue.
+    Reconstructs the exact base CNF from `task` + appends either:
+      - `cube_lits`: unit clauses [lit] for each lit in cube_lits (a cube leaf), OR
+      - `refute_cubes`: one clause [-lit for lit in c] per cube c (the zero-trust refutation check!).
+    Runs CaDiCaL + independent lrat-check on UNSAT, or decodes & verifies SAT witness.
+    """
+    t0 = time.time()
+    Tc = IntTensor(task["Tc_name"], tuple(task["Tc_dims"]), task["Tc_entries"])
+    q = task["q"]
+    rank = task["rank"]
+    work_dir = Path(task["work_dir"])
+    work_dir.mkdir(parents=True, exist_ok=True)
+    tag = task["branch_tag"]
+    cnf_path = work_dir / f"{tag}.cnf"
+    lrat_path = work_dir / f"{tag}.lrat"
+
+    fixed_A0 = task.get("fixed_A0")
+    fixed_B0 = task.get("fixed_B0")
+    forbidden_A_vecs = task.get("forbidden_A_vecs") or []
+    lex_start = 1 if (fixed_A0 is not None or fixed_B0 is not None) else 0
+    mode_perm = tuple(task["mode_perm"])
+    assume_minimal = task.get("assume_minimal", True)
+
+    if q == 2:
+        enc = encode_f2_rank(
+            Tc, rank, assume_minimal=assume_minimal,
+            fixed_A0=fixed_A0, fixed_B0=fixed_B0,
+            forbidden_A_vecs=forbidden_A_vecs,
+            lex_start_col=lex_start, mode_perm=mode_perm,
+        )
+    else:
+        enc = encode_f3_rank(
+            Tc, rank, assume_minimal=assume_minimal,
+            fixed_A0=fixed_A0, fixed_B0=fixed_B0,
+            forbidden_A_vecs=forbidden_A_vecs,
+            lex_start_col=lex_start, mode_perm=mode_perm,
+        )
+
+    is_refutation = bool(task.get("is_refutation", False))
+    if task.get("cube_lits"):
+        for lit in task["cube_lits"]:
+            enc.cnf.add(lit)
+    if is_refutation:
+        for c in task["refute_cubes"]:
+            enc.cnf.add(*[-lit for lit in c])
+
+    enc.cnf.write_dimacs(cnf_path)
+    res = solve_cnf_cadical(
+        cnf_path,
+        lrat_path=lrat_path,
+        timeout_sec=task["timeout_sec"],
+        verify_lrat=True,
+    )
+    res["target_id"] = task["target_id"]
+    res["branch_id"] = task["branch_id"]
+    res["branch_tag"] = tag
+    res["is_refutation"] = is_refutation
+    res["n_vars"] = enc.cnf.n_vars
+    res["n_clauses"] = len(enc.cnf.clauses)
+    res["job_wall_sec"] = round(time.time() - t0, 3)
+    res["job_cpu_sec"] = round(
+        float(res.get("solver_sec", res.get("wall_sec", 0.0))) + float(res.get("lrat_check_sec", 0.0)),
+        3,
+    )
+
+    if res["status"] == "SAT":
+        if is_refutation:
+            # A SAT refutation means a solution exists outside all cubes -> STILL a genuine SAT witness of base CNF!
+            factors_c = decode_factors(enc, res.pop("model"))
+            assert verify_decomposition(Tc, factors_c, q), f"Refutation SAT witness FAILED on {tag}!"
+            res["factors_c"] = factors_c
+        else:
+            factors_c = decode_factors(enc, res.pop("model"))
+            assert verify_decomposition(Tc, factors_c, q), f"Cube SAT witness FAILED on {tag}!"
+            res["factors_c"] = factors_c
+
+    if cnf_path.exists():
+        cnf_path.unlink()
+    if lrat_path.exists():
+        lrat_path.unlink()
+    return res
+
+
+def build_rect_mm_aut_generators(
+    n1: int, n2: int, n3: int, q: int, Tp: IntTensor, mode_perm: Tuple[int, int, int]
+) -> List[Tuple[List[List[int]], List[List[int]], List[List[int]]]]:
+    """
+    Build verified GL(n1,F_q) x GL(n2,F_q) x GL(n3,F_q) automorphism generators for <n1, n2, n3>.
+    Every returned triple (MA, MB, MC) is explicitly verified against Tp.
+    """
+    def elem_gl(n: int) -> List[List[List[int]]]:
+        mats = []
+        # Swaps
+        for i in range(n - 1):
+            M = [[1 if r == c else 0 for c in range(n)] for r in range(n)]
+            M[i], M[i + 1] = M[i + 1], M[i]
+            mats.append(M)
+        # Transvections I + E_{0,1} and I + E_{1,0}
+        if n >= 2:
+            for (r0, c0) in [(0, 1), (1, 0)]:
+                M = [[1 if (r == c or (r == r0 and c == c0)) else 0 for c in range(n)] for r in range(n)]
+                mats.append(M)
+        if q == 3:
+            M = [[(2 if (r == 0 and c == 0) else (1 if r == c else 0)) for c in range(n)] for r in range(n)]
+            mats.append(M)
+        return mats
+
+    def I_mat(n: int) -> List[List[int]]:
+        return [[1 if i == j else 0 for j in range(n)] for i in range(n)]
+
+    def kron_action(P: List[List[int]], Q: List[List[int]], rows: int, cols: int) -> List[List[int]]:
+        """Matrix M on vec(X) (row-major rows x cols) induced by X -> P X Q."""
+        d = rows * cols
+        M = [[0] * d for _ in range(d)]
+        for i in range(rows):
+            for j in range(cols):
+                c_in = i * cols + j
+                for i2 in range(rows):
+                    pi = P[i2][i]
+                    if not pi:
+                        continue
+                    for j2 in range(cols):
+                        qj = Q[j][j2]
+                        if qj:
+                            M[i2 * cols + j2][c_in] = (M[i2 * cols + j2][c_in] + pi * qj) % q
+        return M
+
+    def transpose(M):
+        return [[M[j][i] for j in range(len(M))] for i in range(len(M[0]))]
+
+    I1, I2, I3 = I_mat(n1), I_mat(n2), I_mat(n3)
+    cands = []
+    for P in elem_gl(n1):
+        cands.append((P, I2, I3))
+    for Q in elem_gl(n2):
+        cands.append((I1, Q, I3))
+    for R in elem_gl(n3):
+        cands.append((I1, I2, R))
+
+    verified = []
+    seen = set()
+    for (P, Q, R) in cands:
+        Qinv = _mat_inv_mod(Q, q)
+        MU = kron_action(P, Qinv, n1, n2)
+        MV = kron_action(Q, R, n2, n3)
+        MW = kron_action(P, R, n1, n3)
+        M0 = transpose(MU)
+        M1 = transpose(MV)
+        M2 = _mat_inv_mod(MW, q)
+        Ms = [M0, M1, M2]
+        MA, MB, MC = Ms[mode_perm[0]], Ms[mode_perm[1]], Ms[mode_perm[2]]
+        sig = (tuple(map(tuple, MA)), tuple(map(tuple, MB)), tuple(map(tuple, MC)))
+        if sig in seen:
+            continue
+        if verify_tensor_automorphism(Tp, MA, MB, MC, q):
+            seen.add(sig)
+            verified.append((MA, MB, MC))
+    return verified
 
 
 # ---------------------------------------------------------------------------

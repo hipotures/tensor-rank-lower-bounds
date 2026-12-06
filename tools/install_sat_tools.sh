@@ -54,7 +54,20 @@ echo "--- Building Kissat ---"
 )
 echo "Kissat version: $("$BIN_DIR/kissat" --version)"
 
-# 4. Smoke test: tiny UNSAT CNF (pigeonhole PHP(2,1) / contradiction x & ~x)
+# 4. march_cu lookahead cuber (from marijnheule/CnC)
+if [ ! -d "$SRC_DIR/CnC" ]; then
+  GIT_TERMINAL_PROMPT=0 git clone --depth 1 https://github.com/marijnheule/CnC.git "$SRC_DIR/CnC"
+fi
+echo "--- Building march_cu ---"
+(
+  cd "$SRC_DIR/CnC/march_cu"
+  make clean >/dev/null 2>&1 || true
+  make CC="gcc -std=gnu89 -fcommon -Wno-implicit-function-declaration -Wno-implicit-int" -j"$NPROC"
+  cp march_cu "$BIN_DIR/march_cu"
+)
+echo "Installed: $BIN_DIR/march_cu"
+
+# 5. Smoke test: tiny UNSAT CNF (pigeonhole PHP(2,1) / contradiction x & ~x)
 echo "--- Running CaDiCaL + lrat-check smoke test ---"
 TMP_DIR="$REPO_ROOT/work/tmp/sat_smoke"
 mkdir -p "$TMP_DIR"

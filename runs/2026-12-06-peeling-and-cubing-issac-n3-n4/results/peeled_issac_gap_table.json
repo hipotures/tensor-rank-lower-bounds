@@ -1,0 +1,4912 @@
+{
+  "elapsed_sec": 7.17,
+  "rows": [
+    {
+      "op": "uu",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        3
+      ],
+      "naive": 4,
+      "ub_z": 4,
+      "ub_q": 4,
+      "ub_best": 4,
+      "f2_rep": "uu",
+      "f3_rep": "uu",
+      "old_alg_lb2": 4,
+      "old_alg_lb3": 4,
+      "new_alg_lb2": 4,
+      "new_alg_lb3": 4,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 2,
+            "mode_y": 0,
+            "idxs_y": [
+              1,
+              2
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(4)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 2,
+            "mode_y": 0,
+            "idxs_y": [
+              1,
+              2
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(4)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ut",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        3
+      ],
+      "naive": 4,
+      "ub_z": 4,
+      "ub_q": 4,
+      "ub_best": 4,
+      "f2_rep": "uu",
+      "f3_rep": "uu",
+      "old_alg_lb2": 4,
+      "old_alg_lb3": 4,
+      "new_alg_lb2": 4,
+      "new_alg_lb3": 4,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 2,
+            "mode_y": 2,
+            "idxs_y": [
+              1,
+              2
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 0,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(4)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 2,
+            "mode_y": 2,
+            "idxs_y": [
+              1,
+              2
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 0,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(4)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "st",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        3
+      ],
+      "naive": 5,
+      "ub_z": 4,
+      "ub_q": 4,
+      "ub_best": 4,
+      "f2_rep": "st",
+      "f3_rep": "st",
+      "old_alg_lb2": 4,
+      "old_alg_lb3": 4,
+      "new_alg_lb2": 4,
+      "new_alg_lb3": 4,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          3
+        ],
+        "core_nnz": 6,
+        "core_recognized": null,
+        "core_lb": 4,
+        "core_detail": "K1_full(m0,rk=8/2)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(0)+K1_full(m0,rk=8/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          3
+        ],
+        "core_nnz": 6,
+        "core_recognized": null,
+        "core_lb": 4,
+        "core_detail": "K1_full(m0,rk=8/2)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(0)+K1_full(m0,rk=8/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kt",
+      "n": 2,
+      "raw_dims": [
+        1,
+        1,
+        3
+      ],
+      "naive": 1,
+      "ub_z": 1,
+      "ub_q": 1,
+      "ub_best": 1,
+      "f2_rep": "kt",
+      "f3_rep": "kt",
+      "old_alg_lb2": 1,
+      "old_alg_lb3": 1,
+      "new_alg_lb2": 1,
+      "new_alg_lb3": 1,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 1,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 1,
+        "best_peeled_lb": 1,
+        "best_method": "lossless(1)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 1,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 1,
+        "best_peeled_lb": 1,
+        "best_method": "lossless(1)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "wt",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        3
+      ],
+      "naive": 5,
+      "ub_z": 4,
+      "ub_q": 4,
+      "ub_best": 4,
+      "f2_rep": "st",
+      "f3_rep": "wt",
+      "old_alg_lb2": 4,
+      "old_alg_lb3": 4,
+      "new_alg_lb2": 4,
+      "new_alg_lb3": 4,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          3
+        ],
+        "core_nnz": 6,
+        "core_recognized": null,
+        "core_lb": 4,
+        "core_detail": "K1_full(m0,rk=8/2)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(0)+K1_full(m0,rk=8/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          3
+        ],
+        "core_nnz": 6,
+        "core_recognized": null,
+        "core_lb": 4,
+        "core_detail": "K1_full(m0,rk=8/2)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(0)+K1_full(m0,rk=8/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ul",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        4
+      ],
+      "naive": 5,
+      "ub_z": 5,
+      "ub_q": 5,
+      "ub_best": 5,
+      "f2_rep": "ul",
+      "f3_rep": "ul",
+      "old_alg_lb2": 4,
+      "old_alg_lb3": 4,
+      "new_alg_lb2": 5,
+      "new_alg_lb3": 5,
+      "jump_lb2": 1,
+      "jump_lb3": 1,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 5,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 2,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              3
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 1,
+            "mode_y": 1,
+            "idxs_y": [
+              1,
+              2
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(5)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 5,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 2,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              3
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 1,
+            "mode_y": 1,
+            "idxs_y": [
+              1,
+              2
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(5)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "us",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        4
+      ],
+      "naive": 6,
+      "ub_z": 5,
+      "ub_q": 5,
+      "ub_best": 5,
+      "f2_rep": "us",
+      "f3_rep": "us",
+      "old_alg_lb2": 5,
+      "old_alg_lb3": 5,
+      "new_alg_lb2": 5,
+      "new_alg_lb3": 5,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 2,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 2,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              3
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          2,
+          3,
+          2
+        ],
+        "core_nnz": 4,
+        "core_recognized": null,
+        "core_lb": 3,
+        "core_detail": "flat(2,3,2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(2)+flat(2,3,2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 2,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 2,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              3
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          2,
+          3,
+          2
+        ],
+        "core_nnz": 4,
+        "core_recognized": null,
+        "core_lb": 3,
+        "core_detail": "flat(2,3,2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(2)+flat(2,3,2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "uw",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        4
+      ],
+      "naive": 6,
+      "ub_z": 5,
+      "ub_q": 5,
+      "ub_best": 5,
+      "f2_rep": "us",
+      "f3_rep": "uw",
+      "old_alg_lb2": 5,
+      "old_alg_lb3": 5,
+      "new_alg_lb2": 5,
+      "new_alg_lb3": 5,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 2,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 2,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              3
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          2,
+          3,
+          2
+        ],
+        "core_nnz": 4,
+        "core_recognized": null,
+        "core_lb": 3,
+        "core_detail": "flat(2,3,2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(2)+flat(2,3,2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 2,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 2,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              3
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          2,
+          3,
+          2
+        ],
+        "core_nnz": 4,
+        "core_recognized": null,
+        "core_lb": 3,
+        "core_detail": "flat(2,3,2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(2)+flat(2,3,2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "uk",
+      "n": 2,
+      "raw_dims": [
+        3,
+        1,
+        4
+      ],
+      "naive": 3,
+      "ub_z": 3,
+      "ub_q": 3,
+      "ub_best": 3,
+      "f2_rep": "uk",
+      "f3_rep": "uk",
+      "old_alg_lb2": 3,
+      "old_alg_lb3": 3,
+      "new_alg_lb2": 3,
+      "new_alg_lb3": 3,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 0,
+            "mode_y": 0,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 3,
+        "best_peeled_lb": 3,
+        "best_method": "lossless(3)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 0,
+            "mode_y": 0,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 3,
+        "best_peeled_lb": 3,
+        "best_method": "lossless(3)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ug",
+      "n": 2,
+      "raw_dims": [
+        3,
+        4,
+        4
+      ],
+      "naive": 6,
+      "ub_z": 6,
+      "ub_q": 6,
+      "ub_best": 6,
+      "f2_rep": "ug",
+      "f3_rep": "ug",
+      "old_alg_lb2": 5,
+      "old_alg_lb3": 5,
+      "new_alg_lb2": 6,
+      "new_alg_lb3": 6,
+      "jump_lb2": 1,
+      "jump_lb3": 1,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 1,
+            "mode_y": 2,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 2,
+            "mode_y": 1,
+            "idxs_y": [
+              2,
+              3
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(6)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 1,
+            "mode_y": 2,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 2,
+            "mode_y": 1,
+            "idxs_y": [
+              2,
+              3
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(6)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "gt",
+      "n": 2,
+      "raw_dims": [
+        4,
+        4,
+        3
+      ],
+      "naive": 6,
+      "ub_z": 6,
+      "ub_q": 6,
+      "ub_best": 6,
+      "f2_rep": "ug",
+      "f3_rep": "ug",
+      "old_alg_lb2": 5,
+      "old_alg_lb3": 5,
+      "new_alg_lb2": 6,
+      "new_alg_lb3": 6,
+      "jump_lb2": 1,
+      "jump_lb3": 1,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 2,
+            "mode_y": 0,
+            "idxs_y": [
+              0,
+              2
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 3,
+            "mode_y": 0,
+            "idxs_y": [
+              1,
+              3
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(6)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 2,
+            "mode_y": 0,
+            "idxs_y": [
+              0,
+              2
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 3,
+            "mode_y": 0,
+            "idxs_y": [
+              1,
+              3
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(6)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sg",
+      "n": 2,
+      "raw_dims": [
+        3,
+        4,
+        4
+      ],
+      "naive": 8,
+      "ub_z": 6,
+      "ub_q": 6,
+      "ub_best": 6,
+      "f2_rep": "sg",
+      "f3_rep": "sg",
+      "old_alg_lb2": 6,
+      "old_alg_lb3": 6,
+      "new_alg_lb2": 6,
+      "new_alg_lb3": 6,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 6,
+        "core_detail": "K1_full(m0,rk=12/2)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(0)+K1_full(m0,rk=12/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 6,
+        "core_detail": "K1_full(m0,rk=12/2)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(0)+K1_full(m0,rk=12/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "wg",
+      "n": 2,
+      "raw_dims": [
+        3,
+        4,
+        4
+      ],
+      "naive": 8,
+      "ub_z": 6,
+      "ub_q": 6,
+      "ub_best": 6,
+      "f2_rep": "sg",
+      "f3_rep": "wg",
+      "old_alg_lb2": 6,
+      "old_alg_lb3": 6,
+      "new_alg_lb2": 6,
+      "new_alg_lb3": 6,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 6,
+        "core_detail": "K1_full(m0,rk=12/2)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(0)+K1_full(m0,rk=12/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 6,
+        "core_detail": "K1_full(m0,rk=12/2)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(0)+K1_full(m0,rk=12/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kg",
+      "n": 2,
+      "raw_dims": [
+        1,
+        4,
+        4
+      ],
+      "naive": 4,
+      "ub_z": 4,
+      "ub_q": 4,
+      "ub_best": 4,
+      "f2_rep": "kg",
+      "f3_rep": "kg",
+      "old_alg_lb2": 4,
+      "old_alg_lb3": 4,
+      "new_alg_lb2": 4,
+      "new_alg_lb3": 4,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(4)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 4,
+        "best_peeled_lb": 4,
+        "best_method": "lossless(4)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ss",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        4
+      ],
+      "naive": 7,
+      "ub_z": 6,
+      "ub_q": 5,
+      "ub_best": 5,
+      "f2_rep": "ss",
+      "f3_rep": "ss",
+      "old_alg_lb2": 5,
+      "old_alg_lb3": 5,
+      "new_alg_lb2": 5,
+      "new_alg_lb3": 5,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 5,
+        "core_detail": "K1_full(m0,rk=9/2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(0)+K1_full(m0,rk=9/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 5,
+        "core_detail": "K1_full(m0,rk=9/2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(0)+K1_full(m0,rk=9/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sw",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        4
+      ],
+      "naive": 7,
+      "ub_z": 6,
+      "ub_q": 5,
+      "ub_best": 5,
+      "f2_rep": "ss",
+      "f3_rep": "sw",
+      "old_alg_lb2": 5,
+      "old_alg_lb3": 5,
+      "new_alg_lb2": 5,
+      "new_alg_lb3": 5,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 5,
+        "core_detail": "K1_full(m0,rk=9/2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(0)+K1_full(m0,rk=9/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 5,
+        "core_detail": "K1_full(m0,rk=9/2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(0)+K1_full(m0,rk=9/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ww",
+      "n": 2,
+      "raw_dims": [
+        3,
+        3,
+        4
+      ],
+      "naive": 7,
+      "ub_z": 6,
+      "ub_q": 5,
+      "ub_best": 5,
+      "f2_rep": "ss",
+      "f3_rep": "ww",
+      "old_alg_lb2": 5,
+      "old_alg_lb3": 5,
+      "new_alg_lb2": 5,
+      "new_alg_lb3": 5,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 5,
+        "core_detail": "K1_full(m0,rk=9/2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(0)+K1_full(m0,rk=9/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": null,
+        "core_lb": 5,
+        "core_detail": "K1_full(m0,rk=9/2)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(0)+K1_full(m0,rk=9/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sk",
+      "n": 2,
+      "raw_dims": [
+        3,
+        1,
+        4
+      ],
+      "naive": 3,
+      "ub_z": 3,
+      "ub_q": 3,
+      "ub_best": 3,
+      "f2_rep": "sk",
+      "f3_rep": "sk",
+      "old_alg_lb2": 3,
+      "old_alg_lb3": 3,
+      "new_alg_lb2": 3,
+      "new_alg_lb3": 3,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 0,
+            "mode_y": 0,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 3,
+        "best_peeled_lb": 3,
+        "best_method": "lossless(3)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 0,
+            "mode_y": 0,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 3,
+        "best_peeled_lb": 3,
+        "best_method": "lossless(3)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kk",
+      "n": 2,
+      "raw_dims": [
+        1,
+        1,
+        4
+      ],
+      "naive": 1,
+      "ub_z": 1,
+      "ub_q": 1,
+      "ub_best": 1,
+      "f2_rep": "kk",
+      "f3_rep": "kk",
+      "old_alg_lb2": 1,
+      "old_alg_lb3": 1,
+      "new_alg_lb2": 1,
+      "new_alg_lb3": 1,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 1,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 1,
+        "best_peeled_lb": 1,
+        "best_method": "lossless(1)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 1,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 1,
+        "best_peeled_lb": 1,
+        "best_method": "lossless(1)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "uu",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        6
+      ],
+      "naive": 10,
+      "ub_z": 10,
+      "ub_q": 10,
+      "ub_best": 10,
+      "f2_rep": "uu",
+      "f3_rep": "uu",
+      "old_alg_lb2": 8,
+      "old_alg_lb3": 8,
+      "new_alg_lb2": 10,
+      "new_alg_lb3": 10,
+      "jump_lb2": 2,
+      "jump_lb3": 2,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 10,
+        "n_lossless_steps": 4,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 5,
+            "mode_y": 0,
+            "idxs_y": [
+              2,
+              4,
+              5
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 1,
+            "mode_y": 2,
+            "idxs_y": [
+              1,
+              2
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 3,
+            "mode_y": 1,
+            "idxs_y": [
+              3,
+              4
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(10)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 10,
+        "n_lossless_steps": 4,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 5,
+            "mode_y": 0,
+            "idxs_y": [
+              2,
+              4,
+              5
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 1,
+            "mode_y": 2,
+            "idxs_y": [
+              1,
+              2
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 3,
+            "mode_y": 1,
+            "idxs_y": [
+              3,
+              4
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(10)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ut",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        6
+      ],
+      "naive": 10,
+      "ub_z": 10,
+      "ub_q": 10,
+      "ub_best": 10,
+      "f2_rep": "uu",
+      "f3_rep": "uu",
+      "old_alg_lb2": 8,
+      "old_alg_lb3": 8,
+      "new_alg_lb2": 10,
+      "new_alg_lb3": 10,
+      "jump_lb2": 2,
+      "jump_lb3": 2,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 10,
+        "n_lossless_steps": 4,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              4,
+              5
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 3,
+            "mode_y": 0,
+            "idxs_y": [
+              1,
+              3
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 4,
+            "mode_y": 0,
+            "idxs_y": [
+              2,
+              4
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(10)+exact_core(empty=0)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 10,
+        "n_lossless_steps": 4,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              4,
+              5
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 3,
+            "mode_y": 0,
+            "idxs_y": [
+              1,
+              3
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 4,
+            "mode_y": 0,
+            "idxs_y": [
+              2,
+              4
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          0,
+          0,
+          0
+        ],
+        "core_nnz": 0,
+        "core_recognized": "empty",
+        "core_lb": 0,
+        "core_detail": "exact_core(empty=0)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(10)+exact_core(empty=0)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "st",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        6
+      ],
+      "naive": 15,
+      "ub_z": 11,
+      "ub_q": 10,
+      "ub_best": 10,
+      "f2_rep": "st",
+      "f3_rep": "st",
+      "old_alg_lb2": 9,
+      "old_alg_lb3": 9,
+      "new_alg_lb2": 9,
+      "new_alg_lb3": 9,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          6
+        ],
+        "core_nnz": 18,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K2_full(m0,rk=81/10)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 9,
+        "best_method": "lossless(0)+K2_full(m0,rk=81/10)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          6
+        ],
+        "core_nnz": 18,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K2_full(m0,rk=81/10)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 9,
+        "best_method": "lossless(0)+K2_full(m0,rk=81/10)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kt",
+      "n": 3,
+      "raw_dims": [
+        3,
+        3,
+        6
+      ],
+      "naive": 6,
+      "ub_z": 6,
+      "ub_q": 6,
+      "ub_best": 6,
+      "f2_rep": "kt",
+      "f3_rep": "kt",
+      "old_alg_lb2": 5,
+      "old_alg_lb3": 6,
+      "new_alg_lb2": 5,
+      "new_alg_lb3": 6,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          5
+        ],
+        "core_nnz": 7,
+        "core_recognized": null,
+        "core_lb": 5,
+        "core_detail": "flat(3,3,5)",
+        "lossless_lb": 5,
+        "best_peeled_lb": 5,
+        "best_method": "lossless(0)+flat(3,3,5)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          6
+        ],
+        "core_nnz": 9,
+        "core_recognized": null,
+        "core_lb": 6,
+        "core_detail": "flat(3,3,6)",
+        "lossless_lb": 6,
+        "best_peeled_lb": 6,
+        "best_method": "lossless(0)+flat(3,3,6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "wt",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        6
+      ],
+      "naive": 15,
+      "ub_z": 11,
+      "ub_q": 11,
+      "ub_best": 11,
+      "f2_rep": "st",
+      "f3_rep": "wt",
+      "old_alg_lb2": 9,
+      "old_alg_lb3": 9,
+      "new_alg_lb2": 9,
+      "new_alg_lb3": 9,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          6
+        ],
+        "core_nnz": 18,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K2_full(m0,rk=81/10)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 9,
+        "best_method": "lossless(0)+K2_full(m0,rk=81/10)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          6
+        ],
+        "core_nnz": 18,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K2_full(m0,rk=81/10)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 9,
+        "best_method": "lossless(0)+K2_full(m0,rk=81/10)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ul",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        9
+      ],
+      "naive": 14,
+      "ub_z": 13,
+      "ub_q": 13,
+      "ub_best": 13,
+      "f2_rep": "ul",
+      "f3_rep": "ul",
+      "old_alg_lb2": 9,
+      "old_alg_lb3": 9,
+      "new_alg_lb2": 13,
+      "new_alg_lb3": 13,
+      "jump_lb2": 4,
+      "jump_lb3": 4,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              5
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          4,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": "<2,2,2>",
+        "core_lb": 7,
+        "core_detail": "exact_core(<2,2,2>=7)",
+        "lossless_lb": 13,
+        "best_peeled_lb": 13,
+        "best_method": "lossless(6)+exact_core(<2,2,2>=7)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              2,
+              5
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          4,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": "<2,2,2>",
+        "core_lb": 7,
+        "core_detail": "exact_core(<2,2,2>=7)",
+        "lossless_lb": 13,
+        "best_peeled_lb": 13,
+        "best_method": "lossless(6)+exact_core(<2,2,2>=7)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "us",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        9
+      ],
+      "naive": 18,
+      "ub_z": 14,
+      "ub_q": 14,
+      "ub_best": 14,
+      "f2_rep": "us",
+      "f3_rep": "us",
+      "old_alg_lb2": 10,
+      "old_alg_lb3": 10,
+      "new_alg_lb2": 12,
+      "new_alg_lb3": 12,
+      "jump_lb2": 2,
+      "jump_lb3": 2,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          5,
+          6,
+          6
+        ],
+        "core_nnz": 15,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K2_proj5_rand(m1,rk=50/6)",
+        "lossless_lb": 12,
+        "best_peeled_lb": 12,
+        "best_method": "lossless(3)+K2_proj5_rand(m1,rk=50/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          5,
+          6,
+          6
+        ],
+        "core_nnz": 15,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K2_proj5_rand(m1,rk=50/6)",
+        "lossless_lb": 12,
+        "best_peeled_lb": 12,
+        "best_method": "lossless(3)+K2_proj5_rand(m1,rk=50/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "uw",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        9
+      ],
+      "naive": 18,
+      "ub_z": 14,
+      "ub_q": 14,
+      "ub_best": 14,
+      "f2_rep": "us",
+      "f3_rep": "uw",
+      "old_alg_lb2": 10,
+      "old_alg_lb3": 10,
+      "new_alg_lb2": 12,
+      "new_alg_lb3": 12,
+      "jump_lb2": 2,
+      "jump_lb3": 2,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          5,
+          6,
+          6
+        ],
+        "core_nnz": 15,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K2_proj5_rand(m1,rk=50/6)",
+        "lossless_lb": 12,
+        "best_peeled_lb": 12,
+        "best_method": "lossless(3)+K2_proj5_rand(m1,rk=50/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          5,
+          6,
+          6
+        ],
+        "core_nnz": 15,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K1_proj3_rand(m0,rk=17/2)",
+        "lossless_lb": 12,
+        "best_peeled_lb": 12,
+        "best_method": "lossless(3)+K1_proj3_rand(m0,rk=17/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "uk",
+      "n": 3,
+      "raw_dims": [
+        6,
+        3,
+        9
+      ],
+      "naive": 12,
+      "ub_z": 11,
+      "ub_q": 10,
+      "ub_best": 10,
+      "f2_rep": "uk",
+      "f3_rep": "uk",
+      "old_alg_lb2": 9,
+      "old_alg_lb3": 9,
+      "new_alg_lb2": 10,
+      "new_alg_lb3": 10,
+      "jump_lb2": 1,
+      "jump_lb3": 1,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 2,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          5,
+          3,
+          6
+        ],
+        "core_nnz": 10,
+        "core_recognized": null,
+        "core_lb": 7,
+        "core_detail": "K1_full(m1,rk=14/2)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(2)+L(m1[2],r0=2,ll=6)+exact_core(empty=0)",
+        "lossy_improvement": {
+          "lb": 10,
+          "chain": [
+            {
+              "lossy_step": {
+                "mode_x": 1,
+                "idx_x": 2,
+                "mode_y": 2,
+                "idxs_y": [
+                  4,
+                  5
+                ],
+                "r0": 2
+              },
+              "cascade_lossless_cost": 6,
+              "cascade_steps": 3
+            }
+          ],
+          "sub_core_dims": [
+            0,
+            0,
+            0
+          ],
+          "sub_core_lb": 0,
+          "sub_detail": "exact_core(empty=0)"
+        }
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 2,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          5,
+          3,
+          6
+        ],
+        "core_nnz": 10,
+        "core_recognized": null,
+        "core_lb": 8,
+        "core_detail": "K1_full(m1,rk=15/2)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(2)+K1_full(m1,rk=15/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ug",
+      "n": 3,
+      "raw_dims": [
+        6,
+        9,
+        9
+      ],
+      "naive": 18,
+      "ub_z": 17,
+      "ub_q": 17,
+      "ub_best": 17,
+      "f2_rep": "ug",
+      "f3_rep": "ug",
+      "old_alg_lb2": 12,
+      "old_alg_lb3": 12,
+      "new_alg_lb2": 17,
+      "new_alg_lb3": 17,
+      "jump_lb2": 5,
+      "jump_lb3": 5,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          4,
+          6,
+          6
+        ],
+        "core_nnz": 12,
+        "core_recognized": "<2,2,3>",
+        "core_lb": 11,
+        "core_detail": "exact_core(<2,2,3>=11)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(6)+exact_core(<2,2,3>=11)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 5,
+            "mode_y": 2,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          4,
+          6,
+          6
+        ],
+        "core_nnz": 12,
+        "core_recognized": "<2,2,3>",
+        "core_lb": 11,
+        "core_detail": "exact_core(<2,2,3>=11)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(6)+exact_core(<2,2,3>=11)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "gt",
+      "n": 3,
+      "raw_dims": [
+        9,
+        9,
+        6
+      ],
+      "naive": 18,
+      "ub_z": 17,
+      "ub_q": 17,
+      "ub_best": 17,
+      "f2_rep": "ug",
+      "f3_rep": "ug",
+      "old_alg_lb2": 12,
+      "old_alg_lb3": 12,
+      "new_alg_lb2": 17,
+      "new_alg_lb3": 17,
+      "jump_lb2": 5,
+      "jump_lb3": 5,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 5,
+            "mode_y": 0,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          6,
+          6,
+          4
+        ],
+        "core_nnz": 12,
+        "core_recognized": "<2,2,3>",
+        "core_lb": 11,
+        "core_detail": "exact_core(<2,2,3>=11)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(6)+exact_core(<2,2,3>=11)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 6,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 5,
+            "mode_y": 0,
+            "idxs_y": [
+              6,
+              7,
+              8
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          6,
+          6,
+          4
+        ],
+        "core_nnz": 12,
+        "core_recognized": "<2,2,3>",
+        "core_lb": 11,
+        "core_detail": "exact_core(<2,2,3>=11)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(6)+exact_core(<2,2,3>=11)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sg",
+      "n": 3,
+      "raw_dims": [
+        6,
+        9,
+        9
+      ],
+      "naive": 27,
+      "ub_z": 18,
+      "ub_q": 18,
+      "ub_best": 18,
+      "f2_rep": "sg",
+      "f3_rep": "sg",
+      "old_alg_lb2": 15,
+      "old_alg_lb3": 15,
+      "new_alg_lb2": 15,
+      "new_alg_lb3": 15,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          9,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K2_proj5_rand(m0,rk=90/6)",
+        "lossless_lb": 15,
+        "best_peeled_lb": 15,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=90/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          9,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K2_proj5_rand(m0,rk=90/6)",
+        "lossless_lb": 15,
+        "best_peeled_lb": 15,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=90/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "wg",
+      "n": 3,
+      "raw_dims": [
+        6,
+        9,
+        9
+      ],
+      "naive": 27,
+      "ub_z": 18,
+      "ub_q": 18,
+      "ub_best": 18,
+      "f2_rep": "sg",
+      "f3_rep": "wg",
+      "old_alg_lb2": 15,
+      "old_alg_lb3": 15,
+      "new_alg_lb2": 15,
+      "new_alg_lb3": 15,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          9,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K2_proj5_rand(m0,rk=90/6)",
+        "lossless_lb": 15,
+        "best_peeled_lb": 15,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=90/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          9,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K2_proj5_rand(m0,rk=90/6)",
+        "lossless_lb": 15,
+        "best_peeled_lb": 15,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=90/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kg",
+      "n": 3,
+      "raw_dims": [
+        3,
+        9,
+        9
+      ],
+      "naive": 18,
+      "ub_z": 15,
+      "ub_q": 14,
+      "ub_best": 14,
+      "f2_rep": "kg",
+      "f3_rep": "kg",
+      "old_alg_lb2": 12,
+      "old_alg_lb3": 14,
+      "new_alg_lb2": 12,
+      "new_alg_lb3": 14,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          9,
+          9
+        ],
+        "core_nnz": 18,
+        "core_recognized": null,
+        "core_lb": 12,
+        "core_detail": "K1_full(m0,rk=24/2)",
+        "lossless_lb": 12,
+        "best_peeled_lb": 12,
+        "best_method": "lossless(0)+K1_full(m0,rk=24/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          9,
+          9
+        ],
+        "core_nnz": 18,
+        "core_recognized": null,
+        "core_lb": 14,
+        "core_detail": "K1_full(m0,rk=27/2)",
+        "lossless_lb": 14,
+        "best_peeled_lb": 14,
+        "best_method": "lossless(0)+K1_full(m0,rk=27/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ss",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        9
+      ],
+      "naive": 24,
+      "ub_z": 15,
+      "ub_q": 14,
+      "ub_best": 14,
+      "f2_rep": "ss",
+      "f3_rep": "ss",
+      "old_alg_lb2": 10,
+      "old_alg_lb3": 10,
+      "new_alg_lb2": 10,
+      "new_alg_lb3": 10,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 10,
+        "core_detail": "K2_proj5_coord(m0,rk=56/6)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(0)+K2_proj5_coord(m0,rk=56/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 10,
+        "core_detail": "K2_proj5_coord(m0,rk=57/6)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(0)+K2_proj5_coord(m0,rk=57/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sw",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        9
+      ],
+      "naive": 24,
+      "ub_z": 15,
+      "ub_q": 14,
+      "ub_best": 14,
+      "f2_rep": "ss",
+      "f3_rep": "sw",
+      "old_alg_lb2": 10,
+      "old_alg_lb3": 10,
+      "new_alg_lb2": 10,
+      "new_alg_lb3": 10,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 10,
+        "core_detail": "K2_proj5_coord(m0,rk=56/6)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(0)+K2_proj5_coord(m0,rk=56/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 10,
+        "core_detail": "K2_proj5_coord(m0,rk=57/6)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(0)+K2_proj5_coord(m0,rk=57/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ww",
+      "n": 3,
+      "raw_dims": [
+        6,
+        6,
+        9
+      ],
+      "naive": 24,
+      "ub_z": 15,
+      "ub_q": 15,
+      "ub_best": 15,
+      "f2_rep": "ss",
+      "f3_rep": "ww",
+      "old_alg_lb2": 10,
+      "old_alg_lb3": 10,
+      "new_alg_lb2": 10,
+      "new_alg_lb3": 10,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 10,
+        "core_detail": "K2_proj5_coord(m0,rk=56/6)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(0)+K2_proj5_coord(m0,rk=56/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          9
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 10,
+        "core_detail": "K2_proj5_coord(m0,rk=57/6)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 10,
+        "best_method": "lossless(0)+K2_proj5_coord(m0,rk=57/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sk",
+      "n": 3,
+      "raw_dims": [
+        6,
+        3,
+        9
+      ],
+      "naive": 15,
+      "ub_z": 11,
+      "ub_q": 11,
+      "ub_best": 11,
+      "f2_rep": "sk",
+      "f3_rep": "sk",
+      "old_alg_lb2": 9,
+      "old_alg_lb3": 9,
+      "new_alg_lb2": 9,
+      "new_alg_lb3": 9,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          3,
+          8
+        ],
+        "core_nnz": 16,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K1_full(m1,rk=18/2)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 9,
+        "best_method": "lossless(0)+K1_full(m1,rk=18/2)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          3,
+          8
+        ],
+        "core_nnz": 16,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "K1_full(m1,rk=18/2)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 9,
+        "best_method": "lossless(0)+K1_full(m1,rk=18/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kk",
+      "n": 3,
+      "raw_dims": [
+        3,
+        3,
+        9
+      ],
+      "naive": 9,
+      "ub_z": 9,
+      "ub_q": 9,
+      "ub_best": 9,
+      "f2_rep": "kk",
+      "f3_rep": "kk",
+      "old_alg_lb2": 8,
+      "old_alg_lb3": 9,
+      "new_alg_lb2": 8,
+      "new_alg_lb3": 9,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          8
+        ],
+        "core_nnz": 10,
+        "core_recognized": null,
+        "core_lb": 8,
+        "core_detail": "flat(3,3,8)",
+        "lossless_lb": 8,
+        "best_peeled_lb": 8,
+        "best_method": "lossless(0)+flat(3,3,8)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          3,
+          3,
+          9
+        ],
+        "core_nnz": 12,
+        "core_recognized": "outer_3x3",
+        "core_lb": 9,
+        "core_detail": "exact_core(outer_3x3=9)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 9,
+        "best_method": "lossless(0)+exact_core(outer_3x3=9)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "uu",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        10
+      ],
+      "naive": 20,
+      "ub_z": 19,
+      "ub_q": 19,
+      "ub_best": 19,
+      "f2_rep": "uu",
+      "f3_rep": "uu",
+      "old_alg_lb2": 13,
+      "old_alg_lb3": 13,
+      "new_alg_lb2": 19,
+      "new_alg_lb3": 19,
+      "jump_lb2": 6,
+      "jump_lb3": 6,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 12,
+        "n_lossless_steps": 4,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 9,
+            "mode_y": 0,
+            "idxs_y": [
+              3,
+              6,
+              8,
+              9
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 7,
+            "mode_y": 2,
+            "idxs_y": [
+              7,
+              8
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 4,
+            "mode_y": 2,
+            "idxs_y": [
+              1,
+              4
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          4,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": "<2,2,2>",
+        "core_lb": 7,
+        "core_detail": "exact_core(<2,2,2>=7)",
+        "lossless_lb": 19,
+        "best_peeled_lb": 19,
+        "best_method": "lossless(12)+exact_core(<2,2,2>=7)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 12,
+        "n_lossless_steps": 4,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 9,
+            "mode_y": 0,
+            "idxs_y": [
+              3,
+              6,
+              8,
+              9
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 7,
+            "mode_y": 2,
+            "idxs_y": [
+              7,
+              8
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 4,
+            "mode_y": 2,
+            "idxs_y": [
+              1,
+              4
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          4,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": "<2,2,2>",
+        "core_lb": 7,
+        "core_detail": "exact_core(<2,2,2>=7)",
+        "lossless_lb": 19,
+        "best_peeled_lb": 19,
+        "best_method": "lossless(12)+exact_core(<2,2,2>=7)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ut",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        10
+      ],
+      "naive": 20,
+      "ub_z": 19,
+      "ub_q": 19,
+      "ub_best": 19,
+      "f2_rep": "uu",
+      "f3_rep": "uu",
+      "old_alg_lb2": 13,
+      "old_alg_lb3": 13,
+      "new_alg_lb2": 19,
+      "new_alg_lb3": 19,
+      "jump_lb2": 6,
+      "jump_lb3": 6,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 12,
+        "n_lossless_steps": 4,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              3,
+              6,
+              8,
+              9
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 4,
+            "mode_y": 0,
+            "idxs_y": [
+              1,
+              4
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 7,
+            "mode_y": 0,
+            "idxs_y": [
+              7,
+              8
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          4,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": "<2,2,2>",
+        "core_lb": 7,
+        "core_detail": "exact_core(<2,2,2>=7)",
+        "lossless_lb": 19,
+        "best_peeled_lb": 19,
+        "best_method": "lossless(12)+exact_core(<2,2,2>=7)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 12,
+        "n_lossless_steps": 4,
+        "lossless_steps": [
+          {
+            "mode_x": 1,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              3,
+              6,
+              8,
+              9
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 4,
+            "mode_y": 0,
+            "idxs_y": [
+              1,
+              4
+            ],
+            "r0": 2
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 7,
+            "mode_y": 0,
+            "idxs_y": [
+              7,
+              8
+            ],
+            "r0": 2
+          }
+        ],
+        "core_dims": [
+          4,
+          4,
+          4
+        ],
+        "core_nnz": 8,
+        "core_recognized": "<2,2,2>",
+        "core_lb": 7,
+        "core_detail": "exact_core(<2,2,2>=7)",
+        "lossless_lb": 19,
+        "best_peeled_lb": 19,
+        "best_method": "lossless(12)+exact_core(<2,2,2>=7)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "st",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        10
+      ],
+      "naive": 34,
+      "ub_z": 22,
+      "ub_q": 20,
+      "ub_best": 20,
+      "f2_rep": "st",
+      "f3_rep": "st",
+      "old_alg_lb2": 16,
+      "old_alg_lb3": 16,
+      "new_alg_lb2": 16,
+      "new_alg_lb3": 16,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          10
+        ],
+        "core_nnz": 40,
+        "core_recognized": null,
+        "core_lb": 16,
+        "core_detail": "K2_proj5_rand(m0,rk=92/6)",
+        "lossless_lb": 16,
+        "best_peeled_lb": 16,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=92/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          10
+        ],
+        "core_nnz": 40,
+        "core_recognized": null,
+        "core_lb": 16,
+        "core_detail": "K2_proj5_rand(m0,rk=92/6)",
+        "lossless_lb": 16,
+        "best_peeled_lb": 16,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=92/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kt",
+      "n": 4,
+      "raw_dims": [
+        6,
+        6,
+        10
+      ],
+      "naive": 18,
+      "ub_z": 15,
+      "ub_q": 15,
+      "ub_best": 15,
+      "f2_rep": "kt",
+      "f3_rep": "kt",
+      "old_alg_lb2": 9,
+      "old_alg_lb3": 10,
+      "new_alg_lb2": 11,
+      "new_alg_lb3": 12,
+      "jump_lb2": 2,
+      "jump_lb3": 2,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          9
+        ],
+        "core_nnz": 21,
+        "core_recognized": null,
+        "core_lb": 9,
+        "core_detail": "flat(6,6,9)",
+        "lossless_lb": 9,
+        "best_peeled_lb": 11,
+        "best_method": "lossless(0)+L(m0[0],r0=1,ll=0)+L(m0[2],r0=1,ll=0)+L(m0[4],r0=1,ll=2)+flat(3,3,6)",
+        "lossy_improvement": {
+          "lb": 11,
+          "chain": [
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 0,
+                "mode_y": 1,
+                "idxs_y": [
+                  0
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            },
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 2,
+                "mode_y": 2,
+                "idxs_y": [
+                  2
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            },
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 4,
+                "mode_y": 2,
+                "idxs_y": [
+                  5
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 2,
+              "cascade_steps": 1
+            }
+          ],
+          "sub_core_dims": [
+            3,
+            3,
+            6
+          ],
+          "sub_core_lb": 6,
+          "sub_detail": "flat(3,3,6)"
+        }
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          10
+        ],
+        "core_nnz": 24,
+        "core_recognized": null,
+        "core_lb": 10,
+        "core_detail": "flat(6,6,10)",
+        "lossless_lb": 10,
+        "best_peeled_lb": 12,
+        "best_method": "lossless(0)+L(m0[0],r0=1,ll=0)+L(m0[3],r0=1,ll=0)+L(m0[4],r0=2,ll=2)+flat(3,3,6)",
+        "lossy_improvement": {
+          "lb": 12,
+          "chain": [
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 0,
+                "mode_y": 1,
+                "idxs_y": [
+                  0
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            },
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 3,
+                "mode_y": 2,
+                "idxs_y": [
+                  6
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            },
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 4,
+                "mode_y": 2,
+                "idxs_y": [
+                  4,
+                  5
+                ],
+                "r0": 2
+              },
+              "cascade_lossless_cost": 2,
+              "cascade_steps": 1
+            }
+          ],
+          "sub_core_dims": [
+            3,
+            3,
+            6
+          ],
+          "sub_core_lb": 6,
+          "sub_detail": "flat(3,3,6)"
+        }
+      }
+    },
+    {
+      "op": "wt",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        10
+      ],
+      "naive": 34,
+      "ub_z": 22,
+      "ub_q": 22,
+      "ub_best": 22,
+      "f2_rep": "st",
+      "f3_rep": "wt",
+      "old_alg_lb2": 16,
+      "old_alg_lb3": 16,
+      "new_alg_lb2": 16,
+      "new_alg_lb3": 16,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          10
+        ],
+        "core_nnz": 40,
+        "core_recognized": null,
+        "core_lb": 16,
+        "core_detail": "K2_proj5_rand(m0,rk=92/6)",
+        "lossless_lb": 16,
+        "best_peeled_lb": 16,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=92/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          10
+        ],
+        "core_nnz": 40,
+        "core_recognized": null,
+        "core_lb": 16,
+        "core_detail": "K2_proj5_rand(m0,rk=92/6)",
+        "lossless_lb": 16,
+        "best_peeled_lb": 16,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=92/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ul",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        16
+      ],
+      "naive": 30,
+      "ub_z": 27,
+      "ub_q": 27,
+      "ub_best": 27,
+      "f2_rep": "ul",
+      "f3_rep": "ul",
+      "old_alg_lb2": 16,
+      "old_alg_lb3": 16,
+      "new_alg_lb2": 21,
+      "new_alg_lb3": 21,
+      "jump_lb2": 5,
+      "jump_lb3": 5,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 8,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              3,
+              7,
+              11
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          8,
+          8,
+          9
+        ],
+        "core_nnz": 22,
+        "core_recognized": null,
+        "core_lb": 13,
+        "core_detail": "K2_proj5_rand(m0,rk=74/6)",
+        "lossless_lb": 21,
+        "best_peeled_lb": 21,
+        "best_method": "lossless(8)+K2_proj5_rand(m0,rk=74/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 8,
+        "n_lossless_steps": 3,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 1,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              3,
+              7,
+              11
+            ],
+            "r0": 3
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0
+            ],
+            "r0": 1
+          }
+        ],
+        "core_dims": [
+          8,
+          8,
+          9
+        ],
+        "core_nnz": 22,
+        "core_recognized": null,
+        "core_lb": 13,
+        "core_detail": "K2_proj5_rand(m0,rk=74/6)",
+        "lossless_lb": 21,
+        "best_peeled_lb": 21,
+        "best_method": "lossless(8)+K2_proj5_rand(m0,rk=74/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "us",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        16
+      ],
+      "naive": 40,
+      "ub_z": 29,
+      "ub_q": 28,
+      "ub_best": 28,
+      "f2_rep": "us",
+      "f3_rep": "us",
+      "old_alg_lb2": 17,
+      "old_alg_lb3": 17,
+      "new_alg_lb2": 20,
+      "new_alg_lb3": 20,
+      "jump_lb2": 3,
+      "jump_lb3": 3,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          9,
+          10,
+          12
+        ],
+        "core_nnz": 36,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K1_proj3_rand(m0,rk=29/2)",
+        "lossless_lb": 19,
+        "best_peeled_lb": 20,
+        "best_method": "lossless(4)+L(m0[0],r0=1,ll=0)+K2_proj5_rand(m0,rk=86/6)",
+        "lossy_improvement": {
+          "lb": 20,
+          "chain": [
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 0,
+                "mode_y": 1,
+                "idxs_y": [
+                  0
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            }
+          ],
+          "sub_core_dims": [
+            8,
+            9,
+            12
+          ],
+          "sub_core_lb": 15,
+          "sub_detail": "K2_proj5_rand(m0,rk=86/6)"
+        }
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          9,
+          10,
+          12
+        ],
+        "core_nnz": 36,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K1_proj3_rand(m0,rk=29/2)",
+        "lossless_lb": 19,
+        "best_peeled_lb": 20,
+        "best_method": "lossless(4)+L(m0[0],r0=1,ll=0)+K2_proj5_rand(m0,rk=88/6)",
+        "lossy_improvement": {
+          "lb": 20,
+          "chain": [
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 0,
+                "mode_y": 1,
+                "idxs_y": [
+                  0
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            }
+          ],
+          "sub_core_dims": [
+            8,
+            9,
+            12
+          ],
+          "sub_core_lb": 15,
+          "sub_detail": "K2_proj5_rand(m0,rk=88/6)"
+        }
+      }
+    },
+    {
+      "op": "uw",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        16
+      ],
+      "naive": 40,
+      "ub_z": 29,
+      "ub_q": 29,
+      "ub_best": 29,
+      "f2_rep": "us",
+      "f3_rep": "uw",
+      "old_alg_lb2": 17,
+      "old_alg_lb3": 17,
+      "new_alg_lb2": 20,
+      "new_alg_lb3": 20,
+      "jump_lb2": 3,
+      "jump_lb3": 3,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          9,
+          10,
+          12
+        ],
+        "core_nnz": 36,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K1_proj3_rand(m0,rk=29/2)",
+        "lossless_lb": 19,
+        "best_peeled_lb": 20,
+        "best_method": "lossless(4)+L(m0[0],r0=1,ll=0)+K2_proj5_rand(m0,rk=86/6)",
+        "lossy_improvement": {
+          "lb": 20,
+          "chain": [
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 0,
+                "mode_y": 1,
+                "idxs_y": [
+                  0
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            }
+          ],
+          "sub_core_dims": [
+            8,
+            9,
+            12
+          ],
+          "sub_core_lb": 15,
+          "sub_detail": "K2_proj5_rand(m0,rk=86/6)"
+        }
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 4,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          9,
+          10,
+          12
+        ],
+        "core_nnz": 36,
+        "core_recognized": null,
+        "core_lb": 16,
+        "core_detail": "K2_proj5_rand(m0,rk=91/6)",
+        "lossless_lb": 20,
+        "best_peeled_lb": 20,
+        "best_method": "lossless(4)+K2_proj5_rand(m0,rk=91/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "uk",
+      "n": 4,
+      "raw_dims": [
+        10,
+        6,
+        16
+      ],
+      "naive": 30,
+      "ub_z": 24,
+      "ub_q": 24,
+      "ub_best": 24,
+      "f2_rep": "uk",
+      "f3_rep": "uk",
+      "old_alg_lb2": 17,
+      "old_alg_lb3": 16,
+      "new_alg_lb2": 20,
+      "new_alg_lb3": 20,
+      "jump_lb2": 3,
+      "jump_lb3": 4,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          9,
+          6,
+          12
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K2_proj5_coord(m1,rk=85/6)",
+        "lossless_lb": 18,
+        "best_peeled_lb": 20,
+        "best_method": "lossless(3)+L(m1[5],r0=2,ll=0)+L(m1[3],r0=1,ll=0)+L(m0[0],r0=1,ll=13)+exact_core(empty=0)",
+        "lossy_improvement": {
+          "lb": 20,
+          "chain": [
+            {
+              "lossy_step": {
+                "mode_x": 1,
+                "idx_x": 5,
+                "mode_y": 2,
+                "idxs_y": [
+                  10,
+                  11
+                ],
+                "r0": 2
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            },
+            {
+              "lossy_step": {
+                "mode_x": 1,
+                "idx_x": 3,
+                "mode_y": 2,
+                "idxs_y": [
+                  6
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            },
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 0,
+                "mode_y": 2,
+                "idxs_y": [
+                  2
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 13,
+              "cascade_steps": 4
+            }
+          ],
+          "sub_core_dims": [
+            0,
+            0,
+            0
+          ],
+          "sub_core_lb": 0,
+          "sub_detail": "exact_core(empty=0)"
+        }
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 3,
+        "n_lossless_steps": 1,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14
+            ],
+            "r0": 3
+          }
+        ],
+        "core_dims": [
+          9,
+          6,
+          12
+        ],
+        "core_nnz": 27,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "K2_proj5_rand(m1,rk=86/6)",
+        "lossless_lb": 18,
+        "best_peeled_lb": 20,
+        "best_method": "lossless(3)+L(m1[5],r0=2,ll=0)+L(m1[3],r0=1,ll=0)+L(m0[0],r0=1,ll=13)+exact_core(empty=0)",
+        "lossy_improvement": {
+          "lb": 20,
+          "chain": [
+            {
+              "lossy_step": {
+                "mode_x": 1,
+                "idx_x": 5,
+                "mode_y": 2,
+                "idxs_y": [
+                  10,
+                  11
+                ],
+                "r0": 2
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            },
+            {
+              "lossy_step": {
+                "mode_x": 1,
+                "idx_x": 3,
+                "mode_y": 2,
+                "idxs_y": [
+                  6
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 0,
+              "cascade_steps": 0
+            },
+            {
+              "lossy_step": {
+                "mode_x": 0,
+                "idx_x": 0,
+                "mode_y": 2,
+                "idxs_y": [
+                  2
+                ],
+                "r0": 1
+              },
+              "cascade_lossless_cost": 13,
+              "cascade_steps": 4
+            }
+          ],
+          "sub_core_dims": [
+            0,
+            0,
+            0
+          ],
+          "sub_core_lb": 0,
+          "sub_detail": "exact_core(empty=0)"
+        }
+      }
+    },
+    {
+      "op": "ug",
+      "n": 4,
+      "raw_dims": [
+        10,
+        16,
+        16
+      ],
+      "naive": 40,
+      "ub_z": 34,
+      "ub_q": 34,
+      "ub_best": 34,
+      "f2_rep": "ug",
+      "f3_rep": "ug",
+      "old_alg_lb2": 23,
+      "old_alg_lb3": 23,
+      "new_alg_lb2": 28,
+      "new_alg_lb3": 28,
+      "jump_lb2": 5,
+      "jump_lb3": 5,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 8,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          8,
+          12,
+          12
+        ],
+        "core_nnz": 32,
+        "core_recognized": null,
+        "core_lb": 20,
+        "core_detail": "K2_proj5_rand(m0,rk=116/6)",
+        "lossless_lb": 28,
+        "best_peeled_lb": 28,
+        "best_method": "lossless(8)+K2_proj5_rand(m0,rk=116/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 8,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 0,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 0,
+            "idx_x": 9,
+            "mode_y": 2,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          8,
+          12,
+          12
+        ],
+        "core_nnz": 32,
+        "core_recognized": null,
+        "core_lb": 20,
+        "core_detail": "K2_proj5_rand(m0,rk=116/6)",
+        "lossless_lb": 28,
+        "best_peeled_lb": 28,
+        "best_method": "lossless(8)+K2_proj5_rand(m0,rk=116/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "gt",
+      "n": 4,
+      "raw_dims": [
+        16,
+        16,
+        10
+      ],
+      "naive": 40,
+      "ub_z": 34,
+      "ub_q": 34,
+      "ub_best": 34,
+      "f2_rep": "ug",
+      "f3_rep": "ug",
+      "old_alg_lb2": 23,
+      "old_alg_lb3": 23,
+      "new_alg_lb2": 28,
+      "new_alg_lb3": 28,
+      "jump_lb2": 5,
+      "jump_lb3": 5,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 8,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 9,
+            "mode_y": 0,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          12,
+          12,
+          8
+        ],
+        "core_nnz": 32,
+        "core_recognized": null,
+        "core_lb": 20,
+        "core_detail": "K2_proj5_rand(m2,rk=116/6)",
+        "lossless_lb": 28,
+        "best_peeled_lb": 28,
+        "best_method": "lossless(8)+K2_proj5_rand(m2,rk=116/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 8,
+        "n_lossless_steps": 2,
+        "lossless_steps": [
+          {
+            "mode_x": 2,
+            "idx_x": 0,
+            "mode_y": 1,
+            "idxs_y": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "r0": 4
+          },
+          {
+            "mode_x": 2,
+            "idx_x": 9,
+            "mode_y": 0,
+            "idxs_y": [
+              12,
+              13,
+              14,
+              15
+            ],
+            "r0": 4
+          }
+        ],
+        "core_dims": [
+          12,
+          12,
+          8
+        ],
+        "core_nnz": 32,
+        "core_recognized": null,
+        "core_lb": 20,
+        "core_detail": "K2_proj5_rand(m2,rk=116/6)",
+        "lossless_lb": 28,
+        "best_peeled_lb": 28,
+        "best_method": "lossless(8)+K2_proj5_rand(m2,rk=116/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sg",
+      "n": 4,
+      "raw_dims": [
+        10,
+        16,
+        16
+      ],
+      "naive": 64,
+      "ub_z": 40,
+      "ub_q": 40,
+      "ub_best": 40,
+      "f2_rep": "sg",
+      "f3_rep": "sg",
+      "old_alg_lb2": 27,
+      "old_alg_lb3": 27,
+      "new_alg_lb2": 27,
+      "new_alg_lb3": 27,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          16,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 27,
+        "core_detail": "K2_proj5_rand(m0,rk=160/6)",
+        "lossless_lb": 27,
+        "best_peeled_lb": 27,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=160/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          16,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 27,
+        "core_detail": "K2_proj5_rand(m0,rk=160/6)",
+        "lossless_lb": 27,
+        "best_peeled_lb": 27,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=160/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "wg",
+      "n": 4,
+      "raw_dims": [
+        10,
+        16,
+        16
+      ],
+      "naive": 64,
+      "ub_z": 40,
+      "ub_q": 40,
+      "ub_best": 40,
+      "f2_rep": "sg",
+      "f3_rep": "wg",
+      "old_alg_lb2": 27,
+      "old_alg_lb3": 27,
+      "new_alg_lb2": 27,
+      "new_alg_lb3": 27,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          16,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 27,
+        "core_detail": "K2_proj5_rand(m0,rk=160/6)",
+        "lossless_lb": 27,
+        "best_peeled_lb": 27,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=160/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          16,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 27,
+        "core_detail": "K2_proj5_rand(m0,rk=160/6)",
+        "lossless_lb": 27,
+        "best_peeled_lb": 27,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=160/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kg",
+      "n": 4,
+      "raw_dims": [
+        6,
+        16,
+        16
+      ],
+      "naive": 48,
+      "ub_z": 36,
+      "ub_q": 36,
+      "ub_best": 36,
+      "f2_rep": "kg",
+      "f3_rep": "kg",
+      "old_alg_lb2": 27,
+      "old_alg_lb3": 24,
+      "new_alg_lb2": 27,
+      "new_alg_lb3": 24,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          16,
+          16
+        ],
+        "core_nnz": 48,
+        "core_recognized": null,
+        "core_lb": 27,
+        "core_detail": "K2_proj5_rand(m0,rk=160/6)",
+        "lossless_lb": 27,
+        "best_peeled_lb": 27,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=160/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          16,
+          16
+        ],
+        "core_nnz": 48,
+        "core_recognized": null,
+        "core_lb": 24,
+        "core_detail": "K1_proj3_rand(m0,rk=48/2)",
+        "lossless_lb": 24,
+        "best_peeled_lb": 24,
+        "best_method": "lossless(0)+K1_proj3_rand(m0,rk=48/2)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ss",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        16
+      ],
+      "naive": 58,
+      "ub_z": 32,
+      "ub_q": 30,
+      "ub_best": 30,
+      "f2_rep": "ss",
+      "f3_rep": "ss",
+      "old_alg_lb2": 17,
+      "old_alg_lb3": 17,
+      "new_alg_lb2": 17,
+      "new_alg_lb3": 17,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 17,
+        "core_detail": "K2_proj5_rand(m0,rk=99/6)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=99/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 17,
+        "core_detail": "K2_proj5_rand(m0,rk=100/6)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=100/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sw",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        16
+      ],
+      "naive": 58,
+      "ub_z": 35,
+      "ub_q": 31,
+      "ub_best": 31,
+      "f2_rep": "ss",
+      "f3_rep": "sw",
+      "old_alg_lb2": 17,
+      "old_alg_lb3": 17,
+      "new_alg_lb2": 17,
+      "new_alg_lb3": 17,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 17,
+        "core_detail": "K2_proj5_rand(m0,rk=99/6)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=99/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 17,
+        "core_detail": "K2_proj5_rand(m0,rk=100/6)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=100/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "ww",
+      "n": 4,
+      "raw_dims": [
+        10,
+        10,
+        16
+      ],
+      "naive": 58,
+      "ub_z": 35,
+      "ub_q": 33,
+      "ub_best": 33,
+      "f2_rep": "ss",
+      "f3_rep": "ww",
+      "old_alg_lb2": 17,
+      "old_alg_lb3": 17,
+      "new_alg_lb2": 17,
+      "new_alg_lb3": 17,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 17,
+        "core_detail": "K2_proj5_rand(m0,rk=99/6)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=99/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          10,
+          16
+        ],
+        "core_nnz": 64,
+        "core_recognized": null,
+        "core_lb": 17,
+        "core_detail": "K2_proj5_rand(m0,rk=100/6)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(0)+K2_proj5_rand(m0,rk=100/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "sk",
+      "n": 4,
+      "raw_dims": [
+        10,
+        6,
+        16
+      ],
+      "naive": 42,
+      "ub_z": 26,
+      "ub_q": 24,
+      "ub_best": 24,
+      "f2_rep": "sk",
+      "f3_rep": "sk",
+      "old_alg_lb2": 17,
+      "old_alg_lb3": 17,
+      "new_alg_lb2": 17,
+      "new_alg_lb3": 17,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          6,
+          15
+        ],
+        "core_nnz": 45,
+        "core_recognized": null,
+        "core_lb": 17,
+        "core_detail": "K2_proj5_rand(m1,rk=100/6)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(0)+K2_proj5_rand(m1,rk=100/6)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          10,
+          6,
+          15
+        ],
+        "core_nnz": 45,
+        "core_recognized": null,
+        "core_lb": 17,
+        "core_detail": "K2_proj5_rand(m1,rk=99/6)",
+        "lossless_lb": 17,
+        "best_peeled_lb": 17,
+        "best_method": "lossless(0)+K2_proj5_rand(m1,rk=99/6)",
+        "lossy_improvement": null
+      }
+    },
+    {
+      "op": "kk",
+      "n": 4,
+      "raw_dims": [
+        6,
+        6,
+        16
+      ],
+      "naive": 30,
+      "ub_z": 22,
+      "ub_q": 20,
+      "ub_best": 20,
+      "f2_rep": "kk",
+      "f3_rep": "kk",
+      "old_alg_lb2": 15,
+      "old_alg_lb3": 16,
+      "new_alg_lb2": 15,
+      "new_alg_lb3": 16,
+      "jump_lb2": 0,
+      "jump_lb3": 0,
+      "peel_f2": {
+        "q": 2,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          15
+        ],
+        "core_nnz": 33,
+        "core_recognized": null,
+        "core_lb": 15,
+        "core_detail": "flat(6,6,15)",
+        "lossless_lb": 15,
+        "best_peeled_lb": 15,
+        "best_method": "lossless(0)+flat(6,6,15)",
+        "lossy_improvement": null
+      },
+      "peel_f3": {
+        "q": 3,
+        "lossless_peel_cost": 0,
+        "n_lossless_steps": 0,
+        "lossless_steps": [],
+        "core_dims": [
+          6,
+          6,
+          16
+        ],
+        "core_nnz": 36,
+        "core_recognized": null,
+        "core_lb": 16,
+        "core_detail": "flat(6,6,16)",
+        "lossless_lb": 16,
+        "best_peeled_lb": 16,
+        "best_method": "lossless(0)+flat(6,6,16)",
+        "lossy_improvement": null
+      }
+    }
+  ]
+}
