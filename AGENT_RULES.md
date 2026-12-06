@@ -20,3 +20,9 @@ All agents and contributors operating in this repository MUST follow these rules
   - Zombie or orphaned `user`-owned `julia` / `python3` compute processes
 - **No Ad-Hoc Manual Cleanup:** NEVER fix recurring operational issues (inode growth, log bloat, messy scratch directories) with one-off manual `rm` commands. Use or extend reusable scripts in `tools/` (e.g., `tools/cleanup_scratch.sh`) so fixes are permanent and repeatable.
 - **Scratch Isolation:** Place all temporary logs, intermediate dumps, and worker scratch files under `work/` (git-ignored). Only curated reports, compact summary results, and reproducible code belong under `runs/`, `code/`, and `tools/`.
+
+## 4. 16-Core Saturation & Scheduling Rules (Single-Threaded Solvers)
+- **Single Flat Work Queue:** Never run small synchronous sub-batches (e.g., family-by-family or `F_2` then `F_3`) that leave cores idle at batch barriers. Put ALL independent single-threaded jobs (`cadical`, `kissat`, `lrat-check` across families, fields, and ranks) into ONE global pool of `16` workers.
+- **LPT Ordering (Longest-Processing-Time First):** Sort the work queue from largest/hardest instances (highest `r`, largest tensor) to smallest. Launching hard jobs first prevents 1–2 stragglers from running alone at the end while 14 cores sit idle.
+- **Mandatory Cube-and-Conquer for Few Hard Targets:** Whenever fewer than `8` independent UNSAT targets remain in the queue (and each takes > 30s), DO NOT run them raw on 1–2 cores — split them into `64–256` independent branches (verified `Aut(T)` orbit splitting or lookahead cubing) so all `16` cores stay saturated.
+- **Accountability Metric in Every `report.md`:** Log `Effective Parallelism = sum(job_cpu_time) / wall_time` (target `>= 12 / 16` cores on any run lasting > 2 min). If it drops below `8 / 16`, diagnose and fix the scheduler before the next run.

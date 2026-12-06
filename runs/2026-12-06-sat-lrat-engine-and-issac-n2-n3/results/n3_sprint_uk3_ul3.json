@@ -1,0 +1,81 @@
+{
+  "exec_wall_sec": 180.7,
+  "total_job_cpu_sec": 2867.78,
+  "total_job_wall_sec": 2880.69,
+  "effective_parallelism_cpu": 15.87,
+  "effective_parallelism_worker": 15.94,
+  "completed_jobs": 48,
+  "skipped_jobs": 0,
+  "targets": {
+    "uk3_f2_r10": {
+      "target_id": "uk3_f2_r10",
+      "op": "uk",
+      "n": 3,
+      "q": 2,
+      "r": 10,
+      "exhaustive": true,
+      "concise_dims": [
+        6,
+        3,
+        8
+      ],
+      "mode_perm": [
+        1,
+        0,
+        2
+      ],
+      "n_aut_gens": 3,
+      "group_closure_size": 8,
+      "n_a_orbits": 7,
+      "n_total_branches": 79,
+      "n_submitted": 79,
+      "n_done": 48,
+      "n_unsat": 0,
+      "n_sat": 0,
+      "n_timeout": 48,
+      "n_lrat_verified": 0,
+      "total_conflicts": 101873384,
+      "total_cpu_sec": 2867.78,
+      "total_lrat_bytes": 0,
+      "max_branch_sec": 60.022,
+      "n_vars": 2286,
+      "n_clauses": 9715,
+      "status": "TIMEOUT_PARTIAL"
+    },
+    "ul3_f2_r9": {
+      "target_id": "ul3_f2_r9",
+      "op": "ul",
+      "n": 3,
+      "q": 2,
+      "r": 9,
+      "exhaustive": true,
+      "concise_dims": [
+        6,
+        6,
+        9
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "n_aut_gens": 6,
+      "group_closure_size": 64,
+      "n_a_orbits": 25,
+      "n_total_branches": 145,
+      "n_submitted": 145,
+      "n_done": 0,
+      "n_unsat": 0,
+      "n_sat": 0,
+      "n_timeout": 0,
+      "n_lrat_verified": 0,
+      "total_conflicts": 0,
+      "total_cpu_sec": 0.0,
+      "total_lrat_bytes": 0,
+      "max_branch_sec": 0.0,
+      "n_vars": null,
+      "n_clauses": null,
+      "status": "TIMEOUT_PARTIAL"
+    }
+  }
+}

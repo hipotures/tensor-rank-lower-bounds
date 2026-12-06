@@ -1,5 +1,6 @@
 # Scratch & temporary work directories
 work/
+work/bin/
 tmp/
 *.tmp
 *.bak
@@ -22,6 +23,10 @@ venv/
 *.jl.*.cov
 *.jl.mem
 .julia_depot/
+
+# Large compressed SAT/LRAT proofs (SHA-256 hashes recorded in run reports)
+runs/*/results/proofs/*.lrat.gz
+runs/*/results/proofs/*.tar.gz
 
 # OS / editor noise
 .DS_Store

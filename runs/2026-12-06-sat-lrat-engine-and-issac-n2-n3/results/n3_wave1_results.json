@@ -1,0 +1,120 @@
+{
+  "elapsed_sec": 247.22,
+  "records": [
+    {
+      "label": "kt3_f2_r5",
+      "op": "kt",
+      "n": 3,
+      "q": 2,
+      "r": 5,
+      "status": "UNSAT",
+      "mode": "single",
+      "rank": 5,
+      "concise_dims": [
+        3,
+        3,
+        5
+      ],
+      "n_vars": 390,
+      "n_clauses": 1433,
+      "wall_sec": 0.153,
+      "conflicts": 5111,
+      "lrat_verified": true,
+      "lrat_bytes": 1176501,
+      "proof_gz_bytes": 370644,
+      "proof_sha256": "b6d89b343ae3c1d54c937ca419aabe94665e06513fa68209fd889f08be232aac"
+    },
+    {
+      "label": "kk3_f2_r8",
+      "op": "kk",
+      "n": 3,
+      "q": 2,
+      "r": 8,
+      "status": "SAT",
+      "mode": "single",
+      "rank": 8,
+      "concise_dims": [
+        3,
+        3,
+        8
+      ],
+      "n_vars": 939,
+      "n_clauses": 3815,
+      "wall_sec": 0.041,
+      "conflicts": 2732,
+      "verified_witness": true,
+      "witness_saved": true
+    },
+    {
+      "label": "uu3_f2_r8",
+      "op": "uu",
+      "n": 3,
+      "q": 2,
+      "r": 8,
+      "status": "UNSAT",
+      "mode": "orbit_cc(14_orbits,12_gens)",
+      "rank": 8,
+      "concise_dims": [
+        6,
+        6,
+        6
+      ],
+      "n_aut_gens": 12,
+      "n_orbits": 14,
+      "n_vars": 2658,
+      "n_clauses": 11864,
+      "wall_sec": 26.606,
+      "total_lrat_bytes": 162878334,
+      "conflicts": 549432,
+      "lrat_verified": true
+    },
+    {
+      "label": "uu3_f2_r9",
+      "op": "uu",
+      "n": 3,
+      "q": 2,
+      "r": 9,
+      "status": "TIMEOUT",
+      "mode": "orbit_cc(12/14_unsat,12_gens)",
+      "rank": 9,
+      "concise_dims": [
+        6,
+        6,
+        6
+      ],
+      "n_aut_gens": 12,
+      "n_orbits": 14,
+      "n_branches_unsat": 12,
+      "wall_sec": 110.214,
+      "conflicts": 5412982,
+      "single_timeout_sec": 20.0,
+      "n_vars": 3166,
+      "n_clauses": 13159,
+      "single_conflicts": 730780
+    },
+    {
+      "label": "uk3_f2_r9",
+      "op": "uk",
+      "n": 3,
+      "q": 2,
+      "r": 9,
+      "status": "TIMEOUT",
+      "mode": "orbit_cc(6/7_unsat,3_gens)",
+      "rank": 9,
+      "concise_dims": [
+        6,
+        3,
+        8
+      ],
+      "n_aut_gens": 3,
+      "n_orbits": 7,
+      "n_branches_unsat": 6,
+      "wall_sec": 110.206,
+      "conflicts": 7112920,
+      "single_timeout_sec": 20.0,
+      "n_vars": 2107,
+      "n_clauses": 8641,
+      "single_conflicts": 832295
+    }
+  ]
+}

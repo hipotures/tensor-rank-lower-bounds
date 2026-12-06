@@ -1,0 +1,156 @@
+{
+  "count": 30,
+  "total_bytes_gz": 80590486,
+  "proofs": [
+    {
+      "file": "calib_C_mult_f3_r2.lrat.gz",
+      "bytes_gz": 1157,
+      "sha256": "4587fc4e706dc1d35c97a6ca50a12563d52767d4b7fc1caf8f003dcdb8d608ed"
+    },
+    {
+      "file": "calib_gg2_f2_r6.lrat.gz",
+      "bytes_gz": 2329904,
+      "sha256": "6116a97a4f0a1c306d4a7e3c7fb768c61598d2c9517aa3a4610bdc3280982a1f"
+    },
+    {
+      "file": "calib_kt3_f3_r5.lrat.gz",
+      "bytes_gz": 19477041,
+      "sha256": "ae17e6e9e13418feefc6424ffb4daf4fe49287c66e0629f5c2a25faa48cce7d8"
+    },
+    {
+      "file": "calib_ss2_f3_r4.lrat.gz",
+      "bytes_gz": 628676,
+      "sha256": "e47e1fe757d68055dc0d612dd3aa3b814da767093f4558e12a27e8aebceeae9b"
+    },
+    {
+      "file": "kg2_f2_r3.lrat.gz",
+      "bytes_gz": 6319,
+      "sha256": "28da972fff10b242b84e300bb9a4cb5a01a8baf9d236b6135fb923509e4654e6"
+    },
+    {
+      "file": "kg2_f3_r3.lrat.gz",
+      "bytes_gz": 67624,
+      "sha256": "9b79fcecbe4fd55c355eb8f8ad6b48757e624df94237bd1cbe4ac60487de2aec"
+    },
+    {
+      "file": "kt3_f2_r5.lrat.gz",
+      "bytes_gz": 370644,
+      "sha256": "b6d89b343ae3c1d54c937ca419aabe94665e06513fa68209fd889f08be232aac"
+    },
+    {
+      "file": "sg2_f2_r5.lrat.gz",
+      "bytes_gz": 308295,
+      "sha256": "2d1a79084cab2db576352f39f3928aca21d12ae87acbcf7a6d45addf47db3467"
+    },
+    {
+      "file": "sg2_f3_r5.lrat.gz",
+      "bytes_gz": 15751481,
+      "sha256": "281110bc27c12c5f2d3793e80b4219af25ec8e60742b8729f25fa595f306e4b1"
+    },
+    {
+      "file": "sk2_f2_r2.lrat.gz",
+      "bytes_gz": 290,
+      "sha256": "6a8a5a3724af42fa47c06fe803ab5f7894a42332c89424a93b244bc5892e3133"
+    },
+    {
+      "file": "sk2_f3_r2.lrat.gz",
+      "bytes_gz": 1034,
+      "sha256": "7a96dc12cc6b60e681fa23d230318652bc0606f8f6bc5bb6898ccee2539af51a"
+    },
+    {
+      "file": "ss2_f2_r5.lrat.gz",
+      "bytes_gz": 298737,
+      "sha256": "48a5d08c9134e5818cb772340891a9d772eca6def565b4905942b2691e8e4460"
+    },
+    {
+      "file": "ss2_f3_r4.lrat.gz",
+      "bytes_gz": 682537,
+      "sha256": "e656833cf300b24a5391c57882739a71f8ddb60378e0d7dc6ab5911a037357a9"
+    },
+    {
+      "file": "st2_f2_r3.lrat.gz",
+      "bytes_gz": 5184,
+      "sha256": "17dce6a4c1381ce62338eb17745369e43552779b92accc96df3eea66b99a982b"
+    },
+    {
+      "file": "st2_f3_r3.lrat.gz",
+      "bytes_gz": 26117,
+      "sha256": "e8f3cac4612b646f7eed65d16ecf1cdd70819df55274dd97725cd5ebcb1a3730"
+    },
+    {
+      "file": "sw2_f3_r4.lrat.gz",
+      "bytes_gz": 665128,
+      "sha256": "f01a61fe98a356e88340218d1e76987a285881a9a2c54a0413d05ca2763e0cb4"
+    },
+    {
+      "file": "ug2_f2_r5.lrat.gz",
+      "bytes_gz": 396201,
+      "sha256": "4a8ea51cc43e6a13e7aaea7d1ac1bb72e6acd6e6c264739e5fd378becc260715"
+    },
+    {
+      "file": "ug2_f3_r5.lrat.gz",
+      "bytes_gz": 24083401,
+      "sha256": "5c11e4e7d40620e1bf8f25a182ac5e3921d97e8ea87927dbb2ce001d49df26e6"
+    },
+    {
+      "file": "uk2_f2_r2.lrat.gz",
+      "bytes_gz": 290,
+      "sha256": "654de31c0bef041ddd93fcab3776cd35c8156a71f309a31b4afa55f604e0a73a"
+    },
+    {
+      "file": "uk2_f3_r2.lrat.gz",
+      "bytes_gz": 1034,
+      "sha256": "971690c05bc4b9e464423d7ab91277bd519db45eb799ffa53a494674319a66fd"
+    },
+    {
+      "file": "ul2_f2_r4.lrat.gz",
+      "bytes_gz": 39675,
+      "sha256": "40a0c73f3e8fcb16d22ad622ea368f50db1b2cac95474f04c07fd7d82c07523d"
+    },
+    {
+      "file": "ul2_f3_r4.lrat.gz",
+      "bytes_gz": 841230,
+      "sha256": "2a0e8fe3c78f59b01a58c897b7e8e674aa13c66a817015660d35e6347946a950"
+    },
+    {
+      "file": "us2_f2_r4.lrat.gz",
+      "bytes_gz": 24116,
+      "sha256": "08313ed2172020a1d676371e549497b0196bd2fdefa01d86d3595131eb536dd2"
+    },
+    {
+      "file": "us2_f3_r4.lrat.gz",
+      "bytes_gz": 600991,
+      "sha256": "8d4271adb9ca917838ec116cae11d76df3337290fd9c280e25639959809cac2a"
+    },
+    {
+      "file": "uu2_f2_r3.lrat.gz",
+      "bytes_gz": 5270,
+      "sha256": "f6b7dc28ac6c883963fbda59f302187e6a38d94447020a9e1a1039a91159d7de"
+    },
+    {
+      "file": "uu2_f3_r3.lrat.gz",
+      "bytes_gz": 38051,
+      "sha256": "c6fbcf1bb77927fd16c4d483eee62cfaccce88bb2650e1aff3d487bf95496dca"
+    },
+    {
+      "file": "uw2_f3_r4.lrat.gz",
+      "bytes_gz": 562367,
+      "sha256": "79f09d16556bc47f3f53fcf0d2e2799b689aeb0a4dac3402fe1e6ed9eea9dd26"
+    },
+    {
+      "file": "wg2_f3_r5.lrat.gz",
+      "bytes_gz": 12632806,
+      "sha256": "cd9170fef65288ca08dd357f60a210368f0b2cab3f7e7b3e9ed7e92f9d070f7f"
+    },
+    {
+      "file": "wt2_f3_r3.lrat.gz",
+      "bytes_gz": 34154,
+      "sha256": "19cb812e190b1fb91b54bb235bf26890b17e3b8dc6ef2f7771c02a7c991501a9"
+    },
+    {
+      "file": "ww2_f3_r4.lrat.gz",
+      "bytes_gz": 710732,
+      "sha256": "535423cb758e4c2026fe6211d679fef65157b9cd4fa30351703edcfce5e9eef8"
+    }
+  ]
+}
