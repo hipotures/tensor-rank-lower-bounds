@@ -317,6 +317,7 @@ def encode_f2_rank(
     fixed_A0: Optional[Sequence[int]] = None,
     fixed_B0: Optional[Sequence[int]] = None,
     forbidden_A_vecs: Optional[Sequence[Sequence[int]]] = None,
+    forbidden_B_vecs: Optional[Sequence[Sequence[int]]] = None,
     lex_start_col: int = 0,
     mode_perm: Optional[Tuple[int, int, int]] = None,
 ) -> EncodedInstance:
@@ -384,6 +385,12 @@ def encode_f2_rank(
             for m in range(1, rank):
                 # Forbid A[:, m] == vec
                 cnf.add(*[(-A[a][m] if (vec[a] & 1) else A[a][m]) for a in range(dA)])
+    if forbidden_B_vecs:
+        for vec in forbidden_B_vecs:
+            assert len(vec) == dB
+            for m in range(rank):
+                # Forbid B[:, m] == vec across ALL columns (sound under verified A<->B swap)
+                cnf.add(*[(-B[b][m] if (vec[b] & 1) else B[b][m]) for b in range(dB)])
 
     # Sound lexicographical ordering on columns lex_start_col .. rank-1
     for m in range(lex_start_col, rank - 1):
@@ -403,6 +410,7 @@ def encode_f3_rank(
     fixed_A0: Optional[Sequence[int]] = None,
     fixed_B0: Optional[Sequence[int]] = None,
     forbidden_A_vecs: Optional[Sequence[Sequence[int]]] = None,
+    forbidden_B_vecs: Optional[Sequence[Sequence[int]]] = None,
     lex_start_col: int = 0,
     mode_perm: Optional[Tuple[int, int, int]] = None,
 ) -> EncodedInstance:
@@ -556,6 +564,11 @@ def encode_f3_rank(
             assert len(vec) == dA
             for m in range(1, rank):
                 forbid_f3_vec([A[a][m] for a in range(dA)], vec)
+    if forbidden_B_vecs:
+        for vec in forbidden_B_vecs:
+            assert len(vec) == dB
+            for m in range(rank):
+                forbid_f3_vec([B[b][m] for b in range(dB)], vec)
 
     # Lex ordering on (A[:, m], B[:, m]) bit-encodings for m in lex_start_col .. rank-1
     for m in range(lex_start_col, rank - 1):
@@ -717,10 +730,35 @@ def solve_cnf_cadical(
     stats = parse_cadical_stats(proc.stdout)
 
     if proc.returncode == 10:
+        model = parse_sat_model(proc.stdout)
+        # Guard against CaDiCaL 3.1.0 witness-reconstruction bug under --compact=true
+        # (where compacted/eliminated variables are omitted from `v` lines):
+        expected_vars = 0
+        with open(cnf_path, "r") as f_hdr:
+            for line in f_hdr:
+                if line.startswith("p cnf "):
+                    parts = line.split()
+                    if len(parts) >= 3:
+                        expected_vars = int(parts[2])
+                    break
+        if expected_vars > 0 and len(model) < expected_vars:
+            # Re-solve with Kissat (fast) or CaDiCaL --compact=false for a complete witness
+            k_res = solve_cnf_kissat(cnf_path, timeout_sec=max(30.0, timeout_sec))
+            if k_res["status"] == "SAT" and len(k_res["model"]) >= expected_vars:
+                model = k_res["model"]
+            else:
+                proc2 = subprocess.run(
+                    [str(CADICAL_BIN), "--compact=false", "-t", str(int(max(30, round(timeout_sec)))), str(cnf_path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=max(45.0, timeout_sec + 15.0),
+                )
+                if proc2.returncode == 10:
+                    model = parse_sat_model(proc2.stdout)
         return {
             "status": "SAT",
             "wall_sec": wall,
-            "model": parse_sat_model(proc.stdout),
+            "model": model,
             **stats,
         }
     if proc.returncode == 20:
@@ -752,6 +790,41 @@ def solve_cnf_cadical(
         "wall_sec": wall,
         **stats,
     }
+
+
+def solve_cnf_kissat(
+    cnf_path: Path,
+    timeout_sec: float = 60.0,
+) -> Dict[str, object]:
+    """
+    Fast Kissat runner for rapid SAT screening ONLY (never used for UNSAT certification;
+    any UNSAT result must be certified with CaDiCaL + lrat-check).
+    """
+    cmd = [str(KISSAT_BIN), f"--time={int(max(1, round(timeout_sec)))}", str(cnf_path)]
+    t0 = time.time()
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec + 15.0,
+        )
+    except subprocess.TimeoutExpired:
+        return {"status": "TIMEOUT", "wall_sec": round(time.time() - t0, 3)}
+
+    wall = round(time.time() - t0, 3)
+    m_conf = re.search(r"c\s+conflicts:\s+(\d+)", proc.stdout)
+    conflicts = int(m_conf.group(1)) if m_conf else 0
+    if proc.returncode == 10:
+        return {
+            "status": "SAT",
+            "wall_sec": wall,
+            "conflicts": conflicts,
+            "model": parse_sat_model(proc.stdout),
+        }
+    if proc.returncode == 20:
+        return {"status": "UNSAT_UNVERIFIED", "wall_sec": wall, "conflicts": conflicts}
+    return {"status": "TIMEOUT", "wall_sec": wall, "conflicts": conflicts}
 
 
 # ---------------------------------------------------------------------------
@@ -976,10 +1049,14 @@ def build_verified_aut_generators(
     if op in MUL_OPS:
         a_s, b_s, gamma_mode = MUL_OPS[op]
         c_s = "g" if gamma_mode == "general" else "u"
-        # Same-conjugation P=Q=R
+        # Same-conjugation P=Q=R AND full congruence (P A P^T, P^{-T} B P^{-1}, P C P^{-1})!
         for P in perms_n + diags_n + upper_shears + lower_shears:
             Pinv = _mat_inv_mod(P, q)
+            PT = [[P[j][i] for j in range(n)] for i in range(n)]
+            PinvT = [[Pinv[j][i] for j in range(n)] for i in range(n)]
             candidates.append((P, Pinv, P, Pinv, P, Pinv))
+            candidates.append((P, PT, PinvT, Pinv, P, Pinv))
+            candidates.append((P, PT, PinvT, I_n, P, I_n))
         # Independent left/middle/right for diagonals and shears
         for X in diags_n + upper_shears + lower_shears:
             Xinv = _mat_inv_mod(X, q)
@@ -1058,6 +1135,402 @@ def build_verified_aut_generators(
             verified_gens.append((MA, MB, MC))
 
     return verified_gens
+
+
+def verify_mode_swap_01(Tp: IntTensor, q: int) -> bool:
+    """
+    Zero-trust check whether Tp admits an exact mode-0 <-> mode-1 swap symmetry
+    (A, B, C) -> (B, A, M2 C) for some invertible M2 over F_q, i.e.,
+      sum_{c'} M2[c, c'] Tp[b, a, c'] == Tp[a, b, c]  (mod q).
+    """
+    d0, d1, d2 = Tp.dims
+    if d0 != d1:
+        return False
+    Tm = Tp.mod(q)
+    rows_A = []
+    rows_B = []
+    for a in range(d0):
+        for b in range(d1):
+            rA = [Tm.entries.get((b, a, c), 0) for c in range(d2)]
+            rB = [Tm.entries.get((a, b, c), 0) for c in range(d2)]
+            if any(rA) or any(rB):
+                rows_A.append(rA)
+                rows_B.append(rB)
+    m = len(rows_A)
+    aug = [rows_A[r] + rows_B[r] for r in range(m)]
+    row_i = 0
+    pivs = 0
+    for col in range(d2):
+        piv = -1
+        for r in range(row_i, m):
+            if aug[r][col] != 0:
+                piv = r
+                break
+        if piv == -1:
+            continue
+        aug[row_i], aug[piv] = aug[piv], aug[row_i]
+        inv = pow(aug[row_i][col], q - 2, q)
+        aug[row_i] = [(x * inv) % q for x in aug[row_i]]
+        for r in range(m):
+            if r != row_i and aug[r][col] != 0:
+                f = aug[r][col]
+                aug[r] = [(aug[r][k] - f * aug[row_i][k]) % q for k in range(2 * d2)]
+        pivs += 1
+        row_i += 1
+    if pivs != d2:
+        return False
+    if not all(all(aug[r][d2 + c] == 0 for c in range(d2)) for r in range(d2, m)):
+        return False
+    M2T = [aug[r][d2:] for r in range(d2)]
+    M2 = [[M2T[c][r] for c in range(d2)] for r in range(d2)]
+    if _mat_inv_mod(M2, q) is None:
+        return False
+    # Direct zero-trust verification
+    for a in range(d0):
+        for b in range(d1):
+            for c in range(d2):
+                lhs = sum(M2[c][c2] * Tm.entries.get((b, a, c2), 0) for c2 in range(d2)) % q
+                if lhs != Tm.entries.get((a, b, c), 0):
+                    return False
+    return True
+
+
+def build_us3_peeled_aut_generators(
+    q: int,
+    Tc: IntTensor,
+    lifts: Tuple[List[List[int]], List[List[int]], List[List[int]]],
+    mode_perm: Tuple[int, int, int],
+    is_depth2: bool = False,
+) -> List[Tuple[List[List[int]], List[List[int]], List[List[int]]]]:
+    """
+    Build verified parabolic automorphism generators for peeled cores of `us3`:
+    - `us3'` (`5x6x6`, lossless-peeled): B_2(F_q) x P_{1,2}(F_q)
+      (|G| = 48 over F_2, |G| = 5,184 over F_3)
+    - `us3''` (`4x5x6`, extra lossy peel a_{11}=0): (GL_2 x GL_2) ltimes F_q^2
+      (|G| = 144 over F_2, |G| = 20,736 over F_3)
+    Every returned generator is explicitly verified with `verify_tensor_automorphism`.
+    """
+    Tp = permute_tensor(Tc, mode_perm)
+    P0, P1, P2 = [_left_inverse_mod(L, q) for L in lifts]
+    I3 = [[1 if i == j else 0 for j in range(3)] for i in range(3)]
+
+    def T_mat(M):
+        return [[M[j][i] for j in range(len(M))] for i in range(len(M[0]))]
+
+    L_cands = [[[1, 1, 0], [0, 1, 0], [0, 0, 1]]]
+    if is_depth2:
+        L_cands += [
+            [[1, 0, 0], [1, 1, 0], [0, 0, 1]],
+            [[0, 1, 0], [1, 0, 0], [0, 0, 1]],
+        ]
+    Q_cands = [
+        [[1, 0, 0], [0, 0, 1], [0, 1, 0]],
+        [[1, 0, 0], [0, 1, 1], [0, 0, 1]],
+        [[1, 0, 0], [0, 1, 0], [0, 1, 1]],
+        [[1, 0, 0], [1, 1, 0], [0, 0, 1]],
+        [[1, 0, 0], [0, 1, 0], [1, 0, 1]],
+    ]
+    if q == 3:
+        L_cands += [
+            [[2, 0, 0], [0, 1, 0], [0, 0, 1]],
+            [[1, 0, 0], [0, 2, 0], [0, 0, 1]],
+        ]
+        Q_cands += [
+            [[2, 0, 0], [0, 1, 0], [0, 0, 1]],
+            [[1, 0, 0], [0, 2, 0], [0, 0, 1]],
+            [[1, 0, 0], [0, 1, 0], [0, 0, 2]],
+        ]
+
+    def mat_from_u(vec):
+        M = [[0] * 3 for _ in range(3)]
+        for i in range(3):
+            for j in range(3):
+                ok, idx, sgn = _entry_policy("u", i, j, 3)
+                if ok:
+                    M[i][j] = (vec[idx] * sgn) % q
+        return M
+
+    def u_from_mat(M):
+        v = [0] * 6
+        for i in range(3):
+            for j in range(3):
+                ok, idx, sgn = _entry_policy("u", i, j, 3)
+                if not ok:
+                    if M[i][j] % q != 0:
+                        return None
+                else:
+                    v[idx] = (M[i][j] * sgn) % q
+        return v
+
+    verified = []
+    seen = set()
+    id_sig = (
+        tuple(tuple(1 if i == j else 0 for j in range(Tp.dims[0])) for i in range(Tp.dims[0])),
+        tuple(tuple(1 if i == j else 0 for j in range(Tp.dims[1])) for i in range(Tp.dims[1])),
+        tuple(tuple(1 if i == j else 0 for j in range(Tp.dims[2])) for i in range(Tp.dims[2])),
+    )
+    seen.add(id_sig)
+
+    r0 = len(lifts[0][0])
+    for L, Q in [(L, I3) for L in L_cands] + [(I3, Q) for Q in Q_cands]:
+        QT = T_mat(Q)
+        Qinv = _mat_inv_mod(Q, q)
+        if Qinv is None:
+            continue
+        QinvT = T_mat(Qinv)
+        cols_u = []
+        ok_u = True
+        for c in range(r0):
+            vec = [lifts[0][i][c] for i in range(6)]
+            Y = _mat_mul_mod(_mat_mul_mod(L, mat_from_u(vec), q), QT, q)
+            yv = u_from_mat(Y)
+            if yv is None:
+                ok_u = False
+                break
+            proj = [sum(P0[a][i] * yv[i] for i in range(6)) % q for a in range(r0)]
+            cols_u.append(proj)
+        if not ok_u:
+            continue
+        MUc = [[cols_u[c][r] for c in range(r0)] for r in range(r0)]
+        MV_raw = _induced_struct_action("s", 3, QinvT, Qinv, q)
+        MW_raw = _induced_struct_action("g", 3, L, Qinv, q)
+        if MV_raw is None or MW_raw is None:
+            continue
+        M0c = T_mat(MUc)
+        M1c = _mat_mul_mod(_mat_mul_mod(P1, T_mat(MV_raw), q), lifts[1], q)
+        MW_inv = _mat_inv_mod(MW_raw, q)
+        if MW_inv is None:
+            continue
+        M2c = _mat_mul_mod(_mat_mul_mod(P2, MW_inv, q), lifts[2], q)
+        Ms = [M0c, M1c, M2c]
+        MA, MB, MC = Ms[mode_perm[0]], Ms[mode_perm[1]], Ms[mode_perm[2]]
+        sig = (tuple(map(tuple, MA)), tuple(map(tuple, MB)), tuple(map(tuple, MC)))
+        if sig in seen:
+            continue
+        if verify_tensor_automorphism(Tp, MA, MB, MC, q):
+            seen.add(sig)
+            verified.append((MA, MB, MC))
+    return verified
+
+
+def discover_small_tensor_auts(
+    Tp: IntTensor, q: int
+) -> List[Tuple[List[List[int]], List[List[int]], List[List[int]]]]:
+    """
+    Automatic zero-trust Aut(Tp) discovery for arbitrary small peeled cores:
+    1. Exact diagonal sign automorphisms (over F_3) via F_2 incidence nullspace.
+    2. Exact coordinate / signed-coordinate permutations (for d0,d1 <= 6, d2 <= 10).
+    3. Exact single-mode elementary shears (I + E_{i,j} on mode 0 or mode 1) with
+       uniquely solved compensating mode-2 linear map.
+    Every returned triple is explicitly verified via `verify_tensor_automorphism`.
+    """
+    d0, d1, d2 = Tp.dims
+    Tm = Tp.mod(q)
+    gens: List[Tuple[List[List[int]], List[List[int]], List[List[int]]]] = []
+    seen = set()
+    id_sig = (
+        tuple(tuple(1 if i == j else 0 for j in range(d0)) for i in range(d0)),
+        tuple(tuple(1 if i == j else 0 for j in range(d1)) for i in range(d1)),
+        tuple(tuple(1 if i == j else 0 for j in range(d2)) for i in range(d2)),
+    )
+    seen.add(id_sig)
+
+    def add_if_valid(M0, M1, M2):
+        sig = (tuple(map(tuple, M0)), tuple(map(tuple, M1)), tuple(map(tuple, M2)))
+        if sig in seen:
+            return
+        if verify_tensor_automorphism(Tm, M0, M1, M2, q):
+            seen.add(sig)
+            gens.append((M0, M1, M2))
+
+    # 1. Diagonal signs over F_3
+    if q == 3:
+        n_tot = d0 + d1 + d2
+        pivs: Dict[int, int] = {}
+        for (a, b, c) in Tm.entries:
+            cur = (1 << a) | (1 << (d0 + b)) | (1 << (d0 + d1 + c))
+            while cur:
+                bit = (cur & -cur).bit_length() - 1
+                if bit in pivs:
+                    cur ^= pivs[bit]
+                else:
+                    pivs[bit] = cur
+                    break
+        for bit in sorted(pivs.keys(), reverse=True):
+            for b2 in list(pivs.keys()):
+                if b2 != bit and (pivs[b2] & (1 << bit)):
+                    pivs[b2] ^= pivs[bit]
+        free = [v for v in range(n_tot) if v not in pivs]
+        for fv in free:
+            vec = [0] * n_tot
+            vec[fv] = 1
+            for bit, row in pivs.items():
+                if row & (1 << fv):
+                    vec[bit] = 1
+            M0 = [[(2 if vec[i] else 1) if i == j else 0 for j in range(d0)] for i in range(d0)]
+            M1 = [[(2 if vec[d0 + i] else 1) if i == j else 0 for j in range(d1)] for i in range(d1)]
+            M2 = [[(2 if vec[d0 + d1 + i] else 1) if i == j else 0 for j in range(d2)] for i in range(d2)]
+            add_if_valid(M0, M1, M2)
+
+    # 2. Coordinate / signed permutations
+    if d0 <= 6 and d1 <= 6 and d2 <= 10:
+        def mode_degs(m):
+            c = [0] * Tm.dims[m]
+            for idx in Tm.entries:
+                c[idx[m]] += 1
+            return c
+
+        d0_deg = mode_degs(0)
+        d1_deg = mode_degs(1)
+        a_of_b = {b: frozenset(a for (a, b2, _c) in Tm.entries if b2 == b) for b in range(d1)}
+        ab_of_c = {c: frozenset((a, b) for (a, b, c2) in Tm.entries if c2 == c) for c in range(d2)}
+        cands_a = [[a2 for a2 in range(d0) if d0_deg[a2] == d0_deg[a]] for a in range(d0)]
+        p0 = [-1] * d0
+        used0 = [False] * d0
+
+        def bt0(a: int) -> None:
+            if a == d0:
+                cands_b = []
+                for b in range(d1):
+                    req = frozenset(p0[x] for x in a_of_b[b])
+                    cb = [b2 for b2 in range(d1) if d1_deg[b2] == d1_deg[b] and a_of_b[b2] == req]
+                    if not cb:
+                        return
+                    cands_b.append(cb)
+                p1 = [-1] * d1
+                used1 = [False] * d1
+
+                def bt1(b: int) -> None:
+                    if b == d1:
+                        p2 = [-1] * d2
+                        used2 = [False] * d2
+                        for c in range(d2):
+                            req = frozenset((p0[x], p1[y]) for (x, y) in ab_of_c[c])
+                            found = -1
+                            for c2 in range(d2):
+                                if not used2[c2] and ab_of_c[c2] == req:
+                                    found = c2
+                                    break
+                            if found == -1:
+                                return
+                            p2[c] = found
+                            used2[found] = True
+                        if q == 2:
+                            M0 = [[1 if i == p0[j] else 0 for j in range(d0)] for i in range(d0)]
+                            M1 = [[1 if i == p1[j] else 0 for j in range(d1)] for i in range(d1)]
+                            M2 = [[1 if i == p2[j] else 0 for j in range(d2)] for i in range(d2)]
+                            add_if_valid(M0, M1, M2)
+                        else:
+                            n_tot = d0 + d1 + d2
+                            pivs_s: Dict[int, int] = {}
+                            ok_s = True
+                            for (x, y, z), val in Tm.entries.items():
+                                rhs = 0 if Tm.entries[(p0[x], p1[y], p2[z])] == val else 1
+                                cur = (1 << x) | (1 << (d0 + y)) | (1 << (d0 + d1 + z)) | (rhs << n_tot)
+                                while cur & ((1 << n_tot) - 1):
+                                    bit = (cur & -cur).bit_length() - 1
+                                    if bit in pivs_s:
+                                        cur ^= pivs_s[bit]
+                                    else:
+                                        pivs_s[bit] = cur
+                                        break
+                                else:
+                                    if cur >> n_tot:
+                                        ok_s = False
+                                        break
+                            if ok_s:
+                                sol = [0] * n_tot
+                                for bit in sorted(pivs_s.keys(), reverse=True):
+                                    row = pivs_s[bit]
+                                    rhs = (row >> n_tot) & 1
+                                    for j in range(bit + 1, n_tot):
+                                        if (row >> j) & 1:
+                                            rhs ^= sol[j]
+                                    sol[bit] = rhs
+                                M0 = [[(2 if sol[j] else 1) if i == p0[j] else 0 for j in range(d0)] for i in range(d0)]
+                                M1 = [[(2 if sol[d0 + j] else 1) if i == p1[j] else 0 for j in range(d1)] for i in range(d1)]
+                                M2 = [[(2 if sol[d0 + d1 + j] else 1) if i == p2[j] else 0 for j in range(d2)] for i in range(d2)]
+                                add_if_valid(M0, M1, M2)
+                        return
+                    for b2 in cands_b[b]:
+                        if not used1[b2]:
+                            used1[b2] = True
+                            p1[b] = b2
+                            bt1(b + 1)
+                            used1[b2] = False
+
+                bt1(0)
+                return
+            for a2 in cands_a[a]:
+                if not used0[a2]:
+                    used0[a2] = True
+                    p0[a] = a2
+                    bt0(a + 1)
+                    used0[a2] = False
+
+        bt0(0)
+
+    # 3. Single-mode elementary shears (I + E_{i,j} on mode 0 or mode 1)
+    I0 = [[1 if a == b else 0 for b in range(d0)] for a in range(d0)]
+    I1 = [[1 if a == b else 0 for b in range(d1)] for a in range(d1)]
+
+    def mk_sh(d: int, i: int, j: int) -> List[List[int]]:
+        M = [[1 if a == b else 0 for b in range(d)] for a in range(d)]
+        M[i][j] = 1
+        return M
+
+    def solve_M2(T1_fn) -> Optional[List[List[int]]]:
+        rows_A, rows_B = [], []
+        for a in range(d0):
+            for b in range(d1):
+                rA = [T1_fn(a, b, c) % q for c in range(d2)]
+                rB = [Tm.entries.get((a, b, c), 0) for c in range(d2)]
+                if any(rA) or any(rB):
+                    rows_A.append(rA)
+                    rows_B.append(rB)
+        m = len(rows_A)
+        aug = [rows_A[r] + rows_B[r] for r in range(m)]
+        row_i = 0
+        pivs_cnt = 0
+        for col in range(d2):
+            piv = -1
+            for r in range(row_i, m):
+                if aug[r][col] != 0:
+                    piv = r
+                    break
+            if piv == -1:
+                continue
+            aug[row_i], aug[piv] = aug[piv], aug[row_i]
+            inv = pow(aug[row_i][col], q - 2, q)
+            aug[row_i] = [(x * inv) % q for x in aug[row_i]]
+            for r in range(m):
+                if r != row_i and aug[r][col] != 0:
+                    f = aug[r][col]
+                    aug[r] = [(aug[r][k] - f * aug[row_i][k]) % q for k in range(2 * d2)]
+            pivs_cnt += 1
+            row_i += 1
+        if pivs_cnt == d2 and all(all(aug[r][d2 + c] == 0 for c in range(d2)) for r in range(d2, m)):
+            M2T = [aug[r][d2:] for r in range(d2)]
+            M2 = [[M2T[c][r] for c in range(d2)] for r in range(d2)]
+            return M2 if _mat_inv_mod(M2, q) is not None else None
+        return None
+
+    for i in range(d0):
+        for j in range(d0):
+            if i == j:
+                continue
+            M2 = solve_M2(lambda a, b, c, i=i, j=j: Tm.entries.get((a, b, c), 0) + (Tm.entries.get((j, b, c), 0) if a == i else 0))
+            if M2 is not None:
+                add_if_valid(mk_sh(d0, i, j), I1, M2)
+    for i in range(d1):
+        for j in range(d1):
+            if i == j:
+                continue
+            M2 = solve_M2(lambda a, b, c, i=i, j=j: Tm.entries.get((a, b, c), 0) + (Tm.entries.get((a, j, c), 0) if b == i else 0))
+            if M2 is not None:
+                add_if_valid(I0, mk_sh(d1, i, j), M2)
+
+    return gens
 
 
 def _apply_mat_vec(M: List[List[int]], v: Tuple[int, ...], q: int) -> Tuple[int, ...]:
@@ -1158,31 +1631,42 @@ def _generate_group_closure_AB(
     return elems
 
 
-def build_orbit_branch_specs(
-    op: str,
-    n: int,
-    q: int,
+def build_orbit_branch_specs_from_gens(
     Tc: IntTensor,
-    lifts: Tuple[List[List[int]], List[List[int]], List[List[int]]],
+    q: int,
     mode_perm: Tuple[int, int, int],
+    gens: List[Tuple[List[List[int]], List[List[int]], List[List[int]]]],
     split_B_orbit_indices: Optional[Sequence[int]] = None,
     max_b_orbits_per_a: int = 128,
+    max_group_elements: int = 8192,
+    use_mode_swap: bool = False,
 ) -> Tuple[List[Dict[str, object]], Dict[str, object]]:
     """
-    Build 100% sound 1-level or selective 2-level (A[:,0], B[:,0]) stabilizer orbit branches.
-    If `split_B_orbit_indices` contains orbit index `k`, orbit `O_k` (with rep_A) is further
-    partitioned by the stabilizer Stab_G(rep_A) acting on nonzero (projectively normalized)
-    vectors B[:,0] in F_q^{dB}.
+    Build 100% sound 1-level or selective 2-level (A[:,0], B[:,0]) stabilizer orbit branches
+    from an explicit list of verified Aut(Tp) generators `gens`.
+    If `use_mode_swap=True` and `verify_mode_swap_01(Tp, q)` holds AND `gens` induces
+    identical orbit partitions on modes 0 and 1, earlier A-orbits are ALSO soundly forbidden
+    in all columns of B (Z_2 factor).
     """
-    dA = Tc.dims[mode_perm[0]]
-    dB = Tc.dims[mode_perm[1]]
-    gens = build_verified_aut_generators(op, n, q, Tc, lifts, mode_perm)
+    Tp = permute_tensor(Tc, mode_perm)
+    dA, dB = Tp.dims[0], Tp.dims[1]
     orbits_A = compute_modeA_orbits(dA, q, gens)
     split_set = set(split_B_orbit_indices or [])
 
+    # Check whether sound mode-swap applies
+    mode_swap_active = False
+    if use_mode_swap and dA == dB and verify_mode_swap_01(Tp, q):
+        # Verify orbit partitions on mode 0 and mode 1 are identical sets!
+        gens_B_as_A = [(g[1], g[0], g[2]) for g in gens]
+        orbits_B = compute_modeA_orbits(dB, q, gens_B_as_A)
+        part_A = {frozenset(o[1]) for o in orbits_A}
+        part_B = {frozenset(o[1]) for o in orbits_B}
+        if part_A == part_B:
+            mode_swap_active = True
+
     group_ab = None
-    if split_set and gens:
-        group_ab = _generate_group_closure_AB(gens, q, max_elements=2048)
+    if gens and (split_set or max_group_elements > 0):
+        group_ab = _generate_group_closure_AB(gens, q, max_elements=max_group_elements)
 
     # Pre-enumerate nonzero (projectively normalized) vectors of B if needed
     b_vecs: Optional[List[Tuple[int, ...]]] = None
@@ -1199,18 +1683,18 @@ def build_orbit_branch_specs(
     specs: List[Dict[str, object]] = []
     forbidden_so_far: List[Tuple[int, ...]] = []
     for k, (rep_A, orb_A) in enumerate(orbits_A):
+        forb_B = list(forbidden_so_far) if mode_swap_active else []
+        forb_B_set = set(forb_B)
         if k in split_set and b_vecs is not None:
-            # Find stabilizer elements in group_ab fixing rep_A projectively
             stab_B: List[List[List[int]]] = []
             if group_ab is not None:
                 for MA, MB in group_ab:
                     if _proj_norm_vec(_apply_mat_vec(MA, rep_A, q), q) == rep_A:
                         stab_B.append(MB)
-            # Compute Stab_G(rep_A)-orbits on B[:, 0]
             visited_b = set()
             b_orbits: List[List[Tuple[int, ...]]] = []
             for bv in b_vecs:
-                if bv in visited_b:
+                if bv in visited_b or bv in forb_B_set:
                     continue
                 orb_b = []
                 queue = [bv]
@@ -1220,7 +1704,7 @@ def build_orbit_branch_specs(
                     orb_b.append(cur)
                     for MB in stab_B:
                         nxt = _proj_norm_vec(_apply_mat_vec(MB, cur, q), q)
-                        if nxt not in visited_b:
+                        if nxt not in visited_b and nxt not in forb_B_set:
                             visited_b.add(nxt)
                             queue.append(nxt)
                 orb_b.sort()
@@ -1235,6 +1719,7 @@ def build_orbit_branch_specs(
                         "fixed_A0": rep_A,
                         "fixed_B0": orb_b[0],
                         "forbidden_A_vecs": list(forbidden_so_far),
+                        "forbidden_B_vecs": forb_B,
                         "a_orbit_size": len(orb_A),
                         "b_orbit_size": len(orb_b),
                     })
@@ -1245,6 +1730,7 @@ def build_orbit_branch_specs(
                     "fixed_A0": rep_A,
                     "fixed_B0": None,
                     "forbidden_A_vecs": list(forbidden_so_far),
+                    "forbidden_B_vecs": forb_B,
                     "a_orbit_size": len(orb_A),
                     "b_orbit_size": None,
                 })
@@ -1255,6 +1741,7 @@ def build_orbit_branch_specs(
                 "fixed_A0": rep_A,
                 "fixed_B0": None,
                 "forbidden_A_vecs": list(forbidden_so_far),
+                "forbidden_B_vecs": forb_B,
                 "a_orbit_size": len(orb_A),
                 "b_orbit_size": None,
             })
@@ -1263,10 +1750,42 @@ def build_orbit_branch_specs(
     meta = {
         "n_aut_gens": len(gens),
         "group_closure_size": len(group_ab) if group_ab is not None else 0,
+        "effective_group_order": (len(group_ab) * (2 if mode_swap_active else 1)) if group_ab else (2 if mode_swap_active else 1),
+        "mode_swap_active": mode_swap_active,
         "n_a_orbits": len(orbits_A),
+        "a_orbit_sizes": [len(o[1]) for o in orbits_A],
         "n_total_branches": len(specs),
     }
     return specs, meta
+
+
+def build_orbit_branch_specs(
+    op: str,
+    n: int,
+    q: int,
+    Tc: IntTensor,
+    lifts: Tuple[List[List[int]], List[List[int]], List[List[int]]],
+    mode_perm: Tuple[int, int, int],
+    split_B_orbit_indices: Optional[Sequence[int]] = None,
+    max_b_orbits_per_a: int = 128,
+    max_group_elements: int = 8192,
+    use_mode_swap: bool = False,
+) -> Tuple[List[Dict[str, object]], Dict[str, object]]:
+    """
+    Build 100% sound 1-level or selective 2-level (A[:,0], B[:,0]) stabilizer orbit branches
+    for a catalog structured tensor `op` of size `n` over F_q.
+    """
+    gens = build_verified_aut_generators(op, n, q, Tc, lifts, mode_perm)
+    return build_orbit_branch_specs_from_gens(
+        Tc=Tc,
+        q=q,
+        mode_perm=mode_perm,
+        gens=gens,
+        split_B_orbit_indices=split_B_orbit_indices,
+        max_b_orbits_per_a=max_b_orbits_per_a,
+        max_group_elements=max_group_elements,
+        use_mode_swap=use_mode_swap,
+    )
 
 
 def solve_single_branch_task(task: Dict[str, object]) -> Dict[str, object]:
@@ -1287,6 +1806,7 @@ def solve_single_branch_task(task: Dict[str, object]) -> Dict[str, object]:
     fixed_A0 = task.get("fixed_A0")
     fixed_B0 = task.get("fixed_B0")
     forbidden_A_vecs = task.get("forbidden_A_vecs") or []
+    forbidden_B_vecs = task.get("forbidden_B_vecs") or []
     lex_start = 1 if (fixed_A0 is not None or fixed_B0 is not None) else 0
     mode_perm = tuple(task["mode_perm"])
     assume_minimal = task.get("assume_minimal", True)
@@ -1296,6 +1816,7 @@ def solve_single_branch_task(task: Dict[str, object]) -> Dict[str, object]:
             Tc, rank, assume_minimal=assume_minimal,
             fixed_A0=fixed_A0, fixed_B0=fixed_B0,
             forbidden_A_vecs=forbidden_A_vecs,
+            forbidden_B_vecs=forbidden_B_vecs,
             lex_start_col=lex_start, mode_perm=mode_perm,
         )
     else:
@@ -1303,6 +1824,7 @@ def solve_single_branch_task(task: Dict[str, object]) -> Dict[str, object]:
             Tc, rank, assume_minimal=assume_minimal,
             fixed_A0=fixed_A0, fixed_B0=fixed_B0,
             forbidden_A_vecs=forbidden_A_vecs,
+            forbidden_B_vecs=forbidden_B_vecs,
             lex_start_col=lex_start, mode_perm=mode_perm,
         )
 
@@ -1424,6 +1946,7 @@ def solve_cubed_cnf_task(task: Dict[str, object]) -> Dict[str, object]:
     fixed_A0 = task.get("fixed_A0")
     fixed_B0 = task.get("fixed_B0")
     forbidden_A_vecs = task.get("forbidden_A_vecs") or []
+    forbidden_B_vecs = task.get("forbidden_B_vecs") or []
     lex_start = 1 if (fixed_A0 is not None or fixed_B0 is not None) else 0
     mode_perm = tuple(task["mode_perm"])
     assume_minimal = task.get("assume_minimal", True)
@@ -1433,6 +1956,7 @@ def solve_cubed_cnf_task(task: Dict[str, object]) -> Dict[str, object]:
             Tc, rank, assume_minimal=assume_minimal,
             fixed_A0=fixed_A0, fixed_B0=fixed_B0,
             forbidden_A_vecs=forbidden_A_vecs,
+            forbidden_B_vecs=forbidden_B_vecs,
             lex_start_col=lex_start, mode_perm=mode_perm,
         )
     else:
@@ -1440,6 +1964,7 @@ def solve_cubed_cnf_task(task: Dict[str, object]) -> Dict[str, object]:
             Tc, rank, assume_minimal=assume_minimal,
             fixed_A0=fixed_A0, fixed_B0=fixed_B0,
             forbidden_A_vecs=forbidden_A_vecs,
+            forbidden_B_vecs=forbidden_B_vecs,
             lex_start_col=lex_start, mode_perm=mode_perm,
         )
 

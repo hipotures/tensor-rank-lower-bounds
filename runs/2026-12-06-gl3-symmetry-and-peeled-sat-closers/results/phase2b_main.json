@@ -1,0 +1,1355 @@
+{
+  "wall_sec": 1016.411,
+  "total_cpu_sec": 15709.557,
+  "effective_parallelism": 15.46,
+  "targets": {
+    "kt4_d2_f2_r9": {
+      "q": 2,
+      "core_rank": 9,
+      "peel_cost": 2,
+      "implied_full_lb_if_unsat": 12,
+      "core_dims": [
+        4,
+        5,
+        8
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 10,
+        "group_closure_size": 1024,
+        "effective_group_order": 1024,
+        "mode_swap_active": false,
+        "n_a_orbits": 8,
+        "a_orbit_sizes": [
+          8,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 8
+      },
+      "n_base_branches": 8,
+      "jobs_queued": 24,
+      "jobs_done": 24,
+      "jobs_unsat": 24,
+      "jobs_recubed": 0,
+      "jobs_hard_timeout": 0,
+      "sat_found": false,
+      "paused_by_guard": false,
+      "total_conflicts": 1481732,
+      "total_cpu_sec": 36.253,
+      "hard_timeout_specs": [],
+      "status": "UNSAT_LRAT"
+    },
+    "kt4_d2_f2_r10": {
+      "q": 2,
+      "core_rank": 10,
+      "peel_cost": 2,
+      "implied_full_lb_if_unsat": 13,
+      "core_dims": [
+        4,
+        5,
+        8
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 10,
+        "group_closure_size": 1024,
+        "effective_group_order": 1024,
+        "mode_swap_active": false,
+        "n_a_orbits": 8,
+        "a_orbit_sizes": [
+          8,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 8
+      },
+      "n_base_branches": 8,
+      "jobs_queued": 51,
+      "jobs_done": 16,
+      "jobs_unsat": 13,
+      "jobs_recubed": 0,
+      "jobs_hard_timeout": 0,
+      "sat_found": true,
+      "paused_by_guard": false,
+      "total_conflicts": 74306,
+      "total_cpu_sec": 1.533,
+      "hard_timeout_specs": [],
+      "status": "SAT"
+    },
+    "us3_pp_f2_r9": {
+      "q": 2,
+      "core_rank": 9,
+      "peel_cost": 4,
+      "implied_full_lb_if_unsat": 14,
+      "core_dims": [
+        4,
+        5,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 8,
+        "group_closure_size": 144,
+        "effective_group_order": 144,
+        "mode_swap_active": false,
+        "n_a_orbits": 2,
+        "a_orbit_sizes": [
+          9,
+          6
+        ],
+        "n_total_branches": 14
+      },
+      "n_base_branches": 14,
+      "jobs_queued": 199,
+      "jobs_done": 199,
+      "jobs_unsat": 199,
+      "jobs_recubed": 0,
+      "jobs_hard_timeout": 0,
+      "sat_found": false,
+      "paused_by_guard": false,
+      "total_conflicts": 13601503,
+      "total_cpu_sec": 297.178,
+      "hard_timeout_specs": [],
+      "status": "UNSAT_LRAT"
+    },
+    "sk3_f2_r10": {
+      "q": 2,
+      "core_rank": 10,
+      "peel_cost": 0,
+      "implied_full_lb_if_unsat": 11,
+      "core_dims": [
+        6,
+        3,
+        8
+      ],
+      "mode_perm": [
+        1,
+        0,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 11,
+        "group_closure_size": 168,
+        "effective_group_order": 168,
+        "mode_swap_active": false,
+        "n_a_orbits": 1,
+        "a_orbit_sizes": [
+          7
+        ],
+        "n_total_branches": 10
+      },
+      "n_base_branches": 10,
+      "jobs_queued": 368,
+      "jobs_done": 368,
+      "jobs_unsat": 341,
+      "jobs_recubed": 22,
+      "jobs_hard_timeout": 5,
+      "sat_found": false,
+      "paused_by_guard": false,
+      "total_conflicts": 141586111,
+      "total_cpu_sec": 3699.085,
+      "hard_timeout_specs": [
+        {
+          "branch_id": 1,
+          "branch_tag": "sk3_f2_r10_b001_L0_c015_L1_c003_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            5,
+            -3,
+            13,
+            14,
+            -16,
+            26,
+            24
+          ]
+        },
+        {
+          "branch_id": 2,
+          "branch_tag": "sk3_f2_r10_b002_L0_c015_L1_c003_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            5,
+            -3,
+            13,
+            14,
+            -16,
+            26,
+            24
+          ]
+        },
+        {
+          "branch_id": 6,
+          "branch_tag": "sk3_f2_r10_b006_L0_c015_L1_c003_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            5,
+            -3,
+            13,
+            14,
+            -16,
+            26,
+            24
+          ]
+        },
+        {
+          "branch_id": 7,
+          "branch_tag": "sk3_f2_r10_b007_L0_c015_L1_c003_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            5,
+            -3,
+            13,
+            14,
+            -16,
+            26,
+            24
+          ]
+        },
+        {
+          "branch_id": 9,
+          "branch_tag": "sk3_f2_r10_b009_L0_c015_L1_c003_L2_c004",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            5,
+            -3,
+            13,
+            14,
+            16,
+            -28,
+            -15
+          ]
+        }
+      ],
+      "status": "PARTIAL"
+    },
+    "st3_p_f2_r9": {
+      "q": 2,
+      "core_rank": 9,
+      "peel_cost": 1,
+      "implied_full_lb_if_unsat": 11,
+      "core_dims": [
+        5,
+        5,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 0,
+        "group_closure_size": 0,
+        "effective_group_order": 1,
+        "mode_swap_active": false,
+        "n_a_orbits": 31,
+        "a_orbit_sizes": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 31
+      },
+      "n_base_branches": 31,
+      "jobs_queued": 325,
+      "jobs_done": 325,
+      "jobs_unsat": 291,
+      "jobs_recubed": 22,
+      "jobs_hard_timeout": 12,
+      "sat_found": false,
+      "paused_by_guard": true,
+      "total_conflicts": 149056998,
+      "total_cpu_sec": 4660.307,
+      "hard_timeout_specs": [
+        {
+          "branch_id": 3,
+          "branch_tag": "st3_p_f2_r9_b003_L0_c005_L1_c007_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            6,
+            -16,
+            5,
+            -3,
+            -4,
+            12,
+            -24,
+            33,
+            22
+          ]
+        },
+        {
+          "branch_id": 3,
+          "branch_tag": "st3_p_f2_r9_b003_L0_c005_L1_c007_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            6,
+            -16,
+            5,
+            -3,
+            -4,
+            12,
+            24,
+            34,
+            313
+          ]
+        },
+        {
+          "branch_id": 4,
+          "branch_tag": "st3_p_f2_r9_b004_L0_c005_L1_c007_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            6,
+            -16,
+            5,
+            -3,
+            -4,
+            12,
+            -24,
+            33,
+            22
+          ]
+        },
+        {
+          "branch_id": 4,
+          "branch_tag": "st3_p_f2_r9_b004_L0_c005_L1_c007_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            6,
+            -16,
+            5,
+            -3,
+            -4,
+            12,
+            24,
+            34,
+            313
+          ]
+        },
+        {
+          "branch_id": 8,
+          "branch_tag": "st3_p_f2_r9_b008_L0_c005_L1_c003_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            6,
+            -16,
+            5,
+            -3,
+            -4,
+            12,
+            24,
+            34,
+            313
+          ]
+        },
+        {
+          "branch_id": 8,
+          "branch_tag": "st3_p_f2_r9_b008_L0_c007_L1_c002_L2_c004",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            6,
+            16,
+            5,
+            -3,
+            12,
+            -219,
+            26,
+            -260,
+            -251
+          ]
+        },
+        {
+          "branch_id": 8,
+          "branch_tag": "st3_p_f2_r9_b008_L0_c007_L1_c002_L2_c006",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            6,
+            16,
+            5,
+            -3,
+            12,
+            -219,
+            26,
+            260,
+            -251
+          ]
+        },
+        {
+          "branch_id": 8,
+          "branch_tag": "st3_p_f2_r9_b008_L0_c007_L1_c002_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            6,
+            16,
+            5,
+            -3,
+            12,
+            -219,
+            26,
+            260,
+            251
+          ]
+        },
+        {
+          "branch_id": 8,
+          "branch_tag": "st3_p_f2_r9_b008_L0_c007_L1_c005",
+          "is_refutation": false,
+          "rec_level": 1,
+          "cube_lits": [
+            6,
+            16,
+            5,
+            3,
+            -13,
+            -2
+          ]
+        },
+        {
+          "branch_id": 9,
+          "branch_tag": "st3_p_f2_r9_b009_L0_c007",
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [
+            6,
+            16,
+            5
+          ]
+        },
+        {
+          "branch_id": 10,
+          "branch_tag": "st3_p_f2_r9_b010_L0_c005",
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [
+            6,
+            -16,
+            5
+          ]
+        },
+        {
+          "branch_id": 10,
+          "branch_tag": "st3_p_f2_r9_b010_L0_c007",
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [
+            6,
+            16,
+            5
+          ]
+        }
+      ],
+      "status": "PAUSED_GUARD"
+    },
+    "ss3_f2_r10": {
+      "q": 2,
+      "core_rank": 10,
+      "peel_cost": 0,
+      "implied_full_lb_if_unsat": 11,
+      "core_dims": [
+        6,
+        6,
+        9
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 11,
+        "group_closure_size": 168,
+        "effective_group_order": 336,
+        "mode_swap_active": true,
+        "n_a_orbits": 4,
+        "a_orbit_sizes": [
+          28,
+          21,
+          7,
+          7
+        ],
+        "n_total_branches": 37
+      },
+      "n_base_branches": 37,
+      "jobs_queued": 315,
+      "jobs_done": 223,
+      "jobs_unsat": 185,
+      "jobs_recubed": 22,
+      "jobs_hard_timeout": 16,
+      "sat_found": false,
+      "paused_by_guard": true,
+      "total_conflicts": 123248836,
+      "total_cpu_sec": 3651.781,
+      "hard_timeout_specs": [
+        {
+          "branch_id": 0,
+          "branch_tag": "ss3_f2_r10_b000_L0_c007_L1_c002_L2_c004",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            -369,
+            -379
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "ss3_f2_r10_b000_L0_c007_L1_c002_L2_c005",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            -369,
+            379
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "ss3_f2_r10_b000_L0_c007_L1_c002_L2_c006",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            369,
+            -379
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "ss3_f2_r10_b000_L0_c007_L1_c002_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            369,
+            379
+          ]
+        },
+        {
+          "branch_id": 1,
+          "branch_tag": "ss3_f2_r10_b001_L0_c007_L1_c002_L2_c001",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            -29,
+            27,
+            15
+          ]
+        },
+        {
+          "branch_id": 1,
+          "branch_tag": "ss3_f2_r10_b001_L0_c007_L1_c002_L2_c004",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            -369,
+            -379
+          ]
+        },
+        {
+          "branch_id": 1,
+          "branch_tag": "ss3_f2_r10_b001_L0_c007_L1_c002_L2_c005",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            -369,
+            379
+          ]
+        },
+        {
+          "branch_id": 1,
+          "branch_tag": "ss3_f2_r10_b001_L0_c007_L1_c002_L2_c006",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            369,
+            -379
+          ]
+        },
+        {
+          "branch_id": 1,
+          "branch_tag": "ss3_f2_r10_b001_L0_c007_L1_c002_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            369,
+            379
+          ]
+        },
+        {
+          "branch_id": 2,
+          "branch_tag": "ss3_f2_r10_b002_L0_c007_L1_c002_L2_c004",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            -369,
+            -379
+          ]
+        },
+        {
+          "branch_id": 2,
+          "branch_tag": "ss3_f2_r10_b002_L0_c007_L1_c002_L2_c006",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            369,
+            -379
+          ]
+        },
+        {
+          "branch_id": 2,
+          "branch_tag": "ss3_f2_r10_b002_L0_c007_L1_c002_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            369,
+            379
+          ]
+        },
+        {
+          "branch_id": 3,
+          "branch_tag": "ss3_f2_r10_b003_L0_c007_L1_c002_L2_c004",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            -369,
+            -379
+          ]
+        },
+        {
+          "branch_id": 3,
+          "branch_tag": "ss3_f2_r10_b003_L0_c007_L1_c002_L2_c005",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            -369,
+            379
+          ]
+        },
+        {
+          "branch_id": 3,
+          "branch_tag": "ss3_f2_r10_b003_L0_c007_L1_c002_L2_c006",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            369,
+            -379
+          ]
+        },
+        {
+          "branch_id": 3,
+          "branch_tag": "ss3_f2_r10_b003_L0_c007_L1_c002_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            7,
+            6,
+            18,
+            -3,
+            13,
+            -4,
+            29,
+            369,
+            379
+          ]
+        }
+      ],
+      "status": "PAUSED_GUARD"
+    },
+    "sk3_f3_r9": {
+      "q": 3,
+      "core_rank": 9,
+      "peel_cost": 0,
+      "implied_full_lb_if_unsat": 10,
+      "core_dims": [
+        6,
+        3,
+        8
+      ],
+      "mode_perm": [
+        1,
+        0,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 14,
+        "group_closure_size": 5616,
+        "effective_group_order": 5616,
+        "mode_swap_active": false,
+        "n_a_orbits": 1,
+        "a_orbit_sizes": [
+          13
+        ],
+        "n_total_branches": 10
+      },
+      "n_base_branches": 10,
+      "jobs_queued": 279,
+      "jobs_done": 151,
+      "jobs_unsat": 108,
+      "jobs_recubed": 21,
+      "jobs_hard_timeout": 22,
+      "sat_found": false,
+      "paused_by_guard": true,
+      "total_conflicts": 97841428,
+      "total_cpu_sec": 2967.528,
+      "hard_timeout_specs": [
+        {
+          "branch_id": 1,
+          "branch_tag": "sk3_f3_r9_b001_L0_c007_L1_c005",
+          "is_refutation": false,
+          "rec_level": 1,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            -900,
+            -69,
+            141
+          ]
+        },
+        {
+          "branch_id": 1,
+          "branch_tag": "sk3_f3_r9_b001_L0_c007_L1_c006",
+          "is_refutation": false,
+          "rec_level": 1,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            -900,
+            69,
+            -582
+          ]
+        },
+        {
+          "branch_id": 1,
+          "branch_tag": "sk3_f3_r9_b001_L0_c007_L1_c007",
+          "is_refutation": false,
+          "rec_level": 1,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            -900,
+            69,
+            582
+          ]
+        },
+        {
+          "branch_id": 2,
+          "branch_tag": "sk3_f3_r9_b002_L0_c007_L1_c001",
+          "is_refutation": false,
+          "rec_level": 1,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            -582,
+            -24
+          ]
+        },
+        {
+          "branch_id": 2,
+          "branch_tag": "sk3_f3_r9_b002_L0_c007_L1_c002",
+          "is_refutation": false,
+          "rec_level": 1,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            -141
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c001_L2_c000",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            -582,
+            -24,
+            -552,
+            -21,
+            -3
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c001_L2_c001",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            -582,
+            -24,
+            -552,
+            -21,
+            3
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c001_L2_c002",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            -582,
+            -24,
+            -552,
+            21,
+            -23
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c001_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            -582,
+            -24,
+            -552,
+            21,
+            23
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c001_L2_c004",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            -582,
+            -24,
+            552,
+            -3,
+            -5
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c001_L2_c005",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            -582,
+            -24,
+            552,
+            -3,
+            5
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c002_L2_c000",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            -141,
+            -898,
+            301,
+            -139
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c002_L2_c001",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            -141,
+            -898,
+            301,
+            139
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c002_L2_c002",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            -141,
+            -898,
+            -301,
+            -123
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c002_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            -141,
+            -898,
+            -301,
+            123
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c002_L2_c005",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            -141,
+            898,
+            -472,
+            5048
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c002_L2_c006",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            -141,
+            898,
+            472,
+            -580
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c002_L2_c007",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            -141,
+            898,
+            472,
+            580
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c003_L2_c000",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            141,
+            -898,
+            301,
+            -285
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c003_L2_c001",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            141,
+            -898,
+            301,
+            285
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c003_L2_c002",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            141,
+            -898,
+            -301,
+            -123
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "sk3_f3_r9_b000_L0_c007_L1_c003_L2_c003",
+          "is_refutation": false,
+          "rec_level": 2,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            900,
+            582,
+            141,
+            -898,
+            -301,
+            123
+          ]
+        }
+      ],
+      "status": "PAUSED_GUARD"
+    },
+    "us3_p_f3_r9": {
+      "q": 3,
+      "core_rank": 9,
+      "peel_cost": 3,
+      "implied_full_lb_if_unsat": 13,
+      "core_dims": [
+        5,
+        6,
+        6
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "aut_meta": {
+        "n_aut_gens": 11,
+        "group_closure_size": 5184,
+        "effective_group_order": 5184,
+        "mode_swap_active": false,
+        "n_a_orbits": 5,
+        "a_orbit_sizes": [
+          72,
+          36,
+          8,
+          4,
+          1
+        ],
+        "n_total_branches": 5
+      },
+      "n_base_branches": 5,
+      "jobs_queued": 78,
+      "jobs_done": 30,
+      "jobs_unsat": 23,
+      "jobs_recubed": 1,
+      "jobs_hard_timeout": 6,
+      "sat_found": false,
+      "paused_by_guard": false,
+      "total_conflicts": 13085359,
+      "total_cpu_sec": 395.892,
+      "hard_timeout_specs": [
+        {
+          "branch_id": 0,
+          "branch_tag": "us3_p_f3_r9_b000_L0_c011",
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [
+            13,
+            -11,
+            25,
+            33
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "us3_p_f3_r9_b000_L0_c012",
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [
+            13,
+            11,
+            -33,
+            -9
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "us3_p_f3_r9_b000_L0_c013",
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [
+            13,
+            11,
+            -33,
+            9
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "us3_p_f3_r9_b000_L0_c014",
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            -9
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "us3_p_f3_r9_b000_L0_c015",
+          "is_refutation": false,
+          "rec_level": 0,
+          "cube_lits": [
+            13,
+            11,
+            33,
+            9
+          ]
+        },
+        {
+          "branch_id": 0,
+          "branch_tag": "us3_p_f3_r9_b000_L0_c010_L1_c007",
+          "is_refutation": false,
+          "rec_level": 1,
+          "cube_lits": [
+            13,
+            -11,
+            25,
+            -33,
+            -306,
+            -1616,
+            -305
+          ]
+        }
+      ],
+      "status": "PARTIAL"
+    }
+  }
+}

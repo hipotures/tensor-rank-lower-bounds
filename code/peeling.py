@@ -584,3 +584,58 @@ def analyze_tensor_with_peeling(
         "best_method": best_method,
         "lossy_improvement": lossy_best,
     }
+
+
+def apply_verified_lossy_chain(
+    T: IntTensor,
+    q: int,
+    lossy_steps: Sequence[Tuple[int, int]],
+    initial_lossless: bool = True,
+) -> Dict[str, object]:
+    """
+    Apply an explicit sequence of (mode_x, idx_x) Winograd corner peels (each verified via
+    `verify_peel_step`), interleaved with exhaustive verified lossless corner peeling.
+
+    Soundness theorem: unconditionally over F_q,
+      R_{F_q}(T) >= total_cost + R_{F_q}(Tc_core).
+    Returns dict with Tc_core, lifts, T_rem, total_cost, all_certs, is_all_lossless.
+    """
+    cur = T.mod(q)
+    total_cost = 0
+    all_certs: List[PeelStepCert] = []
+    all_lossless = True
+
+    if initial_lossless:
+        cur, ll_c, ll_certs, _ = recursive_lossless_peel(cur, q)
+        total_cost += ll_c
+        all_certs.extend(ll_certs)
+
+    for (mx, ix) in lossy_steps:
+        cands = [
+            p for p in find_corner_peels(cur, q, lossless_only=False)
+            if p.mode_x == mx and p.idx_x == ix
+        ]
+        if not cands:
+            raise ValueError(f"No valid corner peel at mode={mx}, idx={ix} on {cur.name} mod {q}")
+        best = max(cands, key=lambda p: (p.rank_r0, int(p.is_lossless)))
+        assert verify_peel_step(cur, best), f"Peel verification failed at mode={mx}, idx={ix}"
+        if not best.is_lossless:
+            all_lossless = False
+        total_cost += best.rank_r0
+        all_certs.append(best)
+        cur = apply_peel_step(cur, best)
+
+        cur, ll_c, ll_certs, _ = recursive_lossless_peel(cur, q)
+        total_cost += ll_c
+        all_certs.extend(ll_certs)
+
+    Tc_core, lifts = concise_reduction(cur, q)
+    return {
+        "Tc_core": Tc_core,
+        "lifts": lifts,
+        "T_rem": cur,
+        "total_cost": total_cost,
+        "certs": all_certs,
+        "is_all_lossless": all_lossless,
+        "q": q,
+    }

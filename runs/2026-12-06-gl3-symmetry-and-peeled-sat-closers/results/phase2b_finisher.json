@@ -1,0 +1,37 @@
+{
+  "wall_sec": 185.933,
+  "total_cpu_sec": 2213.292,
+  "effective_parallelism": 11.9,
+  "targets": {
+    "sk3_f2_r10": {
+      "prev_unsat": 341,
+      "prev_cpu_sec": 3699.085,
+      "prev_conflicts": 141586111,
+      "n_hard_leaves_input": 5,
+      "jobs_queued": 85,
+      "jobs_done": 85,
+      "jobs_unsat": 85,
+      "jobs_recubed": 0,
+      "jobs_hard_timeout": 0,
+      "sat_found": false,
+      "total_conflicts": 22024465,
+      "total_cpu_sec": 514.677,
+      "status": "UNSAT_LRAT_CLOSED"
+    },
+    "st3_p_f2_r9": {
+      "prev_unsat": 291,
+      "prev_cpu_sec": 4660.307,
+      "prev_conflicts": 149056998,
+      "n_hard_leaves_input": 12,
+      "jobs_queued": 209,
+      "jobs_done": 209,
+      "jobs_unsat": 208,
+      "jobs_recubed": 1,
+      "jobs_hard_timeout": 0,
+      "sat_found": false,
+      "total_conflicts": 63479012,
+      "total_cpu_sec": 1698.615,
+      "status": "UNSAT_LRAT_CLOSED"
+    }
+  }
+}

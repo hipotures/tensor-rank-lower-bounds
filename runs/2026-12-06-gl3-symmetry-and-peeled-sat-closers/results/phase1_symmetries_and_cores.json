@@ -1,0 +1,961 @@
+{
+  "symmetries": {
+    "sk3_f2": {
+      "concise_dims": [
+        6,
+        3,
+        8
+      ],
+      "mode_perm": [
+        1,
+        0,
+        2
+      ],
+      "meta": {
+        "n_aut_gens": 11,
+        "group_closure_size": 168,
+        "effective_group_order": 168,
+        "mode_swap_active": false,
+        "n_a_orbits": 1,
+        "a_orbit_sizes": [
+          7
+        ],
+        "n_total_branches": 10
+      }
+    },
+    "sk3_f3": {
+      "concise_dims": [
+        6,
+        3,
+        8
+      ],
+      "mode_perm": [
+        1,
+        0,
+        2
+      ],
+      "meta": {
+        "n_aut_gens": 14,
+        "group_closure_size": 5616,
+        "effective_group_order": 5616,
+        "mode_swap_active": false,
+        "n_a_orbits": 1,
+        "a_orbit_sizes": [
+          13
+        ],
+        "n_total_branches": 10
+      }
+    },
+    "ss3_f2": {
+      "concise_dims": [
+        6,
+        6,
+        9
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "meta": {
+        "n_aut_gens": 11,
+        "group_closure_size": 168,
+        "effective_group_order": 336,
+        "mode_swap_active": true,
+        "n_a_orbits": 4,
+        "a_orbit_sizes": [
+          28,
+          21,
+          7,
+          7
+        ],
+        "n_total_branches": 37
+      }
+    },
+    "ss3_f3": {
+      "concise_dims": [
+        6,
+        6,
+        9
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "meta": {
+        "n_aut_gens": 14,
+        "group_closure_size": 5616,
+        "effective_group_order": 11232,
+        "mode_swap_active": true,
+        "n_a_orbits": 4,
+        "a_orbit_sizes": [
+          234,
+          78,
+          39,
+          13
+        ],
+        "n_total_branches": 4
+      }
+    }
+  },
+  "peeled_cores": {
+    "us3_p_f2": {
+      "op": "us",
+      "n": 3,
+      "q": 2,
+      "lossy_steps": [],
+      "peel_cost": 3,
+      "is_all_lossless": true,
+      "core_dims": [
+        5,
+        6,
+        6
+      ],
+      "core_nnz": 15,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 9,
+      "core_alg_detail": "K2_proj5_rand(m1,rk=50/6)",
+      "total_alg_lb": 12,
+      "aut_meta": {
+        "n_aut_gens": 6,
+        "group_closure_size": 48,
+        "effective_group_order": 48,
+        "mode_swap_active": false,
+        "n_a_orbits": 5,
+        "a_orbit_sizes": [
+          12,
+          12,
+          3,
+          3,
+          1
+        ],
+        "n_total_branches": 31
+      }
+    },
+    "us3_p_f3": {
+      "op": "us",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [],
+      "peel_cost": 3,
+      "is_all_lossless": true,
+      "core_dims": [
+        5,
+        6,
+        6
+      ],
+      "core_nnz": 15,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 9,
+      "core_alg_detail": "K2_proj5_rand(m1,rk=50/6)",
+      "total_alg_lb": 12,
+      "aut_meta": {
+        "n_aut_gens": 11,
+        "group_closure_size": 5184,
+        "effective_group_order": 5184,
+        "mode_swap_active": false,
+        "n_a_orbits": 5,
+        "a_orbit_sizes": [
+          72,
+          36,
+          8,
+          4,
+          1
+        ],
+        "n_total_branches": 5
+      }
+    },
+    "us3_pp_f2": {
+      "op": "us",
+      "n": 3,
+      "q": 2,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 4,
+      "is_all_lossless": false,
+      "core_dims": [
+        4,
+        5,
+        6
+      ],
+      "core_nnz": 12,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 8,
+      "core_alg_detail": "K1_proj3_rand(m0,rk=15/2)",
+      "total_alg_lb": 12,
+      "aut_meta": {
+        "n_aut_gens": 8,
+        "group_closure_size": 144,
+        "effective_group_order": 144,
+        "mode_swap_active": false,
+        "n_a_orbits": 2,
+        "a_orbit_sizes": [
+          9,
+          6
+        ],
+        "n_total_branches": 10
+      }
+    },
+    "us3_pp_f3": {
+      "op": "us",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 4,
+      "is_all_lossless": false,
+      "core_dims": [
+        4,
+        5,
+        6
+      ],
+      "core_nnz": 12,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 8,
+      "core_alg_detail": "K1_proj3_rand(m0,rk=15/2)",
+      "total_alg_lb": 12,
+      "aut_meta": {
+        "n_aut_gens": 13,
+        "group_closure_size": 20736,
+        "effective_group_order": 20736,
+        "mode_swap_active": false,
+        "n_a_orbits": 2,
+        "a_orbit_sizes": [
+          24,
+          16
+        ],
+        "n_total_branches": 2
+      }
+    },
+    "st3_p_f2": {
+      "op": "st",
+      "n": 3,
+      "q": 2,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ]
+      ],
+      "peel_cost": 1,
+      "is_all_lossless": false,
+      "core_dims": [
+        5,
+        5,
+        6
+      ],
+      "core_nnz": 15,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 8,
+      "core_alg_detail": "K2_full(m1,rk=43/6)",
+      "total_alg_lb": 9,
+      "aut_meta": {
+        "n_aut_gens": 0,
+        "group_closure_size": 0,
+        "effective_group_order": 1,
+        "mode_swap_active": false,
+        "n_a_orbits": 31,
+        "a_orbit_sizes": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 31
+      }
+    },
+    "st3_p_f3": {
+      "op": "st",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ]
+      ],
+      "peel_cost": 1,
+      "is_all_lossless": false,
+      "core_dims": [
+        5,
+        5,
+        6
+      ],
+      "core_nnz": 15,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 8,
+      "core_alg_detail": "K2_full(m1,rk=44/6)",
+      "total_alg_lb": 9,
+      "aut_meta": {
+        "n_aut_gens": 4,
+        "group_closure_size": 16,
+        "effective_group_order": 16,
+        "mode_swap_active": false,
+        "n_a_orbits": 43,
+        "a_orbit_sizes": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 43
+      }
+    },
+    "st3_pp_f2": {
+      "op": "st",
+      "n": 3,
+      "q": 2,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 2,
+      "is_all_lossless": false,
+      "core_dims": [
+        4,
+        4,
+        6
+      ],
+      "core_nnz": 12,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 6,
+      "core_alg_detail": "flat(4,4,6)",
+      "total_alg_lb": 8,
+      "aut_meta": {
+        "n_aut_gens": 2,
+        "group_closure_size": 4,
+        "effective_group_order": 4,
+        "mode_swap_active": false,
+        "n_a_orbits": 11,
+        "a_orbit_sizes": [
+          2,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 11
+      }
+    },
+    "st3_pp_f3": {
+      "op": "st",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 2,
+      "is_all_lossless": false,
+      "core_dims": [
+        4,
+        4,
+        6
+      ],
+      "core_nnz": 12,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 7,
+      "core_alg_detail": "K2_full(m0,rk=19/3)",
+      "total_alg_lb": 9,
+      "aut_meta": {
+        "n_aut_gens": 6,
+        "group_closure_size": 144,
+        "effective_group_order": 144,
+        "mode_swap_active": false,
+        "n_a_orbits": 11,
+        "a_orbit_sizes": [
+          12,
+          6,
+          6,
+          4,
+          3,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 11
+      }
+    },
+    "wt3_p_f3": {
+      "op": "wt",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ]
+      ],
+      "peel_cost": 1,
+      "is_all_lossless": false,
+      "core_dims": [
+        5,
+        5,
+        6
+      ],
+      "core_nnz": 15,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 8,
+      "core_alg_detail": "K2_full(m1,rk=44/6)",
+      "total_alg_lb": 9,
+      "aut_meta": {
+        "n_aut_gens": 4,
+        "group_closure_size": 16,
+        "effective_group_order": 16,
+        "mode_swap_active": false,
+        "n_a_orbits": 43,
+        "a_orbit_sizes": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 43
+      }
+    },
+    "wt3_pp_f3": {
+      "op": "wt",
+      "n": 3,
+      "q": 3,
+      "lossy_steps": [
+        [
+          1,
+          5
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 2,
+      "is_all_lossless": false,
+      "core_dims": [
+        4,
+        4,
+        6
+      ],
+      "core_nnz": 12,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 7,
+      "core_alg_detail": "K2_full(m0,rk=19/3)",
+      "total_alg_lb": 9,
+      "aut_meta": {
+        "n_aut_gens": 6,
+        "group_closure_size": 144,
+        "effective_group_order": 144,
+        "mode_swap_active": false,
+        "n_a_orbits": 11,
+        "a_orbit_sizes": [
+          12,
+          6,
+          6,
+          4,
+          3,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 11
+      }
+    },
+    "kt4_d1_f2": {
+      "op": "kt",
+      "n": 4,
+      "q": 2,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 1,
+      "is_all_lossless": false,
+      "core_dims": [
+        5,
+        5,
+        9
+      ],
+      "core_nnz": 15,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 9,
+      "core_alg_detail": "flat(5,5,9)",
+      "total_alg_lb": 10,
+      "aut_meta": {
+        "n_aut_gens": 8,
+        "group_closure_size": 256,
+        "effective_group_order": 256,
+        "mode_swap_active": false,
+        "n_a_orbits": 16,
+        "a_orbit_sizes": [
+          16,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 16
+      }
+    },
+    "kt4_d2_f2": {
+      "op": "kt",
+      "n": 4,
+      "q": 2,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "peel_cost": 2,
+      "is_all_lossless": false,
+      "core_dims": [
+        4,
+        5,
+        8
+      ],
+      "core_nnz": 12,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 8,
+      "core_alg_detail": "flat(4,5,8)",
+      "total_alg_lb": 10,
+      "aut_meta": {
+        "n_aut_gens": 10,
+        "group_closure_size": 1024,
+        "effective_group_order": 1024,
+        "mode_swap_active": false,
+        "n_a_orbits": 8,
+        "a_orbit_sizes": [
+          8,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 8
+      }
+    },
+    "kt4_d3_f2": {
+      "op": "kt",
+      "n": 4,
+      "q": 2,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          4
+        ]
+      ],
+      "peel_cost": 5,
+      "is_all_lossless": false,
+      "core_dims": [
+        3,
+        3,
+        6
+      ],
+      "core_nnz": 8,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 6,
+      "core_alg_detail": "flat(3,3,6)",
+      "total_alg_lb": 11,
+      "aut_meta": {
+        "n_aut_gens": 6,
+        "group_closure_size": 64,
+        "effective_group_order": 64,
+        "mode_swap_active": false,
+        "n_a_orbits": 3,
+        "a_orbit_sizes": [
+          4,
+          2,
+          1
+        ],
+        "n_total_branches": 3
+      }
+    },
+    "kt4_d1_f3": {
+      "op": "kt",
+      "n": 4,
+      "q": 3,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ]
+      ],
+      "peel_cost": 1,
+      "is_all_lossless": false,
+      "core_dims": [
+        5,
+        5,
+        10
+      ],
+      "core_nnz": 18,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 10,
+      "core_alg_detail": "flat(5,5,10)",
+      "total_alg_lb": 11,
+      "aut_meta": {
+        "n_aut_gens": 13,
+        "group_closure_size": 4096,
+        "effective_group_order": 4096,
+        "mode_swap_active": false,
+        "n_a_orbits": 17,
+        "a_orbit_sizes": [
+          81,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 17
+      }
+    },
+    "kt4_d2_f3": {
+      "op": "kt",
+      "n": 4,
+      "q": 3,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ]
+      ],
+      "peel_cost": 2,
+      "is_all_lossless": false,
+      "core_dims": [
+        4,
+        5,
+        9
+      ],
+      "core_nnz": 14,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 9,
+      "core_alg_detail": "flat(4,5,9)",
+      "total_alg_lb": 11,
+      "aut_meta": {
+        "n_aut_gens": 15,
+        "group_closure_size": 4096,
+        "effective_group_order": 4096,
+        "mode_swap_active": false,
+        "n_a_orbits": 8,
+        "a_orbit_sizes": [
+          27,
+          4,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "n_total_branches": 8
+      }
+    },
+    "kt4_d3_f3": {
+      "op": "kt",
+      "n": 4,
+      "q": 3,
+      "lossy_steps": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ]
+      ],
+      "peel_cost": 6,
+      "is_all_lossless": false,
+      "core_dims": [
+        3,
+        3,
+        6
+      ],
+      "core_nnz": 9,
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "core_alg_lb": 6,
+      "core_alg_detail": "flat(3,3,6)",
+      "total_alg_lb": 12,
+      "aut_meta": {
+        "n_aut_gens": 10,
+        "group_closure_size": 4096,
+        "effective_group_order": 4096,
+        "mode_swap_active": false,
+        "n_a_orbits": 3,
+        "a_orbit_sizes": [
+          9,
+          3,
+          1
+        ],
+        "n_total_branches": 3
+      }
+    }
+  },
+  "soundness_gate": {
+    "ss2_f2_mode_swap": {
+      "meta": {
+        "n_aut_gens": 3,
+        "group_closure_size": 6,
+        "effective_group_order": 12,
+        "mode_swap_active": true,
+        "n_a_orbits": 3,
+        "a_orbit_sizes": [
+          3,
+          3,
+          1
+        ],
+        "n_total_branches": 3
+      },
+      "r5_unsat_lrat": true,
+      "r6_sat_verified": true
+    }
+  },
+  "elapsed_sec": 5.814
+}
