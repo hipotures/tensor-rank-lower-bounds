@@ -2,13 +2,15 @@
   "status": "PASS",
   "latex_audit": {
     "pages": 15,
-    "pdf_bytes": 641557,
+    "pdf_bytes": 642286,
     "errors": 0,
     "undefined_refs": 0,
     "undefined_citations": 0,
     "hyperref_warnings": 0,
     "overfull_gt_1pt": 0,
-    "overfull_total": 0
+    "overfull_total": 0,
+    "overfull_vbox_gt_1pt": 0,
+    "overfull_vbox_total": 0
   },
   "pdf_audit": {
     "font_backend": "python-pdf-stream",

@@ -81,6 +81,8 @@ def check1_latex_build_and_log(clean_aux: bool = False) -> Dict[str, object]:
     hyperref_warns = re.findall(r"Package hyperref Warning:.*", log)
     overfull_matches = re.findall(r"Overfull \\hbox \(([0-9.]+)pt too wide\)", log)
     bad_overfull = [float(x) for x in overfull_matches if float(x) > OVERFULL_THRESHOLD_PT]
+    overfull_vbox_matches = re.findall(r"Overfull \\vbox \(([0-9.]+)pt too high\)", log)
+    bad_overfull_vbox = [float(x) for x in overfull_vbox_matches if float(x) > OVERFULL_THRESHOLD_PT]
 
     m_pages = re.search(r"Output written on paper\.pdf \((\d+) pages?, (\d+) bytes\)", log)
     pages = int(m_pages.group(1)) if m_pages else -1
@@ -91,6 +93,7 @@ def check1_latex_build_and_log(clean_aux: bool = False) -> Dict[str, object]:
     assert not undef_cites, f"Undefined citations: {undef_cites}"
     assert not hyperref_warns, f"Hyperref warnings: {hyperref_warns}"
     assert not bad_overfull, f"Overfull hbox > {OVERFULL_THRESHOLD_PT}pt: {bad_overfull}"
+    assert not bad_overfull_vbox, f"Overfull vbox > {OVERFULL_THRESHOLD_PT}pt: {bad_overfull_vbox}"
 
     blg = PAPER_DIR / "paper.blg"
     if blg.exists():
@@ -113,6 +116,8 @@ def check1_latex_build_and_log(clean_aux: bool = False) -> Dict[str, object]:
         "hyperref_warnings": len(hyperref_warns),
         "overfull_gt_1pt": len(bad_overfull),
         "overfull_total": len(overfull_matches),
+        "overfull_vbox_gt_1pt": len(bad_overfull_vbox),
+        "overfull_vbox_total": len(overfull_vbox_matches),
     }
 
 
@@ -475,7 +480,8 @@ def main() -> None:
     r1 = check1_latex_build_and_log(clean_aux=args.clean_aux)
     print(
         f"  PASS: {r1['pages']} pages ({r1['pdf_bytes']} bytes), 0 errors, 0 undef refs/cites, "
-        f"0 overfull > {OVERFULL_THRESHOLD_PT}pt (total={r1['overfull_total']})"
+        f"0 overfull hbox > {OVERFULL_THRESHOLD_PT}pt (total={r1['overfull_total']}), "
+        f"0 overfull vbox > {OVERFULL_THRESHOLD_PT}pt (total={r1['overfull_vbox_total']})"
     )
 
     print("=== [2/6] PDF Fonts (Zero Type-3), Metadata & Proposition Label Audit ===")
