@@ -1,0 +1,76 @@
+{
+  "timestamp_utc": "2026-12-07T06:28:00Z",
+  "pid": 240110,
+  "state": "BUDGET_EXPIRED",
+  "active_target": "kg3_f2_r12",
+  "elapsed_sec": 26205.8,
+  "remaining_sec": 0.0,
+  "wall_budget_sec": 26200.0,
+  "active_workers": 0,
+  "max_workers": 16,
+  "load_avg": [
+    14.93,
+    15.88,
+    16.02
+  ],
+  "free_disk_gb": 38.806,
+  "free_tmp_gb": 62.894,
+  "lrat_archive_gb": 11.531,
+  "lrat_trim_available": false,
+  "archive_lrat": true,
+  "session_solved": 5343,
+  "solved_per_hour": 734.0,
+  "session_conflicts": 10813779124,
+  "session_cpu_sec": 414728.5,
+  "effective_parallelism": 15.83,
+  "targets": {
+    "ss3_f2_r10": {
+      "status": "UNSAT_LRAT",
+      "imported_verified": 1938,
+      "new_verified": 2491,
+      "total_verified": 4429,
+      "recubed": 141,
+      "pending": 0,
+      "in_flight": 0,
+      "hard_timeout": 0,
+      "conflicts": 3834862362,
+      "cpu_sec": 165378.6,
+      "lrat_zst_gb": 42.572,
+      "witness_file": null
+    },
+    "kg3_f2_r12": {
+      "status": "ACTIVE",
+      "imported_verified": 0,
+      "new_verified": 3447,
+      "total_verified": 3447,
+      "recubed": 549,
+      "pending": 5416,
+      "in_flight": 0,
+      "hard_timeout": 1,
+      "conflicts": 7787045412,
+      "cpu_sec": 285390.5,
+      "lrat_zst_gb": 0.0,
+      "witness_file": null
+    },
+    "st3_f3_r7": {
+      "status": "ACTIVE",
+      "imported_verified": 289,
+      "new_verified": 29,
+      "total_verified": 318,
+      "recubed": 6,
+      "pending": 639,
+      "in_flight": 0,
+      "hard_timeout": 0,
+      "conflicts": 40822189,
+      "cpu_sec": 2130.0,
+      "lrat_zst_gb": 0.0,
+      "witness_file": null
+    },
+    "kt4_d1_f2_r11": {
+      "status": "QUEUED"
+    },
+    "wt3_f3_r7": {
+      "status": "QUEUED"
+    }
+  }
+}

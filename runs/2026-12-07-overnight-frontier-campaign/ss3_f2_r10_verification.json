@@ -1,0 +1,141 @@
+{
+  "checks": {
+    "mod2_tensor_equality": {
+      "passed": true,
+      "dims": [
+        6,
+        6,
+        9
+      ],
+      "nnz_mod2": 27,
+      "families": [
+        "ss3",
+        "sw3",
+        "ww3"
+      ]
+    },
+    "ss3_orbit_coverage": {
+      "passed": true,
+      "core_dims": [
+        6,
+        6,
+        9
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "effective_group_order": 336,
+      "n_a_orbits": 4,
+      "a_orbit_sizes": [
+        28,
+        21,
+        7,
+        7
+      ],
+      "sum_a_orbit_sizes": 63,
+      "expected_nonzero_vectors": 63,
+      "n_base_branches": 37,
+      "mode_swap_active": true
+    },
+    "ss3_cube_tree_completeness": {
+      "passed": true,
+      "all_37_branches_closed": true,
+      "imported_verified_count": 1938,
+      "run16_start_leaves": 235,
+      "run16_recube_edges": 141,
+      "run16_verified_leaves_and_refs": 2491,
+      "total_verified_leaves_and_refs": 4429,
+      "missing_nodes": 0,
+      "missing_refs": 0,
+      "pending": 0,
+      "hard_timeouts": 0
+    },
+    "ss3_lrat_zst_integrity": {
+      "passed": true,
+      "retained_zst_files": 679,
+      "retained_zst_all_passed_zstd_t_and_sha256": true,
+      "retained_zst_gb": 11.53,
+      "pruned_after_verification_count": 120,
+      "pruned_after_verification_gb": 31.042,
+      "verified_inline_over_cap_count": 1692,
+      "all_2491_have_lrat_check_pass_and_raw_sha256": true
+    },
+    "ss3_independent_lrat_replay": {
+      "passed": true,
+      "n_replayed": 10,
+      "samples": [
+        {
+          "branch_tag": "ss3_f2_r10_b001_L0_c030_L1_c002_Z2_c015_Z3_c009_R4_ref",
+          "is_refutation": true,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b003_L0_c030_L1_c007_R2_ref",
+          "is_refutation": true,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b013_R1_c015_R2_ref",
+          "is_refutation": true,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b015_R1_c015_R2_c010_R3_ref",
+          "is_refutation": true,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b018_R1_c015_R2_c003_R3_c015_R4_ref",
+          "is_refutation": true,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b027_R1_c003",
+          "is_refutation": false,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b026_R1_c003",
+          "is_refutation": false,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b024_R1_c003",
+          "is_refutation": false,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b019_R1_c003",
+          "is_refutation": false,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "ss3_f2_r10_b025_R1_c003",
+          "is_refutation": false,
+          "raw_sha256_match": true,
+          "lrat_check_verified": true
+        }
+      ]
+    },
+    "kg3_partial_tree_completeness": {
+      "passed": true,
+      "n_base_branches": 5,
+      "verified_in_tree": 3447,
+      "unverified_in_tree": 5417,
+      "missing": 0
+    }
+  },
+  "elapsed_sec": 4.54,
+  "all_passed": true
+}
