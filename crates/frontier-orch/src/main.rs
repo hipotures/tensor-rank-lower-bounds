@@ -964,4 +964,437 @@ mod tests {
         assert!((edec.timeout_sec - 2.5 * base_cpu).abs() < 1e-6);
         assert!(Path::new("Cargo.toml").exists());
     }
+
+    #[test]
+    fn test_tier2_r2_calibration_gate_and_min_refit_leaves() {
+        let mut opts = default_test_ctrl_opts(ControllerMode::Active);
+        opts.tier2_min_leaves = 80;
+        opts.refit_every_leaves = 100;
+        opts.refit_interval_sec = 0.0; // force time interval elapsed
+        let mut ctrl = AdaptiveController::new(opts);
+        let bd = make_dummy_branch();
+
+        let anchor_dec = types::ArmDecision {
+            arm_id: "kissat_unsat".to_string(),
+            solver: SolverKind::Kissat,
+            extra_solver_flags: vec!["--unsat".to_string()],
+            timeout_sec: 360.0,
+            recube_depth: 2,
+            is_explore: false,
+            early_recube: false,
+            expected_cpu_sec: 5.0,
+            p_timeout: 0.0,
+        };
+
+        // Feed 90 leaves with constant features and alternating/unpredictable labels -> val_r2 <= 0
+        for i in 0..90usize {
+            let spec = LeafSpec {
+                target_id: "gate_f2".to_string(),
+                branch_id: 0,
+                branch_tag: format!("gate_f2_b000_R2_c{:03}", i),
+                a_orbit_idx: None,
+                b_orbit_idx: None,
+                assume_minimal: true,
+                is_refutation: false,
+                refute_cubes: Vec::new(),
+                rec_level: 2,
+                cube_lits: vec![1],
+            };
+            let feat = [0.0f64; N_TOTAL_FEATURES];
+            let cpu = if i < 72 {
+                // Early distribution centered near 2s
+                1.0 + (i % 5) as f64
+            } else {
+                // Shifted/noisy tail distribution centered near 40s -> negative out-of-sample R2
+                20.0 + ((i * 17) % 50) as f64
+            };
+            ctrl.record_outcome(
+                "gate_f2",
+                2,
+                &spec,
+                &feat,
+                &anchor_dec,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: cpu,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 100,
+                    recubed: i % 10 == 0,
+                    fallback_triggered: false,
+                    n_children_spawned: if i % 10 == 0 { 4 } else { 0 },
+                },
+                None,
+                None,
+            );
+        }
+
+        // Give kissat_unsat_noelim strong paired Explore wins so Tier-1 Thompson prefers it
+        let noelim_exp = types::ArmDecision {
+            arm_id: "kissat_unsat_noelim".to_string(),
+            solver: SolverKind::Kissat,
+            extra_solver_flags: vec!["--unsat".to_string(), "--eliminate=0".to_string()],
+            timeout_sec: 30.0,
+            recube_depth: 2,
+            is_explore: true,
+            early_recube: false,
+            expected_cpu_sec: 5.0,
+            p_timeout: 0.0,
+        };
+        let dummy_spec = LeafSpec {
+            target_id: "gate_f2".to_string(),
+            branch_id: 0,
+            branch_tag: "gate_f2_b000_R2_c999".to_string(),
+            a_orbit_idx: None,
+            b_orbit_idx: None,
+            assume_minimal: true,
+            is_refutation: false,
+            refute_cubes: Vec::new(),
+            rec_level: 2,
+            cube_lits: vec![1],
+        };
+        let feat0 = [0.0f64; N_TOTAL_FEATURES];
+        for _ in 0..8 {
+            ctrl.record_outcome(
+                "gate_f2",
+                2,
+                &dummy_spec,
+                &feat0,
+                &noelim_exp,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: 2.0,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 50,
+                    recubed: false,
+                    fallback_triggered: false,
+                    n_children_spawned: 0,
+                },
+                Some(10.0),
+                Some("kissat_unsat"),
+            );
+        }
+
+        // Initial refit triggers because base_cost_model is None
+        let refit_res = ctrl.maybe_refit(false);
+        assert!(refit_res.is_some());
+        let tel = ctrl.telemetry_json();
+        let t = &tel["targets"]["gate_f2"];
+        assert!(
+            t["last_val_reg_r2"].as_f64().unwrap() < controller::TIER2_R2_GATE,
+            "expected r2 < 0.05, got {}",
+            t["last_val_reg_r2"]
+        );
+        assert_eq!(t["r2_gated"], true);
+        assert_eq!(t["tier_status"], "2(r2_gated)");
+        assert_eq!(t["tail_gated"], true);
+
+        // Verify decide() falls back to Tier-1 (never cadical_unsat) and keeps full hard timeout
+        for _ in 0..10 {
+            let (dec, _) = ctrl.decide("gate_f2", 2, &dummy_spec, &bd, 200, "auto");
+            assert_ne!(dec.arm_id, "cadical_unsat");
+            assert!((dec.timeout_sec - 360.0).abs() < 1e-6);
+            assert!(!dec.early_recube);
+        }
+
+        // Verify time-triggered refit does NOT fire after only 4 new leaves (requires >= 25)
+        for i in 0..4usize {
+            let mut sp = dummy_spec.clone();
+            sp.branch_tag = format!("gate_f2_b000_R2_new_{}", i);
+            ctrl.record_outcome(
+                "gate_f2",
+                2,
+                &sp,
+                &feat0,
+                &anchor_dec,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: 5.0,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 50,
+                    recubed: false,
+                    fallback_triggered: false,
+                    n_children_spawned: 0,
+                },
+                None,
+                None,
+            );
+        }
+        assert!(
+            ctrl.maybe_refit(false).is_none(),
+            "Refit must not trigger after only 4 new leaves"
+        );
+    }
+
+    #[test]
+    fn test_f2_cadical_specialist_guard_and_label_cleaning() {
+        let mut opts = default_test_ctrl_opts(ControllerMode::Active);
+        opts.tier2_min_leaves = 80;
+        let mut ctrl = AdaptiveController::new(opts);
+        let bd = make_dummy_branch();
+
+        let anchor_dec = types::ArmDecision {
+            arm_id: "kissat_unsat".to_string(),
+            solver: SolverKind::Kissat,
+            extra_solver_flags: vec!["--unsat".to_string()],
+            timeout_sec: 360.0,
+            recube_depth: 2,
+            is_explore: false,
+            early_recube: false,
+            expected_cpu_sec: 5.0,
+            p_timeout: 0.0,
+        };
+
+        // Feed 140 leaves with a clean monotonic relationship between cube length (spec.cube_lits)
+        // and CPU cost: short cube (1 lit) -> 12s (hard), longer cube (4 lits) -> 0.8s (fast).
+        for i in 0..140usize {
+            let is_fast = i % 2 == 0;
+            let lits = if is_fast { vec![1, 2, 3, 4] } else { vec![1] };
+            let spec = LeafSpec {
+                target_id: "spec_f2".to_string(),
+                branch_id: 0,
+                branch_tag: format!("spec_f2_b000_R2_c{:03}", i),
+                a_orbit_idx: None,
+                b_orbit_idx: None,
+                assume_minimal: true,
+                is_refutation: false,
+                refute_cubes: Vec::new(),
+                rec_level: 2,
+                cube_lits: lits,
+            };
+            let (_, feat) = ctrl.decide("spec_f2", 2, &spec, &bd, 200, "auto");
+            let cpu = if is_fast { 0.8 } else { 15.0 };
+            ctrl.record_outcome(
+                "spec_f2",
+                2,
+                &spec,
+                &feat,
+                &anchor_dec,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: cpu,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 100,
+                    recubed: false,
+                    fallback_triggered: false,
+                    n_children_spawned: 0,
+                },
+                None,
+                None,
+            );
+        }
+
+        // Inject a 71.67s F2 cadical_unsat blow-up on a fast leaf; label cleaning must exclude it!
+        let fast_spec = LeafSpec {
+            target_id: "spec_f2".to_string(),
+            branch_id: 0,
+            branch_tag: "spec_f2_b000_R2_fast_probe".to_string(),
+            a_orbit_idx: None,
+            b_orbit_idx: None,
+            assume_minimal: true,
+            is_refutation: false,
+            refute_cubes: Vec::new(),
+            rec_level: 2,
+            cube_lits: vec![1, 2, 3, 4],
+        };
+        let hard_spec = LeafSpec {
+            branch_tag: "spec_f2_b000_R2_hard_probe".to_string(),
+            cube_lits: vec![1],
+            ..fast_spec.clone()
+        };
+        let (_, fast_feat) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, 200, "auto");
+        let cad_exploit_dec = types::ArmDecision {
+            arm_id: "cadical_unsat".to_string(),
+            solver: SolverKind::Cadical,
+            extra_solver_flags: vec!["--unsat".to_string()],
+            timeout_sec: 360.0,
+            recube_depth: 2,
+            is_explore: false,
+            early_recube: false,
+            expected_cpu_sec: 1.0,
+            p_timeout: 0.0,
+        };
+        ctrl.record_outcome(
+            "spec_f2",
+            2,
+            &fast_spec,
+            &fast_feat,
+            &cad_exploit_dec,
+            &LeafOutcome {
+                status: "UNSAT".to_string(),
+                solve_cpu_sec: 71.67,
+                drat_trim_sec: 0.0,
+                lrat_check_sec: 0.0,
+                zstd_sec: 0.0,
+                conflicts: 50000,
+                recubed: false,
+                fallback_triggered: false,
+                n_children_spawned: 0,
+            },
+            None,
+            None,
+        );
+
+        // Give cadical_unsat a positive paired Explore reward on fast leaves so it wins whenever allowed
+        let cad_exp_dec = types::ArmDecision {
+            is_explore: true,
+            ..cad_exploit_dec
+        };
+        for _ in 0..6 {
+            ctrl.record_outcome(
+                "spec_f2",
+                2,
+                &fast_spec,
+                &fast_feat,
+                &cad_exp_dec,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: 0.4,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 20,
+                    recubed: false,
+                    fallback_triggered: false,
+                    n_children_spawned: 0,
+                },
+                Some(1.0),
+                Some("kissat_unsat"),
+            );
+        }
+
+        assert!(ctrl.maybe_refit(true).is_some());
+        let r2 = ctrl.telemetry_json()["targets"]["spec_f2"]["last_val_reg_r2"]
+            .as_f64()
+            .unwrap();
+        assert!(
+            r2 >= controller::F2_CADICAL_R2_MIN,
+            "Clean regressor should achieve R2 >= 0.15 even after 71.67s cadical blow-up, got {}",
+            r2
+        );
+
+        // 1) Calibrated (r2 >= 0.15) + fast leaf (pred_cpu <= 3.0s) -> cadical_unsat ALLOWED
+        let (dec_fast, _) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, 200, "auto");
+        assert!(
+            dec_fast.expected_cpu_sec <= controller::F2_CADICAL_MAX_PRED_CPU,
+            "expected fast pred_cpu <= 3.0s, got {}",
+            dec_fast.expected_cpu_sec
+        );
+        assert_eq!(dec_fast.arm_id, "cadical_unsat");
+
+        // 2) Calibrated (r2 >= 0.15) + medium/hard leaf (pred_cpu > 3.0s) -> cadical_unsat BLOCKED
+        let (dec_hard, _) = ctrl.decide("spec_f2", 2, &hard_spec, &bd, 200, "auto");
+        assert!(
+            dec_hard.expected_cpu_sec > controller::F2_CADICAL_MAX_PRED_CPU,
+            "expected hard pred_cpu > 3.0s, got {}",
+            dec_hard.expected_cpu_sec
+        );
+        assert_ne!(dec_hard.arm_id, "cadical_unsat");
+
+        // 3) Weak calibration (0.05 <= r2 < 0.15) -> cadical_unsat BLOCKED even on fast leaves!
+        ctrl.set_test_calibration_metrics("spec_f2", 0.10, 0.70);
+        let (dec_fast_low_r2, _) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, 200, "auto");
+        assert_ne!(
+            dec_fast_low_r2.arm_id, "cadical_unsat",
+            "cadical_unsat must be blocked on F2 when reg_r2 < 0.15"
+        );
+    }
+
+    #[test]
+    fn test_resume_state_backward_compat_and_rehydration() {
+        let root = repo_root();
+        let tmp = PathBuf::from("/tmp/rust_orch_scratch/test_resume_rehydrate");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        // Simulate legacy state.json (missing newer optional controller fields)
+        let legacy_state_json = serde_json::json!({
+            "version": 1,
+            "created_utc": "2026-12-07T20:00:00Z",
+            "updated_utc": "2026-12-07T21:00:00Z",
+            "target_order": ["kg3_f2_r12"],
+            "runs_count": 1,
+            "cumulative_wall_sec": 1200.0,
+            "cumulative_cpu_sec": 8000.0,
+            "cumulative_conflicts": 100000,
+            "final": false,
+            "targets": {},
+            "adaptive_controller": {
+                "version": 1,
+                "total_explore_cpu_sec": 42.5,
+                "total_explore_jobs": 5,
+                "guardrail_demotions": 1,
+                "targets": {
+                    "kg3_f2_r12": {
+                        "q": 2,
+                        "exploit_leaves_done": 180,
+                        "avg_child_cpu": 6.5,
+                        "arm_stats": {
+                            "kissat_unsat_noelim": {
+                                "arm_id": "kissat_unsat_noelim",
+                                "total_runs": 20,
+                                "exploit_runs": 15,
+                                "explore_runs": 5,
+                                "paired_wins": 4,
+                                "paired_total": 5,
+                                "disc_n": 10.0,
+                                "disc_sum_r": 2.0
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let parsed: CampaignState = serde_json::from_value(legacy_state_json).unwrap();
+        let mut opts = default_test_ctrl_opts(ControllerMode::Active);
+        opts.tier2_min_leaves = 100;
+        let mut ctrl = AdaptiveController::new(opts);
+        ctrl.load_state_json(parsed.adaptive_controller.as_ref().unwrap());
+        assert_eq!(ctrl.total_explore_jobs, 5);
+        assert_eq!(ctrl.guardrail_demotions, 1);
+        assert_eq!(
+            ctrl.telemetry_json()["targets"]["kg3_f2_r12"]["exploit_leaves_done"],
+            180
+        );
+
+        // Copy first 160 lines of existing verified_kg3_f2_r12.jsonl into temp run_dir
+        let src_ver =
+            root.join("runs/2026-12-07-overnight-frontier-campaign/verified_kg3_f2_r12.jsonl");
+        let lines: Vec<String> = fs::read_to_string(&src_ver)
+            .unwrap()
+            .lines()
+            .take(160)
+            .map(|s| s.to_string())
+            .collect();
+        fs::write(tmp.join("verified_kg3_f2_r12.jsonl"), lines.join("\n") + "\n").unwrap();
+
+        let specs_cache =
+            root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
+        let base_cache = tmp.join("base_cache");
+        let cache = BaseCnfCache::new(root.clone(), specs_cache, base_cache);
+        let mut qs = HashMap::new();
+        qs.insert("kg3_f2_r12".to_string(), 2u32);
+
+        let n_re = ctrl
+            .rehydrate_from_run_dir(&tmp, &["kg3_f2_r12".to_string()], &qs, &cache)
+            .unwrap();
+        assert!(n_re >= 100, "rehydrated={}", n_re);
+
+        let tel = ctrl.telemetry_json();
+        let t = &tel["targets"]["kg3_f2_r12"];
+        assert_eq!(t["tier"], 2);
+        assert!(t["refit_count"].as_u64().unwrap() >= 1);
+        // Must NOT double-count exploit_leaves_done (was 180, rehydrated <= 160 -> stays 180)
+        assert_eq!(t["exploit_leaves_done"], 180);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

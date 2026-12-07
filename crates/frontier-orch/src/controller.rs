@@ -19,6 +19,12 @@ use std::time::Instant;
 const BANDIT_GAMMA: f64 = 0.995;
 const SLIDING_PAIR_WINDOW: usize = 20;
 const MAX_TRAIN_BUFFER: usize = 4000;
+const REFIT_WINDOW: usize = 800;
+const RECENCY_HALF_LIFE_LEAVES: f64 = 250.0;
+pub const TIER2_R2_GATE: f64 = 0.05;
+pub const TIER2_TAIL_AUC_GATE: f64 = 0.65;
+pub const F2_CADICAL_R2_MIN: f64 = 0.15;
+pub const F2_CADICAL_MAX_PRED_CPU: f64 = 3.0;
 
 /// Complete catalog of verified arms (excluding unstable `cadical_unsat_factor`).
 pub fn known_arm_catalog() -> Vec<ArmConfig> {
@@ -253,7 +259,8 @@ pub struct ControllerOptions {
     pub refits_log_path: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ArmStats {
     pub arm_id: String,
     pub is_anchor: bool,
@@ -357,6 +364,7 @@ impl ArmStats {
 struct TrainSample {
     features: [f64; N_TOTAL_FEATURES],
     arm_id: String,
+    rec_level: usize,
     log_c_eff: f64,
     is_tail: f64,
     is_recubed: f64,
@@ -531,26 +539,155 @@ impl TargetControllerState {
         None
     }
 
+    fn is_tier2_fitted(&self, tier2_min: usize) -> bool {
+        self.train_buf.len() >= tier2_min && self.base_cost_model.is_some()
+    }
+
+    fn is_tier2_routing_active(&self, tier2_min: usize) -> bool {
+        self.is_tier2_fitted(tier2_min) && self.last_reg_r2 >= TIER2_R2_GATE
+    }
+
+    fn is_tail_model_calibrated(&self, tier2_min: usize) -> bool {
+        self.is_tier2_fitted(tier2_min) && self.last_tail_auc >= TIER2_TAIL_AUC_GATE
+    }
+
+    fn tier_status_label(&self, tier2_min: usize) -> &'static str {
+        if !self.is_tier2_fitted(tier2_min) {
+            "1"
+        } else if self.last_reg_r2 < TIER2_R2_GATE {
+            "2(r2_gated)"
+        } else if self.last_tail_auc < TIER2_TAIL_AUC_GATE {
+            "2(active,tail_gated)"
+        } else {
+            "2(active)"
+        }
+    }
+
     fn refit(&mut self, tid: &str, min_leaves: usize) -> Option<Value> {
         if self.train_buf.len() < min_leaves {
             return None;
         }
         let t0 = Instant::now();
-        let n = self.train_buf.len();
-        let x_refs: Vec<&[f64]> = self
+        let anchor_id = self.anchor_id();
+        let total_n = self.train_buf.len();
+        let win_start = total_n.saturating_sub(REFIT_WINDOW);
+        let win_len = total_n - win_start;
+
+        // Estimate current operating rec_level from the most recent 32 leaves
+        let recent_start = total_n.saturating_sub(32);
+        let mut recent_lvls: Vec<usize> = self
             .train_buf
             .iter()
-            .map(|s| s.features.as_slice())
+            .skip(recent_start)
+            .map(|s| s.rec_level)
             .collect();
-        let y_cost: Vec<f64> = self.train_buf.iter().map(|s| s.log_c_eff).collect();
-        let z_tail: Vec<f64> = self.train_buf.iter().map(|s| s.is_tail).collect();
-        let z_rec: Vec<f64> = self.train_buf.iter().map(|s| s.is_recubed).collect();
+        recent_lvls.sort_unstable();
+        let recent_level = recent_lvls
+            .get(recent_lvls.len() / 2)
+            .copied()
+            .unwrap_or(0);
 
+        // Build recency- and level-weighted, anchor-normalized regression & tail datasets
+        let mut reg_x: Vec<&[f64]> = Vec::with_capacity(win_len);
+        let mut reg_y: Vec<f64> = Vec::with_capacity(win_len);
+        let mut reg_w: Vec<f64> = Vec::with_capacity(win_len);
+
+        let mut clf_x: Vec<&[f64]> = Vec::with_capacity(win_len);
+        let mut z_tail: Vec<f64> = Vec::with_capacity(win_len);
+        let mut z_rec: Vec<f64> = Vec::with_capacity(win_len);
+        let mut clf_w: Vec<f64> = Vec::with_capacity(win_len);
+
+        for (idx_in_win, s) in self.train_buf.iter().skip(win_start).enumerate() {
+            let age = (win_len - 1 - idx_in_win) as f64;
+            let w_rec = 0.5_f64.powf(age / RECENCY_HALF_LIFE_LEAVES).max(0.15);
+            let lvl_diff = (s.rec_level as isize - recent_level as isize).abs();
+            let w_lvl = if lvl_diff <= 1 {
+                1.5
+            } else if s.rec_level == 0 && recent_level >= 2 {
+                0.35
+            } else {
+                1.0
+            };
+            let sample_w = w_rec * w_lvl;
+
+            if s.arm_id == anchor_id {
+                reg_x.push(s.features.as_slice());
+                reg_y.push(s.log_c_eff);
+                reg_w.push(sample_w);
+                clf_x.push(s.features.as_slice());
+                z_tail.push(s.is_tail);
+                z_rec.push(s.is_recubed);
+                clf_w.push(sample_w);
+            } else {
+                let st_opt = self.arm_stats.get(&s.arm_id);
+                let severely_penalized = st_opt
+                    .map(|st| st.demoted || (st.paired_total >= 2 && st.mean_reward() < -0.50))
+                    .unwrap_or(false);
+                let f2_cadical_blowup =
+                    self.q == 2 && s.arm_id.starts_with("cadical") && s.log_c_eff > 2.5;
+                if severely_penalized || f2_cadical_blowup {
+                    continue;
+                }
+                // Normalize non-anchor observation to anchor-equivalent log cost:
+                // paired_log_r = ln(anchor_cpu / arm_cpu) => anchor_log_cost ~= arm_log_cost + mean_log_r
+                let arm_offset = st_opt
+                    .map(|st| st.mean_reward())
+                    .unwrap_or(0.0)
+                    .clamp(-1.5, 1.5);
+                let y_norm = (s.log_c_eff + arm_offset).max(0.0);
+                reg_x.push(s.features.as_slice());
+                reg_y.push(y_norm);
+                reg_w.push(sample_w);
+                clf_x.push(s.features.as_slice());
+                z_tail.push(s.is_tail);
+                z_rec.push(s.is_recubed);
+                clf_w.push(sample_w);
+            }
+        }
+
+        // Degenerate safety fallback if aggressive filtering left too few rows
+        if reg_x.len() < 30 {
+            reg_x.clear();
+            reg_y.clear();
+            reg_w.clear();
+            clf_x.clear();
+            z_tail.clear();
+            z_rec.clear();
+            clf_w.clear();
+            for (idx_in_win, s) in self.train_buf.iter().skip(win_start).enumerate() {
+                let age = (win_len - 1 - idx_in_win) as f64;
+                let sample_w = 0.5_f64.powf(age / RECENCY_HALF_LIFE_LEAVES).max(0.15);
+                reg_x.push(s.features.as_slice());
+                reg_y.push(s.log_c_eff);
+                reg_w.push(sample_w);
+                clf_x.push(s.features.as_slice());
+                z_tail.push(s.is_tail);
+                z_rec.push(s.is_recubed);
+                clf_w.push(sample_w);
+            }
+        }
+
+        let norm_weights = |ws: &mut Vec<f64>| {
+            if ws.is_empty() {
+                return;
+            }
+            let mean = ws.iter().sum::<f64>() / ws.len() as f64;
+            if mean > 1e-12 {
+                for v in ws.iter_mut() {
+                    *v /= mean;
+                }
+            }
+        };
+        norm_weights(&mut reg_w);
+        norm_weights(&mut clf_w);
+
+        let reg_n = reg_x.len();
+        let clf_n = clf_x.len();
         let reg_params = GbdtParams {
             n_estimators: 35,
             learning_rate: 0.08,
             max_depth: 3,
-            min_samples_leaf: (n / 25).clamp(8, 20),
+            min_samples_leaf: (reg_n / 25).clamp(8, 20),
             l2_leaf: 10.0,
             n_bins: 16,
             loss: GbdtLoss::Mse,
@@ -560,39 +697,65 @@ impl TargetControllerState {
             ..reg_params
         };
 
-        // Honest chronological 80/20 validation metrics before fitting full model
-        let split = ((n as f64 * 0.80) as usize).clamp(30, n.saturating_sub(15));
-        let (val_r2, val_mae, val_tail_auc) = if split < n && n >= 50 {
-            let v_reg = FastGbdt::fit(&x_refs[..split], &y_cost[..split], reg_params);
-            let vp = v_reg.predict_batch(&x_refs[split..]);
-            let r2 = r2_score(&y_cost[split..], &vp);
-            let mae = mae_score(&y_cost[split..], &vp);
-            let pos_tr = z_tail[..split].iter().filter(|&&v| v > 0.5).count();
-            let pos_te = z_tail[split..].iter().filter(|&&v| v > 0.5).count();
-            let auc = if pos_tr >= 5 && pos_te >= 2 && pos_te < (n - split) {
-                let v_clf = FastGbdt::fit(&x_refs[..split], &z_tail[..split], clf_params);
-                let cp = v_clf.predict_batch(&x_refs[split..]);
-                roc_auc_score(&z_tail[split..], &cp)
-            } else {
-                0.5
-            };
-            (r2, mae, auc)
+        // Honest chronological 80/20 validation metrics on normalized recent window
+        let reg_split = ((reg_n as f64 * 0.80) as usize).clamp(20, reg_n.saturating_sub(10));
+        let (val_r2, val_mae) = if reg_split < reg_n && reg_n >= 30 {
+            let v_reg = FastGbdt::fit_weighted(
+                &reg_x[..reg_split],
+                &reg_y[..reg_split],
+                Some(&reg_w[..reg_split]),
+                reg_params,
+            );
+            let vp = v_reg.predict_batch(&reg_x[reg_split..]);
+            (
+                r2_score(&reg_y[reg_split..], &vp),
+                mae_score(&reg_y[reg_split..], &vp),
+            )
         } else {
-            (0.0, 0.0, 0.5)
+            (0.0, 0.0)
         };
 
-        // Full model fit on 100% of training buffer
-        let base_reg = FastGbdt::fit(&x_refs, &y_cost, reg_params);
-        let base_preds = base_reg.predict_batch(&x_refs);
+        let clf_split = ((clf_n as f64 * 0.80) as usize).clamp(20, clf_n.saturating_sub(10));
+        let val_tail_auc = if clf_split < clf_n && clf_n >= 30 {
+            let pos_tr = z_tail[..clf_split].iter().filter(|&&v| v > 0.5).count();
+            let pos_te = z_tail[clf_split..].iter().filter(|&&v| v > 0.5).count();
+            if pos_tr >= 5 && pos_te >= 2 && pos_te < (clf_n - clf_split) {
+                let v_clf = FastGbdt::fit_weighted(
+                    &clf_x[..clf_split],
+                    &z_tail[..clf_split],
+                    Some(&clf_w[..clf_split]),
+                    clf_params,
+                );
+                let cp = v_clf.predict_batch(&clf_x[clf_split..]);
+                roc_auc_score(&z_tail[clf_split..], &cp)
+            } else {
+                0.5
+            }
+        } else {
+            0.5
+        };
+
+        // Full weighted model fit on the clean recent window
+        let base_reg = FastGbdt::fit_weighted(&reg_x, &reg_y, Some(&reg_w), reg_params);
 
         let mut arm_deltas = HashMap::new();
         for arm in &self.arms {
+            if !arm.is_anchor
+                && self
+                    .arm_stats
+                    .get(&arm.arm_id)
+                    .map(|st| st.demoted)
+                    .unwrap_or(false)
+            {
+                continue;
+            }
             let mut ax = Vec::new();
             let mut ar = Vec::new();
-            for (i, s) in self.train_buf.iter().enumerate() {
+            for s in self.train_buf.iter().skip(win_start) {
                 if s.arm_id == arm.arm_id {
+                    let base_p = base_reg.predict_one(&s.features);
                     ax.push(s.features.as_slice());
-                    ar.push(s.log_c_eff - base_preds[i]);
+                    ar.push(s.log_c_eff - base_p);
                 }
             }
             if ax.len() >= 25 {
@@ -601,15 +764,25 @@ impl TargetControllerState {
         }
 
         let n_tail_pos = z_tail.iter().filter(|&&v| v > 0.5).count();
-        let tail_clf = if n_tail_pos >= 8 && n_tail_pos + 8 <= n {
-            Some(FastGbdt::fit(&x_refs, &z_tail, clf_params))
+        let tail_clf = if n_tail_pos >= 8 && n_tail_pos + 8 <= clf_n {
+            Some(FastGbdt::fit_weighted(
+                &clf_x,
+                &z_tail,
+                Some(&clf_w),
+                clf_params,
+            ))
         } else {
             None
         };
 
         let n_rec_pos = z_rec.iter().filter(|&&v| v > 0.5).count();
-        let recube_clf = if n_rec_pos >= 8 && n_rec_pos + 8 <= n {
-            Some(FastGbdt::fit(&x_refs, &z_rec, clf_params))
+        let recube_clf = if n_rec_pos >= 8 && n_rec_pos + 8 <= clf_n {
+            Some(FastGbdt::fit_weighted(
+                &clf_x,
+                &z_rec,
+                Some(&clf_w),
+                clf_params,
+            ))
         } else {
             None
         };
@@ -650,14 +823,19 @@ impl TargetControllerState {
         self.last_top_feats = top_feats.clone();
         self.leaves_since_refit = 0;
 
+        let r2_gated = val_r2 < TIER2_R2_GATE;
+        let tail_gated = val_tail_auc < TIER2_TAIL_AUC_GATE;
+        let tier_label = self.tier_status_label(min_leaves);
         println!(
-            "[REFIT] {} tier=2 n={} fit_ms={:.1} reg_r2={:.3} reg_mae={:.3} tail_auc={:.3} top_feats=({})",
+            "[REFIT] {} tier={} n={} fit_ms={:.1} reg_r2={:.3} reg_mae={:.3} tail_auc={:.3} tail_gate={} top_feats=({})",
             tid,
-            n,
+            tier_label,
+            reg_n,
             ms,
             val_r2,
             val_mae,
             val_tail_auc,
+            if tail_gated { "gated" } else { "open" },
             top_feats.join(","),
         );
 
@@ -665,7 +843,12 @@ impl TargetControllerState {
             "ts": utc_now_iso(),
             "target_id": tid,
             "tier": 2,
-            "n_samples": n,
+            "tier_status": tier_label,
+            "r2_gated": r2_gated,
+            "tail_gated": tail_gated,
+            "n_samples": reg_n,
+            "window_n": win_len,
+            "recent_level": recent_level,
             "fit_ms": (ms * 100.0).round() / 100.0,
             "refit_count": self.refit_count,
             "val_reg_r2": (val_r2 * 10000.0).round() / 10000.0,
@@ -725,6 +908,50 @@ impl AdaptiveController {
         target_ids: &[String],
         target_qs: &HashMap<String, u32>,
         cache: &BaseCnfCache,
+    ) -> Result<usize, String> {
+        self.load_historical_samples(warm_path, target_ids, target_qs, cache, false)
+    }
+
+    /// Resume-safe rehydration: if `--run-dir` already contains `verified_<tid>.jsonl`
+    /// (and optional `recube_trees_<tid>.jsonl`) for any target whose in-memory Tier-2
+    /// training buffer is currently empty, rebuild `train_buf`, causal history, and
+    /// `parent_info` from those existing logs without double-counting `exploit_leaves_done`,
+    /// then immediately trigger `[REFIT]`.
+    pub fn rehydrate_from_run_dir(
+        &mut self,
+        run_dir: &Path,
+        target_ids: &[String],
+        target_qs: &HashMap<String, u32>,
+        cache: &BaseCnfCache,
+    ) -> Result<usize, String> {
+        if self.opts.mode == ControllerMode::Off || !run_dir.is_dir() {
+            return Ok(0);
+        }
+        let missing_tids: Vec<String> = target_ids
+            .iter()
+            .filter(|tid| {
+                let buf_empty = self
+                    .targets
+                    .get(*tid)
+                    .map(|ts| ts.train_buf.is_empty())
+                    .unwrap_or(true);
+                buf_empty && run_dir.join(format!("verified_{}.jsonl", tid)).exists()
+            })
+            .cloned()
+            .collect();
+        if missing_tids.is_empty() {
+            return Ok(0);
+        }
+        self.load_historical_samples(run_dir, &missing_tids, target_qs, cache, true)
+    }
+
+    fn load_historical_samples(
+        &mut self,
+        warm_path: &Path,
+        target_ids: &[String],
+        target_qs: &HashMap<String, u32>,
+        cache: &BaseCnfCache,
+        preserve_existing_counts: bool,
     ) -> Result<usize, String> {
         if self.opts.mode == ControllerMode::Off {
             return Ok(0);
@@ -821,7 +1048,8 @@ impl AdaptiveController {
                 Ver(&'a VerifiedRecord),
                 Rec(&'a RecubeTreeEdge),
             }
-            let mut merged: Vec<(String, WarmItem<'_>)> = Vec::with_capacity(ver_rows.len() + edge_rows.len());
+            let mut merged: Vec<(String, WarmItem<'_>)> =
+                Vec::with_capacity(ver_rows.len() + edge_rows.len());
             for r in &ver_rows {
                 merged.push((r.ts.clone(), WarmItem::Ver(r)));
             }
@@ -849,6 +1077,25 @@ impl AdaptiveController {
             let est_cpu = self.base_timeout_for(&tid, false);
             let ts = self.ensure_target(&tid, q);
             let anchor_id = ts.anchor_id();
+
+            // Rehydrate parent_info for pending children from recube_trees
+            for e in &edge_rows {
+                let reason = e.reason.as_deref().unwrap_or("");
+                for (ct, cl) in e.child_tags.iter().zip(e.cubes.iter()) {
+                    ts.parent_info.entry(ct.clone()).or_insert_with(|| ParentContext {
+                        parent_tag: e.parent_tag.clone(),
+                        parent_recubed: e.reason.is_some(),
+                        parent_lrat_cap: reason == "LRAT_SIZE_CAP" || reason == "PROOF_SIZE_CAP",
+                        parent_n_cubes: e.n_cubes.max(1),
+                        parent_cpu_sec: if e.reason.is_some() { est_cpu } else { 0.0 },
+                        parent_conflicts: 0,
+                        last_step_lits: cl.clone(),
+                    });
+                }
+            }
+
+            let mut loaded_ver_tid = 0usize;
+            let mut loaded_rec_tid = 0usize;
 
             for (_, item) in slice {
                 match item {
@@ -894,11 +1141,12 @@ impl AdaptiveController {
                         ts.train_buf.push_back(TrainSample {
                             features: feat,
                             arm_id,
+                            rec_level: r.rec_level,
                             log_c_eff: log_c,
                             is_tail: if r.cpu_sec > 120.0 { 1.0 } else { 0.0 },
                             is_recubed: 0.0,
                         });
-                        ts.exploit_leaves_done += 1;
+                        loaded_ver_tid += 1;
                         total_loaded += 1;
                     }
                     WarmItem::Rec(e) => {
@@ -933,18 +1181,27 @@ impl AdaptiveController {
                         ts.train_buf.push_back(TrainSample {
                             features: feat,
                             arm_id: anchor_id.clone(),
+                            rec_level: e.rec_level,
                             log_c_eff: (1.0 + est_cpu).ln(),
                             is_tail: 1.0,
                             is_recubed: 1.0,
                         });
-                        ts.total_timeouts += 1;
+                        loaded_rec_tid += 1;
                         total_loaded += 1;
                     }
                 }
             }
+
+            if preserve_existing_counts {
+                ts.exploit_leaves_done = ts.exploit_leaves_done.max(loaded_ver_tid);
+                ts.total_timeouts = ts.total_timeouts.max(loaded_rec_tid);
+            } else {
+                ts.exploit_leaves_done += loaded_ver_tid;
+                ts.total_timeouts += loaded_rec_tid;
+            }
         }
 
-        // Immediately run Tier-2 warm-start refit (prints [REFIT] & writes controller_refits.jsonl!)
+        // Immediately run Tier-2 warm-start/resume refit (prints [REFIT] & writes controller_refits.jsonl)
         let _ = self.maybe_refit(true);
         Ok(total_loaded)
     }
@@ -1119,15 +1376,22 @@ impl AdaptiveController {
                     .unwrap_or(ts.history.global_ema_r)
             });
 
-        let is_tier2 = ts.train_buf.len() >= tier2_min && ts.base_cost_model.is_some();
+        let use_tier2_routing = ts.is_tier2_routing_active(tier2_min);
+        let tail_calibrated = ts.is_tail_model_calibrated(tier2_min);
 
-        let chosen_arm: ArmConfig = if is_tier2 {
+        let chosen_arm: ArmConfig = if use_tier2_routing {
             let active = ts.active_arms();
             let mut best = active[0].clone();
             let mut best_pred = f64::INFINITY;
             for arm in active {
-                // Guardrail: on F2, do not route predicted-hard leaves (>15s) to CaDiCaL
-                if q == 2 && arm.solver == SolverKind::Cadical && expected_cpu_sec > 15.0 {
+                // Strict specialist guard: on F2, CaDiCaL is ONLY allowed for predicted fast leaves
+                // (<= 3.0s) when the Tier-2 regressor is well-calibrated (reg_r2 >= 0.15).
+                if q == 2
+                    && arm.solver == SolverKind::Cadical
+                    && !arm.is_anchor
+                    && (ts.last_reg_r2 < F2_CADICAL_R2_MIN
+                        || expected_cpu_sec > F2_CADICAL_MAX_PRED_CPU)
+                {
                     continue;
                 }
                 let delta = if let Some(dm) = ts.arm_delta_models.get(&arm.arm_id) {
@@ -1148,9 +1412,8 @@ impl AdaptiveController {
             }
             best
         } else {
-            // Tier 1: Discounted Thompson Sampling over paired log-speedup rewards
-            // Note: on F2 in Tier 1 (uncontextual), keep CaDiCaL out of blind Exploit routing
-            // so hard F2 leaves are never sent to CaDiCaL (fixes Phase 4 Run C recube spike).
+            // Tier 1 (or Tier 2 r2_gated fallback): Discounted Thompson Sampling over paired Explore rewards.
+            // On F2 in uncontextual mode, keep CaDiCaL out of Exploit routing.
             let active: Vec<ArmConfig> = ts.active_arms().into_iter().cloned().collect();
             let mut best = active[0].clone();
             let mut best_val = f64::NEG_INFINITY;
@@ -1179,14 +1442,16 @@ impl AdaptiveController {
 
         let total_timeouts = ts.total_timeouts;
         let ebf = ts.effective_branching_factor();
-        let adapted_depth = self.resolve_recube_depth(pending_count, spec.rec_level, p_timeout);
-        let adapted_timeout = if total_timeouts >= 15 && p_timeout >= 0.55 {
+        let eff_p_timeout = if tail_calibrated { p_timeout } else { 0.0 };
+        let adapted_depth = self.resolve_recube_depth(pending_count, spec.rec_level, eff_p_timeout);
+        let adapted_timeout = if tail_calibrated && total_timeouts >= 15 && p_timeout >= 0.55 {
             (base_to * 0.5).max(120.0).min(base_to)
         } else {
             base_to
         };
 
-        let early_recube = !bcp_conflict
+        let early_recube = tail_calibrated
+            && !bcp_conflict
             && total_timeouts >= 25
             && p_timeout >= 0.80
             && spec.rec_level + 2 < max_rec_lvl
@@ -1289,7 +1554,13 @@ impl AdaptiveController {
         let active: Vec<ArmConfig> = ts
             .active_arms()
             .into_iter()
-            .filter(|a| a.arm_id != cand.exploit_arm_id)
+            .filter(|a| {
+                a.arm_id != cand.exploit_arm_id
+                    && !(ts.q == 2
+                        && a.solver == SolverKind::Cadical
+                        && !a.is_anchor
+                        && cand.exploit_c_eff > 5.0)
+            })
             .cloned()
             .collect();
         if active.is_empty() {
@@ -1460,6 +1731,7 @@ impl AdaptiveController {
             ts.train_buf.push_back(TrainSample {
                 features: *features,
                 arm_id: decision.arm_id.clone(),
+                rec_level: spec.rec_level,
                 log_c_eff,
                 is_tail: if outcome.recubed || measured_cpu > 120.0 {
                     1.0
@@ -1556,12 +1828,16 @@ impl AdaptiveController {
         let interval = self.opts.refit_interval_sec;
         let refits_log = self.opts.refits_log_path.clone();
 
+        let min_time_refit_leaves = (every_leaves / 4).max(25);
         let mut results = serde_json::Map::new();
         for (tid, ts) in &mut self.targets {
             if ts.train_buf.len() < min_leaves {
                 continue;
             }
-            if force || ts.leaves_since_refit >= every_leaves || elapsed >= interval {
+            let needs_initial_fit = ts.base_cost_model.is_none();
+            let count_trigger = ts.leaves_since_refit >= every_leaves;
+            let time_trigger = elapsed >= interval && ts.leaves_since_refit >= min_time_refit_leaves;
+            if force || needs_initial_fit || count_trigger || time_trigger {
                 if let Some(r) = ts.refit(tid, min_leaves) {
                     self.total_refit_ms += r["fit_ms"].as_f64().unwrap_or(0.0);
                     if let Some(ref rp) = refits_log {
@@ -1587,13 +1863,7 @@ impl AdaptiveController {
             let Some(ts) = self.targets.get(tid) else {
                 continue;
             };
-            let tier = if ts.train_buf.len() >= self.opts.tier2_min_leaves
-                && ts.base_cost_model.is_some()
-            {
-                2
-            } else {
-                1
-            };
+            let tier_label = ts.tier_status_label(self.opts.tier2_min_leaves);
             let tot_exp: u64 = ts.arm_stats.values().map(|s| s.exploit_runs).sum();
             let mut shares: Vec<(String, u64)> = ts
                 .arms
@@ -1622,7 +1892,7 @@ impl AdaptiveController {
             println!(
                 "[CTRL] {} tier={} arms={{{}}} explore={}({:.1}s) refits={} guardrails={}",
                 tid,
-                tier,
+                tier_label,
                 arms_str,
                 ts.explore_done,
                 ts.explore_cpu_sec,
@@ -1655,17 +1925,18 @@ impl AdaptiveController {
                     );
                 }
             }
-            let tier = if ts.train_buf.len() >= self.opts.tier2_min_leaves
-                && ts.base_cost_model.is_some()
-            {
-                2
-            } else {
-                1
-            };
+            let tier_fitted = ts.is_tier2_fitted(self.opts.tier2_min_leaves);
+            let tier = if tier_fitted { 2 } else { 1 };
+            let tier_status = ts.tier_status_label(self.opts.tier2_min_leaves);
+            let r2_gated = tier_fitted && ts.last_reg_r2 < TIER2_R2_GATE;
+            let tail_gated = tier_fitted && ts.last_tail_auc < TIER2_TAIL_AUC_GATE;
             t_map.insert(
                 tid.clone(),
                 json!({
                     "tier": tier,
+                    "tier_status": tier_status,
+                    "r2_gated": r2_gated,
+                    "tail_gated": tail_gated,
                     "exploit_leaves_done": ts.exploit_leaves_done,
                     "train_buf_len": ts.train_buf.len(),
                     "refit_count": ts.refit_count,
@@ -1702,6 +1973,9 @@ impl AdaptiveController {
                     "q": ts.q,
                     "exploit_leaves_done": ts.exploit_leaves_done,
                     "avg_child_cpu": ts.avg_child_cpu,
+                    "explore_done": ts.explore_done,
+                    "explore_cpu_sec": ts.explore_cpu_sec,
+                    "guardrails_triggered": ts.guardrails_triggered,
                     "arm_stats": ts.arm_stats,
                 }),
             );
@@ -1740,6 +2014,18 @@ impl AdaptiveController {
                     .get("avg_child_cpu")
                     .and_then(|v| v.as_f64())
                     .unwrap_or(5.0);
+                ts.explore_done = tv
+                    .get("explore_done")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                ts.explore_cpu_sec = tv
+                    .get("explore_cpu_sec")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0);
+                ts.guardrails_triggered = tv
+                    .get("guardrails_triggered")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
                 if let Some(ast) = tv.get("arm_stats") {
                     if let Ok(parsed) =
                         serde_json::from_value::<HashMap<String, ArmStats>>(ast.clone())
@@ -1752,6 +2038,19 @@ impl AdaptiveController {
                     }
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_test_calibration_metrics(
+        &mut self,
+        tid: &str,
+        reg_r2: f64,
+        tail_auc: f64,
+    ) {
+        if let Some(ts) = self.targets.get_mut(tid) {
+            ts.last_reg_r2 = reg_r2;
+            ts.last_tail_auc = tail_auc;
         }
     }
 }

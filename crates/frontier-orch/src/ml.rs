@@ -486,6 +486,15 @@ impl Default for GbdtParams {
 
 impl FastGbdt {
     pub fn fit(x: &[&[f64]], y: &[f64], params: GbdtParams) -> Self {
+        Self::fit_weighted(x, y, None, params)
+    }
+
+    pub fn fit_weighted(
+        x: &[&[f64]],
+        y: &[f64],
+        sample_weights: Option<&[f64]>,
+        params: GbdtParams,
+    ) -> Self {
         let n = x.len();
         let d = if n > 0 { x[0].len() } else { 0 };
         if n == 0 || d == 0 {
@@ -531,19 +540,31 @@ impl FastGbdt {
                 for (i, row) in x.iter().enumerate() {
                     let v = row[j];
                     let pos = th.partition_point(|&t| t < v);
-                    // Wait: partition_point(|&t| t < v) puts v <= t on left when v == t?
-                    // We want bin = count of thresholds t where t < v, so v <= th[k] iff bin <= k.
-                    // Check: if v == th[k], t < v is false for t = th[k], so pos <= k -> v <= th[k]. Correct!
                     col_slice[i] = pos as u8;
                 }
             }
             thresholds.push(th);
         }
 
+        let w_at = |i: usize| -> f64 {
+            sample_weights
+                .and_then(|sw| sw.get(i).copied())
+                .unwrap_or(1.0)
+                .max(1e-6)
+        };
+        let mut w_sum = 0.0;
+        let mut wy_sum = 0.0;
+        for (i, &yi) in y.iter().enumerate() {
+            let wi = w_at(i);
+            w_sum += wi;
+            wy_sum += wi * yi;
+        }
+        let w_mean = if w_sum > 0.0 { wy_sum / w_sum } else { 0.0 };
+
         let init_val = match params.loss {
-            GbdtLoss::Mse => y.iter().sum::<f64>() / n as f64,
+            GbdtLoss::Mse => w_mean,
             GbdtLoss::LogLoss => {
-                let p0 = (y.iter().sum::<f64>() / n as f64).clamp(1e-4, 1.0 - 1e-4);
+                let p0 = w_mean.clamp(1e-4, 1.0 - 1e-4);
                 (p0 / (1.0 - p0)).ln()
             }
         };
@@ -559,15 +580,17 @@ impl FastGbdt {
             match params.loss {
                 GbdtLoss::Mse => {
                     for i in 0..n {
-                        g[i] = pred[i] - y[i];
-                        h[i] = 1.0;
+                        let wi = w_at(i);
+                        g[i] = wi * (pred[i] - y[i]);
+                        h[i] = wi;
                     }
                 }
                 GbdtLoss::LogLoss => {
                     for i in 0..n {
+                        let wi = w_at(i);
                         let p = 1.0 / (1.0 + (-pred[i].clamp(-20.0, 20.0)).exp());
-                        g[i] = p - y[i];
-                        h[i] = (p * (1.0 - p)).clamp(1e-5, 0.25);
+                        g[i] = wi * (p - y[i]);
+                        h[i] = wi * (p * (1.0 - p)).clamp(1e-5, 0.25);
                     }
                 }
             }

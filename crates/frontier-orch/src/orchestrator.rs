@@ -1454,12 +1454,12 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     );
 
     // Optional warm-start from historical verified_*.jsonl + recube_trees_*.jsonl (prints [REFIT] at launch!)
-    if let Some(ref warm_p) = cfg.controller_warm_start {
-        if cfg.controller_mode != ControllerMode::Off {
-            let mut t_qs = HashMap::new();
-            for (tid, tm) in &state.targets {
-                t_qs.insert(tid.clone(), tm.q);
-            }
+    if cfg.controller_mode != ControllerMode::Off {
+        let mut t_qs = HashMap::new();
+        for (tid, tm) in &state.targets {
+            t_qs.insert(tid.clone(), tm.q);
+        }
+        if let Some(ref warm_p) = cfg.controller_warm_start {
             match controller.warm_start_from_path(warm_p, &cfg.targets, &t_qs, &cache) {
                 Ok(n_loaded) => {
                     println!(
@@ -1472,6 +1472,22 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 Err(e) => {
                     eprintln!("[WARM_START_WARN] {}", e);
                 }
+            }
+        }
+        // Resume-safe rehydration: if run_dir already has verified_<tid>.jsonl (+ recube_trees_<tid>.jsonl)
+        // and the controller training buffer is empty, rehydrate and immediately run an initial [REFIT].
+        match controller.rehydrate_from_run_dir(&cfg.run_dir, &cfg.targets, &t_qs, &cache) {
+            Ok(n_rehydrated) if n_rehydrated > 0 => {
+                println!(
+                    "[{}] [RESUME_REHYDRATE] Rehydrated {} samples from {}",
+                    utc_now_iso(),
+                    n_rehydrated,
+                    cfg.run_dir.display()
+                );
+            }
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("[RESUME_REHYDRATE_WARN] {}", e);
             }
         }
     }
