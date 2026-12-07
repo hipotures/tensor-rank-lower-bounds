@@ -1,5 +1,5 @@
 use crate::cnf::BaseCnfCache;
-use crate::controller::{AdaptiveController, LeafOutcome};
+use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
 use crate::solver::{
     generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored,
@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 static GLOBAL_STOP_SIG: AtomicBool = AtomicBool::new(false);
@@ -36,6 +36,94 @@ fn install_signal_handlers() {
             libc::SIGINT,
             handle_signal as *const () as libc::sighandler_t,
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared CPU Token Pool (Zero Oversubscription, Priority for Verify Pool)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Default)]
+struct TokenState {
+    solve_active: usize,
+    verify_active: usize,
+    verify_waiting: usize,
+}
+
+/// Single shared CPU semaphore across `solve_pool` and `verify_pool`.
+/// Guarantees `solve_active + verify_active <= max_cpu_slots` AND
+/// `verify_active <= max_verify_concurrent` at all times, with priority given
+/// to waiting verification workers so completed proofs drain immediately without
+/// RAM buildup or CPU oversubscription.
+pub struct CpuTokenPool {
+    pub max_cpu_slots: usize,
+    pub max_verify_concurrent: usize,
+    state: Mutex<TokenState>,
+    cvar: Condvar,
+}
+
+pub struct CpuTokenGuard {
+    pool: Arc<CpuTokenPool>,
+    is_verify: bool,
+}
+
+impl Drop for CpuTokenGuard {
+    fn drop(&mut self) {
+        let mut st = self.pool.state.lock().unwrap();
+        if self.is_verify {
+            st.verify_active = st.verify_active.saturating_sub(1);
+        } else {
+            st.solve_active = st.solve_active.saturating_sub(1);
+        }
+        self.pool.cvar.notify_all();
+    }
+}
+
+impl CpuTokenPool {
+    pub fn new(max_cpu_slots: usize, max_verify_concurrent: usize) -> Arc<Self> {
+        let slots = max_cpu_slots.max(1);
+        let vmax = max_verify_concurrent.clamp(1, slots);
+        Arc::new(Self {
+            max_cpu_slots: slots,
+            max_verify_concurrent: vmax,
+            state: Mutex::new(TokenState::default()),
+            cvar: Condvar::new(),
+        })
+    }
+
+    pub fn acquire_solve(self: &Arc<Self>) -> CpuTokenGuard {
+        let mut st = self.state.lock().unwrap();
+        while (st.solve_active + st.verify_active) >= self.max_cpu_slots
+            || (st.verify_waiting > 0 && st.verify_active < self.max_verify_concurrent)
+        {
+            st = self.cvar.wait(st).unwrap();
+        }
+        st.solve_active += 1;
+        CpuTokenGuard {
+            pool: Arc::clone(self),
+            is_verify: false,
+        }
+    }
+
+    pub fn acquire_verify(self: &Arc<Self>) -> CpuTokenGuard {
+        let mut st = self.state.lock().unwrap();
+        st.verify_waiting += 1;
+        while (st.solve_active + st.verify_active) >= self.max_cpu_slots
+            || st.verify_active >= self.max_verify_concurrent
+        {
+            st = self.cvar.wait(st).unwrap();
+        }
+        st.verify_waiting -= 1;
+        st.verify_active += 1;
+        CpuTokenGuard {
+            pool: Arc::clone(self),
+            is_verify: true,
+        }
+    }
+
+    pub fn snapshot(&self) -> (usize, usize) {
+        let st = self.state.lock().unwrap();
+        (st.solve_active, st.verify_active)
     }
 }
 
@@ -144,7 +232,10 @@ fn enforce_lrat_archive_budget(
             );
         }
     }
-    (pruned, ((freed as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0)
+    (
+        pruned,
+        ((freed as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -157,8 +248,10 @@ pub struct RunConfig {
     pub specs_cache_dir: PathBuf,
     pub base_cache_dir: PathBuf,
     pub targets: Vec<String>,
+    #[allow(dead_code)]
     pub workers: usize,
-    pub verify_workers: usize,
+    pub max_cpu_slots: usize,
+    pub max_verify_concurrent: usize,
     pub wall_budget_sec: f64,
     pub disk_min_gb: f64,
     pub ss3_timeout: f64,
@@ -166,15 +259,20 @@ pub struct RunConfig {
     pub drat_trim_timeout: f64,
     pub max_raw_lrat_gb: f64,
     pub max_rec_level: usize,
-    pub recube_depth: usize,
+    pub recube_depth_policy: RecubeDepthPolicy,
     pub status_interval: f64,
     pub state_interval: f64,
     pub archive_lrat: bool,
     pub max_lrat_archive_gb: f64,
     pub solver: String,
     pub controller_mode: ControllerMode,
+    pub controller_tier2_min_leaves: usize,
+    pub controller_refit_every_leaves: usize,
     pub controller_refit_interval: f64,
     pub controller_explore_workers: usize,
+    pub controller_warm_start: Option<PathBuf>,
+    pub controller_arms: Option<Vec<String>>,
+    pub controller_log_decisions: bool,
 }
 
 struct SolveJob {
@@ -515,6 +613,7 @@ fn solve_worker_loop(
     tools: ToolPaths,
     cache: Arc<BaseCnfCache>,
     cfg: Arc<RunConfig>,
+    cpu_pool: Arc<CpuTokenPool>,
     deadline: Instant,
     global_stop: Arc<AtomicBool>,
 ) {
@@ -530,6 +629,26 @@ fn solve_worker_loop(
                 decision: job.decision,
                 features: job.features,
                 status: "CANCELLED_SAT".to_string(),
+                conflicts: 0,
+                cpu_sec: 0.0,
+                fallback_triggered: false,
+                paired_base_cpu: job.paired_base_cpu,
+                paired_base_arm: job.paired_base_arm,
+            });
+            continue;
+        }
+
+        // Acquire shared CPU token before spawning any CPU-bound subprocess (zero oversubscription!)
+        let _cpu_guard = cpu_pool.acquire_solve();
+
+        if global_stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            let _ = tx_done.send(CompletedEvent::NonTerminal {
+                job_id: job.job_id,
+                spec: job.spec,
+                q: job.q,
+                decision: job.decision,
+                features: job.features,
+                status: "BUDGET_STOP".to_string(),
                 conflicts: 0,
                 cpu_sec: 0.0,
                 fallback_triggered: false,
@@ -608,7 +727,6 @@ fn solve_worker_loop(
             }
         };
 
-        // Guarded early_recube (only when controller proved safe & enabled)
         if job.decision.early_recube && !job.decision.is_explore && !job.spec.is_refutation {
             let ev = execute_recube_inline(
                 &tools,
@@ -710,9 +828,9 @@ fn solve_worker_loop(
 
             SolveStatus::Unsat => {
                 if job.decision.is_explore {
-                    // Explore jobs verify inline without archiving & clean /tmp immediately
+                    // Explore jobs verify inline under their already-held CPU token
                     let mut dt_sec = 0.0;
-                    let mut ok_dt = true;
+                    let mut dt_status = "OK".to_string();
                     if job.decision.solver == SolverKind::Kissat {
                         let (st, s, _) = run_drat_trim(
                             &tools,
@@ -726,15 +844,33 @@ fn solve_worker_loop(
                             max_raw_bytes,
                         );
                         dt_sec = s;
-                        if st != "OK" {
-                            ok_dt = false;
-                        }
+                        dt_status = st;
+                    }
+                    if dt_status == "BUDGET_STOP" || dt_status == "CANCELLED_SAT" {
+                        let _ = fs::remove_file(&cnf_path);
+                        let _ = fs::remove_file(&proof_path);
+                        let _ = fs::remove_file(&lrat_path);
+                        let _ = tx_done.send(CompletedEvent::NonTerminal {
+                            job_id: job.job_id,
+                            spec: job.spec,
+                            q: job.q,
+                            decision: job.decision,
+                            features: job.features,
+                            status: dt_status,
+                            conflicts: raw.conflicts,
+                            cpu_sec: raw.solver_sec + dt_sec,
+                            fallback_triggered: false,
+                            paired_base_cpu: job.paired_base_cpu,
+                            paired_base_arm: job.paired_base_arm,
+                        });
+                        continue;
                     }
                     let mut lc_sec = 0.0;
                     let mut verified = false;
+                    let mut ver_status = "EXPLORE_VERIFY_FAIL".to_string();
                     let mut raw_bytes = 0u64;
                     let mut raw_sha = String::new();
-                    if ok_dt {
+                    if dt_status == "OK" {
                         let ver = verify_and_compress_lrat(
                             &tools,
                             &cnf_path,
@@ -748,6 +884,7 @@ fn solve_worker_loop(
                         );
                         lc_sec = ver.lrat_check_sec;
                         verified = ver.ok;
+                        ver_status = ver.status;
                         raw_bytes = ver.raw_lrat_bytes;
                         raw_sha = ver.raw_lrat_sha256;
                     }
@@ -779,22 +916,29 @@ fn solve_worker_loop(
                             paired_base_arm: job.paired_base_arm,
                         });
                     } else {
+                        let is_benign = ver_status == "BUDGET_STOP" || ver_status == "CANCELLED_SAT";
                         let _ = tx_done.send(CompletedEvent::NonTerminal {
                             job_id: job.job_id,
                             spec: job.spec,
                             q: job.q,
                             decision: job.decision,
                             features: job.features,
-                            status: "EXPLORE_VERIFY_FAIL".to_string(),
+                            status: if is_benign {
+                                ver_status
+                            } else {
+                                "EXPLORE_VERIFY_FAIL".to_string()
+                            },
                             conflicts: raw.conflicts,
                             cpu_sec: raw.solver_sec + dt_sec + lc_sec,
-                            fallback_triggered: true,
+                            fallback_triggered: !is_benign,
                             paired_base_cpu: job.paired_base_cpu,
                             paired_base_arm: job.paired_base_arm,
                         });
                     }
                 } else {
-                    // DECOUPLED STAGE 2 HANDOFF: hand proof to verify_pool so this solver core never stalls!
+                    // Release CPU token BEFORE blocking on bounded verify channel so verify_pool
+                    // immediately inherits the freed slot with zero deadlock risk!
+                    drop(_cpu_guard);
                     let dest_zst = cfg
                         .lrat_dir
                         .join(&job.spec.target_id)
@@ -883,7 +1027,6 @@ fn solve_worker_loop(
                     let term_status = if is_exp {
                         reason.to_string()
                     } else if near_deadline || global_stop.load(Ordering::Relaxed) {
-                        // Re-enqueue cleanly on wall-budget expiry instead of marking HARD_TIMEOUT
                         "BUDGET_STOP".to_string()
                     } else {
                         "HARD_TIMEOUT".to_string()
@@ -931,12 +1074,16 @@ fn verify_worker_loop(
     tx_done: Sender<CompletedEvent>,
     tools: ToolPaths,
     cfg: Arc<RunConfig>,
+    cpu_pool: Arc<CpuTokenPool>,
     deadline: Instant,
     global_stop: Arc<AtomicBool>,
 ) {
     let max_raw_bytes = (cfg.max_raw_lrat_gb * (1024.0 * 1024.0 * 1024.0)) as u64;
 
     while let Ok(vj) = rx_verify.recv() {
+        // Priority acquisition from shared CPU token pool (capped at max_verify_concurrent)
+        let _cpu_guard = cpu_pool.acquire_verify();
+
         let mut solve_cpu = vj.solve_cpu_sec;
         let mut conflicts = vj.conflicts;
         let mut dt_sec = 0.0;
@@ -984,6 +1131,7 @@ fn verify_worker_loop(
         }
 
         let mut ver_opt = None;
+        let mut benign_stop: Option<String> = None;
         if !need_fallback {
             let ver = verify_and_compress_lrat(
                 &tools,
@@ -999,9 +1147,32 @@ fn verify_worker_loop(
             let _ = fs::remove_file(&vj.lrat_path);
             if ver.ok {
                 ver_opt = Some(ver);
+            } else if ver.status == "BUDGET_STOP" || ver.status == "CANCELLED_SAT" {
+                // Clean budget/SAT stop during lrat-check: re-enqueue, NOT a fallback!
+                benign_stop = Some(ver.status);
             } else if vj.decision.solver == SolverKind::Kissat {
                 need_fallback = true;
             }
+        }
+
+        if let Some(bs) = benign_stop {
+            let _ = fs::remove_file(&vj.cnf_path);
+            let _ = fs::remove_file(&vj.proof_path);
+            let _ = fs::remove_file(&vj.lrat_path);
+            let _ = tx_done.send(CompletedEvent::NonTerminal {
+                job_id: vj.job_id,
+                spec: vj.spec,
+                q: vj.q,
+                decision: vj.decision,
+                features: vj.features,
+                status: bs,
+                conflicts,
+                cpu_sec: solve_cpu + dt_sec,
+                fallback_triggered: false,
+                paired_base_cpu: None,
+                paired_base_arm: None,
+            });
+            continue;
         }
 
         let mut fell_back = false;
@@ -1135,7 +1306,6 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     fs::create_dir_all(&cfg.specs_cache_dir).map_err(|e| e.to_string())?;
     fs::create_dir_all(&cfg.base_cache_dir).map_err(|e| e.to_string())?;
 
-    // Clean stale scratch files in tmp_dir (not base_cache_dir if inside tmp_dir)
     if let Ok(rd) = fs::read_dir(&cfg.tmp_dir) {
         for ent in rd.flatten() {
             let p = ent.path();
@@ -1151,6 +1321,11 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         None
     } else {
         Some(cfg.run_dir.join("controller_events.jsonl"))
+    };
+    let ctrl_refits_path = if cfg.controller_mode == ControllerMode::Off {
+        None
+    } else {
+        Some(cfg.run_dir.join("controller_refits.jsonl"))
     };
 
     let mut state: CampaignState = if state_path.exists() {
@@ -1178,16 +1353,21 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         }
     };
 
-    let mut controller = AdaptiveController::new(
-        cfg.controller_mode,
-        cfg.controller_refit_interval,
-        cfg.controller_explore_workers,
-        cfg.ss3_timeout,
-        cfg.hard_timeout,
-        cfg.recube_depth,
-        cfg.max_rec_level,
-        ctrl_events_path,
-    );
+    let mut controller = AdaptiveController::new(ControllerOptions {
+        mode: cfg.controller_mode,
+        tier2_min_leaves: cfg.controller_tier2_min_leaves,
+        refit_every_leaves: cfg.controller_refit_every_leaves,
+        refit_interval_sec: cfg.controller_refit_interval,
+        explore_workers: cfg.controller_explore_workers,
+        default_ss3_timeout: cfg.ss3_timeout,
+        default_hard_timeout: cfg.hard_timeout,
+        recube_depth_policy: cfg.recube_depth_policy,
+        max_rec_level: cfg.max_rec_level,
+        allowed_arms: cfg.controller_arms.clone(),
+        log_decisions: cfg.controller_log_decisions,
+        events_log_path: ctrl_events_path,
+        refits_log_path: ctrl_refits_path,
+    });
     if let Some(ref cstate) = state.adaptive_controller {
         controller.load_state_json(cstate);
     }
@@ -1202,7 +1382,6 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     let mut verified_sets: HashMap<String, HashSet<String>> = HashMap::new();
     let mut cancel_flags: HashMap<String, Arc<AtomicBool>> = HashMap::new();
 
-    // Ensure first active target is ready and preloaded
     for tid in &cfg.targets {
         let ready = state
             .targets
@@ -1224,7 +1403,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         }
     }
 
-    // Automatic JSONL crash-recovery sync + deduplicate pending vs verified on all loaded targets
+    // Automatic JSONL crash-recovery sync + deduplicate pending vs verified
     for (tid, tm) in &mut state.targets {
         let mut vset: HashSet<String> = tm.verified_tags.iter().cloned().collect();
         let ver_log = cfg.run_dir.join(format!("verified_{}.jsonl", tid));
@@ -1260,6 +1439,43 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         );
     }
 
+    println!(
+        "[{}] Rust Frontier Orchestrator starting | pid={} max_cpu_slots={} max_verify_concurrent={} wall_budget={}s solver={} controller={:?} explore_workers={} tier2_min={} recube_depth={:?}",
+        utc_now_iso(),
+        std::process::id(),
+        cfg.max_cpu_slots,
+        cfg.max_verify_concurrent,
+        cfg.wall_budget_sec,
+        cfg.solver,
+        cfg.controller_mode,
+        cfg.controller_explore_workers,
+        cfg.controller_tier2_min_leaves,
+        cfg.recube_depth_policy,
+    );
+
+    // Optional warm-start from historical verified_*.jsonl + recube_trees_*.jsonl (prints [REFIT] at launch!)
+    if let Some(ref warm_p) = cfg.controller_warm_start {
+        if cfg.controller_mode != ControllerMode::Off {
+            let mut t_qs = HashMap::new();
+            for (tid, tm) in &state.targets {
+                t_qs.insert(tid.clone(), tm.q);
+            }
+            match controller.warm_start_from_path(warm_p, &cfg.targets, &t_qs, &cache) {
+                Ok(n_loaded) => {
+                    println!(
+                        "[{}] [WARM_START] Loaded {} historical samples from {}",
+                        utc_now_iso(),
+                        n_loaded,
+                        warm_p.display()
+                    );
+                }
+                Err(e) => {
+                    eprintln!("[WARM_START_WARN] {}", e);
+                }
+            }
+        }
+    }
+
     let protected_targets: HashSet<String> = state
         .targets
         .iter()
@@ -1286,49 +1502,45 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     let global_stop = Arc::new(AtomicBool::new(false));
     let next_job_id = AtomicU64::new(1);
 
-    println!(
-        "[{}] Rust Frontier Orchestrator starting | pid={} workers={} verify_workers={} wall_budget={}s solver={} controller={:?} explore_workers={}",
-        utc_now_iso(),
-        std::process::id(),
-        cfg.workers,
-        cfg.verify_workers,
-        cfg.wall_budget_sec,
-        cfg.solver,
-        cfg.controller_mode,
-        cfg.controller_explore_workers,
-    );
+    // Shared CPU token pool (strictly <= max_cpu_slots active CPU-bound processes!)
+    let cpu_pool = CpuTokenPool::new(cfg.max_cpu_slots, cfg.max_verify_concurrent);
 
-    // Bounded channels for decoupled 2-stage pipeline
-    let (tx_solve, rx_solve) = bounded::<SolveJob>(cfg.workers.max(1) * 2);
-    let (tx_verify, rx_verify) = bounded::<VerifyJob>(cfg.verify_workers.max(1) * 2);
+    let n_solve_threads = cfg.max_cpu_slots.max(1);
+    let n_verify_threads = cfg.max_verify_concurrent.max(1);
+    let (tx_solve, rx_solve) = bounded::<SolveJob>(n_solve_threads * 2);
+    let (tx_verify, rx_verify) = bounded::<VerifyJob>(n_verify_threads * 2);
     let (tx_done, rx_done) = unbounded::<CompletedEvent>();
 
     let cfg_arc = Arc::new(cfg.clone());
     let mut worker_handles = Vec::new();
 
-    for _ in 0..cfg.workers.max(1) {
+    for _ in 0..n_solve_threads {
         let rx_s = rx_solve.clone();
         let tx_v = tx_verify.clone();
         let tx_d = tx_done.clone();
         let tools_c = tools.clone();
         let cache_c = Arc::clone(&cache);
         let cfg_c = Arc::clone(&cfg_arc);
+        let pool_c = Arc::clone(&cpu_pool);
         let gs = Arc::clone(&global_stop);
         worker_handles.push(std::thread::spawn(move || {
-            solve_worker_loop(rx_s, tx_v, tx_d, tools_c, cache_c, cfg_c, deadline, gs);
+            solve_worker_loop(
+                rx_s, tx_v, tx_d, tools_c, cache_c, cfg_c, pool_c, deadline, gs,
+            );
         }));
     }
     drop(tx_verify);
 
     let mut verify_handles = Vec::new();
-    for _ in 0..cfg.verify_workers.max(1) {
+    for _ in 0..n_verify_threads {
         let rx_v = rx_verify.clone();
         let tx_d = tx_done.clone();
         let tools_c = tools.clone();
         let cfg_c = Arc::clone(&cfg_arc);
+        let pool_c = Arc::clone(&cpu_pool);
         let gs = Arc::clone(&global_stop);
         verify_handles.push(std::thread::spawn(move || {
-            verify_worker_loop(rx_v, tx_d, tools_c, cfg_c, deadline, gs);
+            verify_worker_loop(rx_v, tx_d, tools_c, cfg_c, pool_c, deadline, gs);
         }));
     }
     drop(tx_done);
@@ -1389,11 +1601,13 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                         session_solved: u64,
                         session_conflicts: u64,
                         session_fallbacks: u64,
-                        archive_bytes_est: u64| {
+                        archive_bytes_est: u64,
+                        pool: &CpuTokenPool| {
         let elapsed = t_start.elapsed().as_secs_f64().max(0.001);
         let remaining = deadline
             .saturating_duration_since(Instant::now())
             .as_secs_f64();
+        let (solve_act, verify_act) = pool.snapshot();
         let mut t_sum = serde_json::Map::new();
         let mut active_target: Option<String> = None;
         for tid in &cfg.targets {
@@ -1436,7 +1650,10 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             "state": label,
             "solver_mode": cfg.solver,
             "controller_mode": format!("{:?}", cfg.controller_mode).to_lowercase(),
-            "verify_workers": cfg.verify_workers,
+            "max_cpu_slots": cfg.max_cpu_slots,
+            "max_verify_concurrent": cfg.max_verify_concurrent,
+            "active_solve_tokens": solve_act,
+            "active_verify_tokens": verify_act,
             "session_fallbacks": session_fallbacks,
             "active_target": active_target,
             "elapsed_sec": (elapsed * 10.0).round() / 10.0,
@@ -1445,7 +1662,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             "active_workers": in_flight_exploit.len() + in_flight_explore.len(),
             "active_exploit_jobs": in_flight_exploit.len(),
             "active_explore_jobs": in_flight_explore.len(),
-            "max_workers": cfg.workers,
+            "max_workers": cfg.max_cpu_slots,
             "free_disk_gb": free_gb(&cfg.lrat_dir),
             "free_tmp_gb": free_gb(&cfg.tmp_dir),
             "lrat_archive_gb": ((archive_bytes_est as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
@@ -1472,6 +1689,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         session_conflicts,
         session_fallbacks,
         archive_bytes_est,
+        &cpu_pool,
     );
     save_state(
         &state,
@@ -1488,13 +1706,14 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             global_stop.store(true, Ordering::SeqCst);
         }
 
-        // Fill solve pool up to `workers` active solver slots (keeping verify pipeline fed!)
-        let max_total_inflight = cfg.workers + cfg.verify_workers;
+        // Keep pipeline queued up to `max_cpu_slots + max_verify_concurrent` total in-flight;
+        // actual runnable CPU subprocesses are strictly bounded by `cpu_pool` (<= max_cpu_slots)!
+        let max_total_inflight = cfg.max_cpu_slots + cfg.max_verify_concurrent;
         while (in_flight_exploit.len() + in_flight_explore.len()) < max_total_inflight
-            && tx_solve.len() < cfg.workers
+            && tx_solve.len() < n_solve_threads
         {
             if global_stop.load(Ordering::Relaxed)
-                || Instant::now() + Duration::from_secs(3) >= deadline
+                || Instant::now() + Duration::from_secs(2) >= deadline
             {
                 break;
             }
@@ -1516,19 +1735,19 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 disk_low = false;
             }
 
-            // First check if 1-slot paired Explore worker should be launched
+            // 1-slot paired Explore worker check
             let mut launched_explore = false;
             if cfg.controller_mode != ControllerMode::Off
                 && cfg.controller_explore_workers > 0
                 && in_flight_explore.len() < cfg.controller_explore_workers
-                && cfg.workers >= 4
+                && cfg.max_cpu_slots >= 4
             {
                 for tid in &cfg.targets {
                     if let Some(tm) = state.targets.get(tid) {
                         if tm.status != "UNSAT_LRAT" && tm.status != "SAT" {
                             let pend = tm.pending_specs.len();
                             if let Some((esp, edec, b_cpu, b_arm, b_feat)) =
-                                controller.sample_explore_job(tid, pend, cfg.workers)
+                                controller.sample_explore_job(tid, pend, cfg.max_cpu_slots)
                             {
                                 let jid = next_job_id.fetch_add(1, Ordering::Relaxed);
                                 let cf = cancel_flags
@@ -1562,7 +1781,6 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 continue;
             }
 
-            // Pick next Exploit leaf from highest-priority active target
             let mut next_job: Option<(String, u32, usize, LeafSpec)> = None;
             for tid in &cfg.targets {
                 if !state.targets.contains_key(tid) {
@@ -1637,7 +1855,6 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     in_flight_exploit.insert(jid, spec);
                 }
                 Err(err) => {
-                    // Queue full: put leaf back at front
                     if let Some(tm) = state.targets.get_mut(&tid) {
                         tm.pending_specs.insert(0, err.into_inner().spec);
                     }
@@ -1646,13 +1863,12 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             }
         }
 
-        // Exit condition check
         if in_flight_exploit.is_empty() && in_flight_explore.is_empty() {
             if global_stop.load(Ordering::Relaxed) {
                 campaign_state = "STOPPED".to_string();
                 break;
             }
-            if Instant::now() + Duration::from_secs(3) >= deadline {
+            if Instant::now() + Duration::from_secs(2) >= deadline {
                 campaign_state = "BUDGET_EXPIRED".to_string();
                 break;
             }
@@ -1668,6 +1884,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     session_conflicts,
                     session_fallbacks,
                     archive_bytes_est,
+                    &cpu_pool,
                 );
                 save_state(
                     &state,
@@ -1715,8 +1932,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             }
         }
 
-        // Wait for at least one completed event (or timeout to refresh status/refit)
-        let ev_opt = rx_done.recv_timeout(Duration::from_millis(250)).ok();
+        let ev_opt = rx_done.recv_timeout(Duration::from_millis(200)).ok();
         let mut batch = Vec::new();
         if let Some(ev) = ev_opt {
             batch.push(ev);
@@ -2073,12 +2289,10 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             }
         }
 
-        // Periodic ML refit (non-blocking, < 50ms in Rust)
-        if let Some(refit_res) = controller.maybe_refit(false) {
-            println!("[{}] [CTRL_REFIT] {}", utc_now_iso(), refit_res);
-        }
+        // Periodic ML refit (prints [REFIT] directly inside controller.maybe_refit!)
+        let _ = controller.maybe_refit(false);
 
-        // Periodic status.json and archive budget check
+        // Periodic status.json + stdout progress + dedicated [CTRL] telemetry line
         if last_status_ts.elapsed().as_secs_f64() >= cfg.status_interval {
             if last_archive_sync_ts.elapsed().as_secs_f64() >= 600.0 {
                 archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
@@ -2107,20 +2321,25 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 session_conflicts,
                 session_fallbacks,
                 archive_bytes_est,
+                &cpu_pool,
             );
             let el = t_start.elapsed().as_secs_f64().max(0.001);
+            let (s_tok, v_tok) = cpu_pool.snapshot();
             println!(
-                "[{}] [t={:6.1}s/{:.0}s eff={:5.2}/{} solved={} ({:.0}/hr) explore={} ({:.1}s)]",
+                "[{}] [t={:6.1}s/{:.0}s eff={:5.2}/{} tokens=S:{}+V:{}/{} solved={} ({:.0}/hr) fallbacks={}]",
                 utc_now_iso(),
                 el,
                 cfg.wall_budget_sec,
                 session_cpu / el,
-                cfg.workers,
+                cfg.max_cpu_slots,
+                s_tok,
+                v_tok,
+                cfg.max_cpu_slots,
                 session_solved,
                 session_solved as f64 * 3600.0 / el,
-                controller.total_explore_jobs,
-                controller.total_explore_cpu_sec,
+                session_fallbacks,
             );
+            controller.print_status_lines(&cfg.targets);
             last_status_ts = Instant::now();
         }
 
@@ -2137,7 +2356,6 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         }
     }
 
-    // Shutdown pools cleanly
     drop(tx_solve);
     for h in worker_handles {
         let _ = h.join();
@@ -2146,7 +2364,6 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         let _ = h.join();
     }
 
-    // Clean ephemeral scratch files
     if let Ok(rd) = fs::read_dir(&cfg.tmp_dir) {
         for ent in rd.flatten() {
             let p = ent.path();
@@ -2175,9 +2392,11 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         session_conflicts,
         session_fallbacks,
         archive_bytes_est,
+        &cpu_pool,
     );
 
     let el = t_start.elapsed().as_secs_f64().max(0.001);
+    controller.print_status_lines(&cfg.targets);
     println!(
         "[{}] Rust Orchestrator exited cleanly | state={} | wall={:.2}s | cpu={:.1}s | eff_par={:.2}/{} | solved={} | fallbacks={} | explore_jobs={} ({:.1}s)",
         utc_now_iso(),
@@ -2185,7 +2404,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         el,
         session_cpu,
         session_cpu / el,
-        cfg.workers,
+        cfg.max_cpu_slots,
         session_solved,
         session_fallbacks,
         controller.total_explore_jobs,

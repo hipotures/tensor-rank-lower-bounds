@@ -54,7 +54,11 @@ pub enum SolveStatus {
 pub struct RawSolveResult {
     pub status: SolveStatus,
     pub wall_sec: f64,
+    /// True kernel-measured child CPU time (`ru_utime + ru_stime` via `wait4`),
+    /// falling back to solver-reported process time only if `wait4` rusage is 0.
     pub solver_sec: f64,
+    #[allow(dead_code)]
+    pub rusage_cpu_sec: f64,
     pub conflicts: u64,
     #[allow(dead_code)]
     pub decisions: u64,
@@ -65,12 +69,12 @@ pub struct RawSolveResult {
 #[derive(Debug, Clone)]
 pub struct ProofVerifyResult {
     pub ok: bool,
-    #[allow(dead_code)]
     pub status: String,
     #[allow(dead_code)]
     pub detail: String,
     #[allow(dead_code)]
     pub drat_trim_sec: f64,
+    /// True `rusage` CPU time of `lrat-check` (immune to wall-clock jitter).
     pub lrat_check_sec: f64,
     pub zstd_sec: f64,
     pub raw_lrat_bytes: u64,
@@ -100,28 +104,69 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(hex)
 }
 
-fn kill_proc_group(child: &mut Child) {
-    let pid = child.id() as libc::pid_t;
-    if pid > 0 {
-        unsafe {
-            libc::killpg(pid, libc::SIGTERM);
-        }
-        let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_secs(2) {
-            if let Ok(Some(_)) = child.try_wait() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        unsafe {
-            libc::killpg(pid, libc::SIGKILL);
-        }
-    }
-    let _ = child.kill();
-    let _ = child.wait();
+#[inline]
+fn rusage_total_cpu_sec(ru: &libc::rusage) -> f64 {
+    let u = ru.ru_utime.tv_sec as f64 + (ru.ru_utime.tv_usec as f64) * 1e-6;
+    let s = ru.ru_stime.tv_sec as f64 + (ru.ru_stime.tv_usec as f64) * 1e-6;
+    (u + s).max(0.0)
 }
 
-fn spawn_in_new_session(cmd: &mut Command) -> std::io::Result<Child> {
+#[inline]
+fn decode_wait_status(status: libc::c_int) -> Option<i32> {
+    if libc::WIFEXITED(status) {
+        Some(libc::WEXITSTATUS(status))
+    } else if libc::WIFSIGNALED(status) {
+        Some(-libc::WTERMSIG(status))
+    } else {
+        None
+    }
+}
+
+/// Non-blocking `wait4` reap returning `(exit_code_opt, rusage_cpu_sec)` when child has exited.
+pub fn try_wait4_rusage(pid: libc::pid_t) -> Option<(Option<i32>, f64)> {
+    let mut status: libc::c_int = 0;
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    let ret = unsafe { libc::wait4(pid, &mut status, libc::WNOHANG, &mut ru) };
+    if ret == pid {
+        Some((decode_wait_status(status), rusage_total_cpu_sec(&ru)))
+    } else if ret < 0 {
+        Some((Some(-1), 0.0))
+    } else {
+        None
+    }
+}
+
+/// Terminate process group cleanly (SIGTERM -> 2s wait4 -> SIGKILL -> blocking wait4)
+/// and return exact kernel `rusage` CPU time accumulated before termination.
+fn kill_proc_group_wait4(child: &mut Child) -> f64 {
+    let pid = child.id() as libc::pid_t;
+    if pid <= 0 {
+        return 0.0;
+    }
+    unsafe {
+        libc::killpg(pid, libc::SIGTERM);
+    }
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(2) {
+        if let Some((_, cpu)) = try_wait4_rusage(pid) {
+            return cpu;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    unsafe {
+        libc::killpg(pid, libc::SIGKILL);
+    }
+    let mut status: libc::c_int = 0;
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    let ret = unsafe { libc::wait4(pid, &mut status, 0, &mut ru) };
+    if ret == pid {
+        rusage_total_cpu_sec(&ru)
+    } else {
+        0.0
+    }
+}
+
+pub fn spawn_in_new_session(cmd: &mut Command) -> std::io::Result<Child> {
     unsafe {
         cmd.pre_exec(|| {
             libc::setsid();
@@ -131,7 +176,10 @@ fn spawn_in_new_session(cmd: &mut Command) -> std::io::Result<Child> {
     cmd.spawn()
 }
 
-fn monitor_child(
+/// Monitor child process via `wait4(..., WNOHANG, &mut rusage)` to capture exact kernel
+/// CPU time (`ru_utime + ru_stime`) immune to desktop wall-clock jitter.
+/// Returns `(stop_reason_opt, exit_code_opt, rusage_cpu_sec)`.
+pub fn monitor_child_rusage(
     child: &mut Child,
     timeout_sec: f64,
     deadline: Instant,
@@ -139,41 +187,37 @@ fn monitor_child(
     global_stop: &AtomicBool,
     proof_path: Option<&Path>,
     max_proof_bytes: u64,
-) -> (Option<SolveStatus>, Option<i32>) {
+) -> (Option<SolveStatus>, Option<i32>, f64) {
+    let pid = child.id() as libc::pid_t;
     let t0 = Instant::now();
     let hard_limit = Duration::from_secs_f64((timeout_sec + 10.0).max(2.0));
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return (None, status.code()),
-            Ok(None) => {}
-            Err(_) => {
-                kill_proc_group(child);
-                return (Some(SolveStatus::Error(-1)), None);
-            }
+        if let Some((code_opt, ru_cpu)) = try_wait4_rusage(pid) {
+            return (None, code_opt, ru_cpu);
         }
         if cancel_flag.load(Ordering::Relaxed) {
-            kill_proc_group(child);
-            return (Some(SolveStatus::CancelledSat), None);
+            let ru_cpu = kill_proc_group_wait4(child);
+            return (Some(SolveStatus::CancelledSat), None, ru_cpu);
         }
         if global_stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
-            kill_proc_group(child);
-            return (Some(SolveStatus::BudgetStop), None);
+            let ru_cpu = kill_proc_group_wait4(child);
+            return (Some(SolveStatus::BudgetStop), None, ru_cpu);
         }
         if t0.elapsed() >= hard_limit {
-            kill_proc_group(child);
-            return (Some(SolveStatus::Timeout), None);
+            let ru_cpu = kill_proc_group_wait4(child);
+            return (Some(SolveStatus::Timeout), None, ru_cpu);
         }
         if max_proof_bytes > 0 {
             if let Some(pp) = proof_path {
                 if let Ok(md) = fs::metadata(pp) {
                     if md.len() > max_proof_bytes {
-                        kill_proc_group(child);
-                        return (Some(SolveStatus::ProofSizeCap), None);
+                        let ru_cpu = kill_proc_group_wait4(child);
+                        return (Some(SolveStatus::ProofSizeCap), None, ru_cpu);
                     }
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -258,7 +302,6 @@ fn ensure_complete_sat_model(
         return extract_v_lines(raw_stdout);
     }
     // Guard against CaDiCaL 3.1.0 witness bug (arminbiere/cadical#229):
-    // Fallback 1: Kissat full model
     if let Ok(out) = Command::new(&tools.kissat)
         .arg("--time=60")
         .arg(cnf_path)
@@ -271,7 +314,6 @@ fn ensure_complete_sat_model(
             }
         }
     }
-    // Fallback 2: CaDiCaL --compact=false --modelalllits=true
     if let Ok(out) = Command::new(&tools.cadical)
         .arg("--compact=false")
         .arg("--modelalllits=true")
@@ -312,6 +354,7 @@ pub fn run_solver_monitored(
             status: SolveStatus::BudgetStop,
             wall_sec: 0.0,
             solver_sec: 0.0,
+            rusage_cpu_sec: 0.0,
             conflicts: 0,
             decisions: 0,
             model_text: None,
@@ -328,6 +371,7 @@ pub fn run_solver_monitored(
                 status: SolveStatus::Error(-2),
                 wall_sec: 0.0,
                 solver_sec: 0.0,
+                rusage_cpu_sec: 0.0,
                 conflicts: 0,
                 decisions: 0,
                 model_text: None,
@@ -343,6 +387,7 @@ pub fn run_solver_monitored(
                 status: SolveStatus::Error(-2),
                 wall_sec: 0.0,
                 solver_sec: 0.0,
+                rusage_cpu_sec: 0.0,
                 conflicts: 0,
                 decisions: 0,
                 model_text: None,
@@ -390,6 +435,7 @@ pub fn run_solver_monitored(
                 status: SolveStatus::Error(-3),
                 wall_sec: 0.0,
                 solver_sec: 0.0,
+                rusage_cpu_sec: 0.0,
                 conflicts: 0,
                 decisions: 0,
                 model_text: None,
@@ -398,7 +444,7 @@ pub fn run_solver_monitored(
         }
     };
 
-    let (stop_opt, code_opt) = monitor_child(
+    let (stop_opt, code_opt, ru_cpu) = monitor_child_rusage(
         &mut child,
         eff_timeout,
         deadline,
@@ -414,7 +460,12 @@ pub fn run_solver_monitored(
     let _ = fs::remove_file(&err_path);
 
     let (conflicts, decisions, parsed_sec) = parse_solver_stats(&stdout_txt, kind);
-    let solver_sec = parsed_sec.unwrap_or(wall_sec);
+    // Prefer exact kernel `rusage` CPU time (`ru_utime + ru_stime`); fallback to parsed process-time
+    let solver_sec = if ru_cpu > 0.0 {
+        ru_cpu
+    } else {
+        parsed_sec.unwrap_or(wall_sec)
+    };
     let proof_bytes = fs::metadata(proof_path).map(|m| m.len()).unwrap_or(0);
 
     if let Some(st) = stop_opt {
@@ -422,6 +473,7 @@ pub fn run_solver_monitored(
             status: st,
             wall_sec,
             solver_sec,
+            rusage_cpu_sec: ru_cpu,
             conflicts,
             decisions,
             model_text: None,
@@ -436,6 +488,7 @@ pub fn run_solver_monitored(
                 status: SolveStatus::Sat,
                 wall_sec,
                 solver_sec,
+                rusage_cpu_sec: ru_cpu,
                 conflicts,
                 decisions,
                 model_text: Some(model_text),
@@ -446,6 +499,7 @@ pub fn run_solver_monitored(
             status: SolveStatus::Unsat,
             wall_sec,
             solver_sec,
+            rusage_cpu_sec: ru_cpu,
             conflicts,
             decisions,
             model_text: None,
@@ -461,6 +515,7 @@ pub fn run_solver_monitored(
                 status: st,
                 wall_sec,
                 solver_sec,
+                rusage_cpu_sec: ru_cpu,
                 conflicts,
                 decisions,
                 model_text: None,
@@ -471,6 +526,7 @@ pub fn run_solver_monitored(
             status: SolveStatus::Error(rc),
             wall_sec,
             solver_sec,
+            rusage_cpu_sec: ru_cpu,
             conflicts,
             decisions,
             model_text: None,
@@ -480,6 +536,7 @@ pub fn run_solver_monitored(
             status: SolveStatus::Error(-9),
             wall_sec,
             solver_sec,
+            rusage_cpu_sec: ru_cpu,
             conflicts,
             decisions,
             model_text: None,
@@ -488,6 +545,7 @@ pub fn run_solver_monitored(
     }
 }
 
+/// Runs `drat-trim -L` and returns `(status, rusage_cpu_sec, detail)`.
 #[allow(clippy::too_many_arguments)]
 pub fn run_drat_trim(
     tools: &ToolPaths,
@@ -501,11 +559,13 @@ pub fn run_drat_trim(
     max_raw_lrat_bytes: u64,
 ) -> (String, f64, String) {
     let t0 = Instant::now();
-    let rem = deadline
+    // Allow brief 10s verification grace for an already-solved UNSAT proof unless SIGTERM/SIGINT
+    let eff_deadline = deadline + Duration::from_secs(10);
+    let rem = eff_deadline
         .saturating_duration_since(Instant::now())
         .as_secs_f64();
     let eff = timeout_sec.min(rem);
-    if eff <= 2.0 {
+    if eff <= 2.0 || global_stop.load(Ordering::Relaxed) {
         let _ = fs::remove_file(drat_path);
         return ("BUDGET_STOP".to_string(), 0.0, "deadline".to_string());
     }
@@ -548,16 +608,17 @@ pub fn run_drat_trim(
         }
     };
 
-    let (stop_opt, code_opt) = monitor_child(
+    let (stop_opt, code_opt, ru_cpu) = monitor_child_rusage(
         &mut child,
         eff,
-        deadline,
+        eff_deadline,
         cancel_flag,
         global_stop,
         Some(lrat_path),
         max_raw_lrat_bytes,
     );
-    let sec = t0.elapsed().as_secs_f64();
+    let wall_sec = t0.elapsed().as_secs_f64();
+    let cpu_sec = if ru_cpu > 0.0 { ru_cpu } else { wall_sec };
     let mut txt = fs::read_to_string(&out_p).unwrap_or_default();
     txt.push_str(&fs::read_to_string(&err_p).unwrap_or_default());
     let _ = fs::remove_file(&out_p);
@@ -572,7 +633,7 @@ pub fn run_drat_trim(
             SolveStatus::ProofSizeCap => "DRAT_TRIM_SIZE_CAP",
             _ => "DRAT_TRIM_TIMEOUT",
         };
-        return (label.to_string(), sec, label.to_string());
+        return (label.to_string(), cpu_sec, label.to_string());
     }
 
     let ok = code_opt == Some(0)
@@ -583,11 +644,11 @@ pub fn run_drat_trim(
         let snippet: String = txt.trim().chars().take(200).collect();
         return (
             "DRAT_TRIM_FAILED".to_string(),
-            sec,
+            cpu_sec,
             format!("rc={:?}:{}", code_opt, snippet),
         );
     }
-    ("OK".to_string(), sec, String::new())
+    ("OK".to_string(), cpu_sec, String::new())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -603,6 +664,8 @@ pub fn verify_and_compress_lrat(
     global_stop: &AtomicBool,
 ) -> ProofVerifyResult {
     let t_chk = Instant::now();
+    // Allow 15s grace past soft budget for `lrat-check` on an already-solved UNSAT proof
+    let eff_deadline = deadline + Duration::from_secs(15);
     let out_p = cnf_path.with_extension("lcout");
     let err_p = cnf_path.with_extension("lcerr");
     let fout = match File::create(&out_p) {
@@ -670,27 +733,50 @@ pub fn verify_and_compress_lrat(
         }
     };
 
-    let (stop_opt, code_opt) = monitor_child(
+    let (stop_opt, code_opt, ru_cpu) = monitor_child_rusage(
         &mut child,
         timeout_sec.max(120.0),
-        deadline,
+        eff_deadline,
         cancel_flag,
         global_stop,
         None,
         0,
     );
-    let chk_sec = t_chk.elapsed().as_secs_f64();
+    let wall_chk = t_chk.elapsed().as_secs_f64();
+    let chk_sec = if ru_cpu > 0.0 { ru_cpu } else { wall_chk };
     let mut txt = fs::read_to_string(&out_p).unwrap_or_default();
     txt.push_str(&fs::read_to_string(&err_p).unwrap_or_default());
     let _ = fs::remove_file(&out_p);
     let _ = fs::remove_file(&err_p);
 
-    if stop_opt.is_some() || code_opt != Some(0) || !txt.contains("VERIFIED") {
+    // Explicitly preserve BUDGET_STOP / CANCELLED_SAT so budget expiry is NEVER misclassified as a fallback!
+    if let Some(st) = stop_opt {
+        let label = match st {
+            SolveStatus::BudgetStop => "BUDGET_STOP",
+            SolveStatus::CancelledSat => "CANCELLED_SAT",
+            _ => "LRAT_CHECK_TIMEOUT",
+        };
+        return ProofVerifyResult {
+            ok: false,
+            status: label.to_string(),
+            detail: format!("stop={:?}", st),
+            drat_trim_sec: 0.0,
+            lrat_check_sec: chk_sec,
+            zstd_sec: 0.0,
+            raw_lrat_bytes: 0,
+            raw_lrat_sha256: String::new(),
+            lrat_zst_bytes: 0,
+            lrat_zst_sha256: String::new(),
+            lrat_zst_path: String::new(),
+        };
+    }
+
+    if code_opt != Some(0) || !txt.contains("VERIFIED") {
         let snippet: String = txt.trim().chars().take(240).collect();
         return ProofVerifyResult {
             ok: false,
             status: "LRAT_CHECK_FAILED".to_string(),
-            detail: format!("stop={:?}, rc={:?}: {}", stop_opt, code_opt, snippet),
+            detail: format!("rc={:?}: {}", code_opt, snippet),
             drat_trim_sec: 0.0,
             lrat_check_sec: chk_sec,
             zstd_sec: 0.0,
@@ -717,17 +803,24 @@ pub fn verify_and_compress_lrat(
             }
             let tmp_zst = dest.with_extension("lrat.zst.tmp");
             let tz = Instant::now();
-            let z_ok = Command::new(&tools.zstd)
-                .arg("-3")
+            let mut zcmd = Command::new(&tools.zstd);
+            zcmd.arg("-3")
                 .arg("-f")
                 .arg("-q")
                 .arg(lrat_path)
                 .arg("-o")
                 .arg(&tmp_zst)
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
-            zst_sec = tz.elapsed().as_secs_f64();
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let mut z_ok = false;
+            if let Ok(mut zch) = spawn_in_new_session(&mut zcmd) {
+                let dummy_f = AtomicBool::new(false);
+                let z_dl = Instant::now() + Duration::from_secs(120);
+                let (z_stop, z_rc, z_ru) =
+                    monitor_child_rusage(&mut zch, 120.0, z_dl, &dummy_f, &dummy_f, None, 0);
+                zst_sec = if z_ru > 0.0 { z_ru } else { tz.elapsed().as_secs_f64() };
+                z_ok = z_stop.is_none() && z_rc == Some(0);
+            }
             if z_ok && fs::rename(&tmp_zst, dest).is_ok() {
                 zst_bytes = fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
                 zst_sha = sha256_file(dest).unwrap_or_default();
@@ -780,7 +873,7 @@ pub fn run_march_cu(
     };
     let dummy_false = AtomicBool::new(false);
     let deadline = Instant::now() + Duration::from_secs_f64(timeout_sec);
-    let (stop_opt, _) = monitor_child(
+    let (stop_opt, _, ru_cpu) = monitor_child_rusage(
         &mut child,
         timeout_sec,
         deadline,
@@ -789,10 +882,14 @@ pub fn run_march_cu(
         None,
         0,
     );
-    let sec = t0.elapsed().as_secs_f64();
+    let cpu_sec = if ru_cpu > 0.0 {
+        ru_cpu
+    } else {
+        t0.elapsed().as_secs_f64()
+    };
     if stop_opt.is_some() || !cubes_path.exists() {
         let _ = fs::remove_file(cubes_path);
-        return (false, Vec::new(), sec);
+        return (false, Vec::new(), cpu_sec);
     }
 
     let mut cubes = Vec::new();
@@ -819,7 +916,7 @@ pub fn run_march_cu(
     }
     let _ = fs::remove_file(cubes_path);
     let ok = cubes.len() >= 2;
-    (ok, cubes, sec)
+    (ok, cubes, cpu_sec)
 }
 
 pub fn generate_tautology_cubes(vars: &[i32]) -> Vec<Vec<i32>> {

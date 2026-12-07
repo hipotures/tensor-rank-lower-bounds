@@ -1,27 +1,140 @@
-use crate::cnf::BaseBranchData;
+use crate::cnf::{BaseBranchData, BaseCnfCache};
 use crate::features::{
-    infer_parent_tag, CausalHistoryTracker, ParentContext, N_TOTAL_FEATURES,
+    infer_parent_tag, CausalHistoryTracker, ParentContext, FEATURE_NAMES, N_TOTAL_FEATURES,
 };
-use crate::ml::{FastGbdt, GbdtLoss, GbdtParams, RidgeRegressor};
+use crate::ml::{mae_score, r2_score, roc_auc_score, FastGbdt, GbdtLoss, GbdtParams, RidgeRegressor};
 use crate::types::{
-    append_jsonl, utc_now_iso, ArmConfig, ArmDecision, ControllerMode, LeafSpec, SolverKind,
+    append_jsonl, utc_now_iso, ArmConfig, ArmDecision, ControllerMode, LeafSpec, RecubeTreeEdge,
+    SolverKind, VerifiedRecord,
 };
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const WARM_START_MIN_LEAVES: usize = 300;
 const BANDIT_GAMMA: f64 = 0.995;
 const SLIDING_PAIR_WINDOW: usize = 20;
 const MAX_TRAIN_BUFFER: usize = 4000;
 
-/// Empirically pruned arm portfolio from Phase 2 paired A/B benchmarks.
-/// Strictly dominated arms and unstable `cadical_unsat_factor` (19/28 errors) are excluded.
-pub fn portfolio_for_field(q: u32) -> Vec<ArmConfig> {
+/// Complete catalog of verified arms (excluding unstable `cadical_unsat_factor`).
+pub fn known_arm_catalog() -> Vec<ArmConfig> {
+    vec![
+        ArmConfig {
+            arm_id: "kissat_unsat".to_string(),
+            solver: SolverKind::Kissat,
+            extra_flags: vec!["--unsat".to_string()],
+            q_filter: Some(2),
+            is_anchor: true,
+        },
+        ArmConfig {
+            arm_id: "kissat_unsat_noelim".to_string(),
+            solver: SolverKind::Kissat,
+            extra_flags: vec!["--unsat".to_string(), "--eliminate=0".to_string()],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "kissat_unsat_smallproof".to_string(),
+            solver: SolverKind::Kissat,
+            extra_flags: vec![
+                "--unsat".to_string(),
+                "--vivifyeffort=250".to_string(),
+                "--reduceint=500".to_string(),
+            ],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "kissat_unsat_nofactor".to_string(),
+            solver: SolverKind::Kissat,
+            extra_flags: vec!["--unsat".to_string(), "--factor=0".to_string()],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "kissat_unsat_tight".to_string(),
+            solver: SolverKind::Kissat,
+            extra_flags: vec![
+                "--unsat".to_string(),
+                "--shrink=0".to_string(),
+                "--vivifyeffort=200".to_string(),
+            ],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "kissat_unsat_nocong".to_string(),
+            solver: SolverKind::Kissat,
+            extra_flags: vec!["--unsat".to_string(), "--congruence=0".to_string()],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "kissat_default".to_string(),
+            solver: SolverKind::Kissat,
+            extra_flags: vec![],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "cadical_unsat".to_string(),
+            solver: SolverKind::Cadical,
+            extra_flags: vec!["--unsat".to_string()],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "cadical_unsat_vivify".to_string(),
+            solver: SolverKind::Cadical,
+            extra_flags: vec![
+                "--unsat".to_string(),
+                "--vivifyeffort=200".to_string(),
+                "--shrink=0".to_string(),
+            ],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "cadical_default".to_string(),
+            solver: SolverKind::Cadical,
+            extra_flags: vec![],
+            q_filter: None,
+            is_anchor: false,
+        },
+    ]
+}
+
+/// Empirically pruned arm portfolio from Phase 2 paired A/B benchmarks,
+/// optionally restricted/customized via `--controller-arms <CSV>`.
+pub fn portfolio_for_field(q: u32, allowed_arms: Option<&[String]>) -> Vec<ArmConfig> {
+    let anchor_id = if q == 2 {
+        "kissat_unsat"
+    } else {
+        "cadical_unsat"
+    };
+
+    if let Some(allowed) = allowed_arms {
+        let catalog = known_arm_catalog();
+        let mut out = Vec::new();
+        for name in allowed {
+            if let Some(mut arm) = catalog.iter().find(|a| a.arm_id == *name).cloned() {
+                arm.is_anchor = arm.arm_id == anchor_id;
+                out.push(arm);
+            }
+        }
+        if !out.is_empty() {
+            // Ensure at least one anchor arm is protected
+            if !out.iter().any(|a| a.is_anchor) {
+                out[0].is_anchor = true;
+            }
+            return out;
+        }
+    }
+
     if q == 2 {
         vec![
             ArmConfig {
@@ -96,10 +209,48 @@ pub fn portfolio_for_field(q: u32) -> Vec<ArmConfig> {
 }
 
 pub fn anchor_arm_for_field(q: u32) -> ArmConfig {
-    portfolio_for_field(q)
+    portfolio_for_field(q, None)
         .into_iter()
         .find(|a| a.is_anchor)
         .unwrap()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecubeDepthPolicy {
+    Auto,
+    Fixed(usize),
+}
+
+impl RecubeDepthPolicy {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_lowercase().as_str() {
+            "auto" => Ok(RecubeDepthPolicy::Auto),
+            "2" => Ok(RecubeDepthPolicy::Fixed(2)),
+            "3" => Ok(RecubeDepthPolicy::Fixed(3)),
+            "4" => Ok(RecubeDepthPolicy::Fixed(4)),
+            other => Err(format!(
+                "Invalid --recube-depth '{}': expected auto, 2, 3, or 4",
+                other
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ControllerOptions {
+    pub mode: ControllerMode,
+    pub tier2_min_leaves: usize,
+    pub refit_every_leaves: usize,
+    pub refit_interval_sec: f64,
+    pub explore_workers: usize,
+    pub default_ss3_timeout: f64,
+    pub default_hard_timeout: f64,
+    pub recube_depth_policy: RecubeDepthPolicy,
+    pub max_rec_level: usize,
+    pub allowed_arms: Option<Vec<String>>,
+    pub log_decisions: bool,
+    pub events_log_path: Option<PathBuf>,
+    pub refits_log_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,14 +264,11 @@ pub struct ArmStats {
     pub timeout_runs: u64,
     pub demoted: bool,
     pub demote_reason: Option<String>,
-    /// Discounted reward statistics: reward = log(C_anchor / C_arm)
     pub disc_n: f64,
     pub disc_sum_r: f64,
     pub disc_sum_r2: f64,
-    /// Discounted log(1 + C_eff) cost
     pub disc_cost_n: f64,
     pub disc_sum_log_cost: f64,
-    /// Sliding window of paired log-speedup vs anchor
     pub recent_paired_r: VecDeque<f64>,
     pub paired_wins: u64,
     pub paired_total: u64,
@@ -189,7 +337,6 @@ impl ArmStats {
         if self.is_anchor {
             return 0.0;
         }
-        // Normal-inverse-gamma approximate posterior draw around discounted paired reward
         let prior_n = 1.5;
         let post_n = prior_n + self.disc_n;
         let mean = self.disc_sum_r / post_n;
@@ -199,7 +346,6 @@ impl ArmStats {
             0.25
         };
         let std = (var_emp / post_n).sqrt();
-        // Box-Muller draw
         let u1: f64 = rng.gen::<f64>().max(1e-12);
         let u2: f64 = rng.gen::<f64>();
         let z = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
@@ -255,20 +401,26 @@ struct TargetControllerState {
     exploit_leaves_done: usize,
     leaves_since_refit: usize,
     total_timeouts: usize,
-    recent_recube_flags: VecDeque<(bool, usize)>, // (recubed, n_children)
+    recent_recube_flags: VecDeque<(bool, usize)>,
     avg_child_cpu: f64,
-    /// Tier-2 warm-start models
     base_cost_model: Option<FastGbdt>,
     arm_delta_models: HashMap<String, RidgeRegressor>,
     tail_clf: Option<FastGbdt>,
     recube_clf: Option<FastGbdt>,
     refit_count: usize,
     last_refit_ms: f64,
+    last_reg_r2: f64,
+    last_reg_mae: f64,
+    last_tail_auc: f64,
+    last_top_feats: Vec<String>,
+    explore_done: u64,
+    explore_cpu_sec: f64,
+    guardrails_triggered: u64,
 }
 
 impl TargetControllerState {
-    fn new(q: u32) -> Self {
-        let arms = portfolio_for_field(q);
+    fn new(q: u32, allowed_arms: Option<&[String]>) -> Self {
+        let arms = portfolio_for_field(q, allowed_arms);
         let mut arm_stats = HashMap::new();
         for a in &arms {
             arm_stats.insert(a.arm_id.clone(), ArmStats::new(a));
@@ -292,6 +444,13 @@ impl TargetControllerState {
             recube_clf: None,
             refit_count: 0,
             last_refit_ms: 0.0,
+            last_reg_r2: 0.0,
+            last_reg_mae: 0.0,
+            last_tail_auc: 0.5,
+            last_top_feats: Vec::new(),
+            explore_done: 0,
+            explore_cpu_sec: 0.0,
+            guardrails_triggered: 0,
         }
     }
 
@@ -311,7 +470,7 @@ impl TargetControllerState {
 
     fn effective_branching_factor(&self) -> f64 {
         if self.recent_recube_flags.len() < 20 {
-            return 1.5; // Conservative until enough observations exist
+            return 1.5;
         }
         let tot_children: usize = self
             .recent_recube_flags
@@ -336,44 +495,44 @@ impl TargetControllerState {
             .collect()
     }
 
-    fn check_guardrails(&mut self, arm_id: &str) -> Option<String> {
+    fn check_guardrails(&mut self, arm_id: &str) -> Option<(String, String)> {
         let Some(st) = self.arm_stats.get_mut(arm_id) else {
             return None;
         };
         if st.is_anchor || st.demoted {
             return None;
         }
-        // Guardrail 1: fallback rate > 3% (after >= 10 runs, or >= 3 fallbacks early)
         if (st.total_runs >= 10 && st.fallback_rate() > 0.03) || st.fallback_runs >= 3 {
             let reason = format!(
-                "fallback_rate={:.1}% ({}/{})",
+                "fallback_rate={:.1}%({}/{})",
                 100.0 * st.fallback_rate(),
                 st.fallback_runs,
                 st.total_runs
             );
             st.demoted = true;
             st.demote_reason = Some(reason.clone());
-            return Some(reason);
+            self.guardrails_triggered += 1;
+            return Some(("DEMOTED".to_string(), reason));
         }
-        // Guardrail 2: negative sliding-window paired log-speedup vs anchor
         if st.recent_paired_r.len() >= 8 {
             let mean_r = st.recent_paired_r.iter().sum::<f64>() / st.recent_paired_r.len() as f64;
             if mean_r < -0.05 {
                 let reason = format!(
-                    "neg_paired_log_speedup={:+.4} (n={})",
+                    "neg_paired_log_r={:+.4}(n={})",
                     mean_r,
                     st.recent_paired_r.len()
                 );
                 st.demoted = true;
                 st.demote_reason = Some(reason.clone());
-                return Some(reason);
+                self.guardrails_triggered += 1;
+                return Some(("REVERT_ANCHOR".to_string(), reason));
             }
         }
         None
     }
 
-    fn refit(&mut self) -> Option<Value> {
-        if self.train_buf.len() < WARM_START_MIN_LEAVES {
+    fn refit(&mut self, tid: &str, min_leaves: usize) -> Option<Value> {
+        if self.train_buf.len() < min_leaves {
             return None;
         }
         let t0 = Instant::now();
@@ -387,22 +546,45 @@ impl TargetControllerState {
         let z_tail: Vec<f64> = self.train_buf.iter().map(|s| s.is_tail).collect();
         let z_rec: Vec<f64> = self.train_buf.iter().map(|s| s.is_recubed).collect();
 
-        let base_reg = FastGbdt::fit(
-            &x_refs,
-            &y_cost,
-            GbdtParams {
-                n_estimators: 35,
-                learning_rate: 0.08,
-                max_depth: 3,
-                min_samples_leaf: 20,
-                l2_leaf: 10.0,
-                n_bins: 16,
-                loss: GbdtLoss::Mse,
-            },
-        );
+        let reg_params = GbdtParams {
+            n_estimators: 35,
+            learning_rate: 0.08,
+            max_depth: 3,
+            min_samples_leaf: (n / 25).clamp(8, 20),
+            l2_leaf: 10.0,
+            n_bins: 16,
+            loss: GbdtLoss::Mse,
+        };
+        let clf_params = GbdtParams {
+            loss: GbdtLoss::LogLoss,
+            ..reg_params
+        };
+
+        // Honest chronological 80/20 validation metrics before fitting full model
+        let split = ((n as f64 * 0.80) as usize).clamp(30, n.saturating_sub(15));
+        let (val_r2, val_mae, val_tail_auc) = if split < n && n >= 50 {
+            let v_reg = FastGbdt::fit(&x_refs[..split], &y_cost[..split], reg_params);
+            let vp = v_reg.predict_batch(&x_refs[split..]);
+            let r2 = r2_score(&y_cost[split..], &vp);
+            let mae = mae_score(&y_cost[split..], &vp);
+            let pos_tr = z_tail[..split].iter().filter(|&&v| v > 0.5).count();
+            let pos_te = z_tail[split..].iter().filter(|&&v| v > 0.5).count();
+            let auc = if pos_tr >= 5 && pos_te >= 2 && pos_te < (n - split) {
+                let v_clf = FastGbdt::fit(&x_refs[..split], &z_tail[..split], clf_params);
+                let cp = v_clf.predict_batch(&x_refs[split..]);
+                roc_auc_score(&z_tail[split..], &cp)
+            } else {
+                0.5
+            };
+            (r2, mae, auc)
+        } else {
+            (0.0, 0.0, 0.5)
+        };
+
+        // Full model fit on 100% of training buffer
+        let base_reg = FastGbdt::fit(&x_refs, &y_cost, reg_params);
         let base_preds = base_reg.predict_batch(&x_refs);
 
-        // Fit per-arm residual Ridge regressors on arms with >= 25 observations
         let mut arm_deltas = HashMap::new();
         for arm in &self.arms {
             let mut ax = Vec::new();
@@ -419,42 +601,41 @@ impl TargetControllerState {
         }
 
         let n_tail_pos = z_tail.iter().filter(|&&v| v > 0.5).count();
-        let tail_clf = if n_tail_pos >= 10 && n_tail_pos + 10 <= n {
-            Some(FastGbdt::fit(
-                &x_refs,
-                &z_tail,
-                GbdtParams {
-                    n_estimators: 35,
-                    learning_rate: 0.08,
-                    max_depth: 3,
-                    min_samples_leaf: 20,
-                    l2_leaf: 10.0,
-                    n_bins: 16,
-                    loss: GbdtLoss::LogLoss,
-                },
-            ))
+        let tail_clf = if n_tail_pos >= 8 && n_tail_pos + 8 <= n {
+            Some(FastGbdt::fit(&x_refs, &z_tail, clf_params))
         } else {
             None
         };
 
         let n_rec_pos = z_rec.iter().filter(|&&v| v > 0.5).count();
-        let recube_clf = if n_rec_pos >= 10 && n_rec_pos + 10 <= n {
-            Some(FastGbdt::fit(
-                &x_refs,
-                &z_rec,
-                GbdtParams {
-                    n_estimators: 35,
-                    learning_rate: 0.08,
-                    max_depth: 3,
-                    min_samples_leaf: 20,
-                    l2_leaf: 10.0,
-                    n_bins: 16,
-                    loss: GbdtLoss::LogLoss,
-                },
-            ))
+        let recube_clf = if n_rec_pos >= 8 && n_rec_pos + 8 <= n {
+            Some(FastGbdt::fit(&x_refs, &z_rec, clf_params))
         } else {
             None
         };
+
+        let mut feat_ranks: Vec<(usize, f64)> = base_reg
+            .feature_gain
+            .iter()
+            .copied()
+            .enumerate()
+            .collect();
+        feat_ranks.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let top_feats: Vec<String> = feat_ranks
+            .iter()
+            .take(3)
+            .map(|&(j, _)| FEATURE_NAMES.get(j).copied().unwrap_or("?").to_string())
+            .collect();
+        let top_feats_with_gain: Vec<(String, f64)> = feat_ranks
+            .iter()
+            .take(8)
+            .map(|&(j, g)| {
+                (
+                    FEATURE_NAMES.get(j).copied().unwrap_or("?").to_string(),
+                    (g * 10000.0).round() / 10000.0,
+                )
+            })
+            .collect();
 
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.base_cost_model = Some(base_reg);
@@ -463,12 +644,34 @@ impl TargetControllerState {
         self.recube_clf = recube_clf;
         self.refit_count += 1;
         self.last_refit_ms = ms;
+        self.last_reg_r2 = val_r2;
+        self.last_reg_mae = val_mae;
+        self.last_tail_auc = val_tail_auc;
+        self.last_top_feats = top_feats.clone();
         self.leaves_since_refit = 0;
 
+        println!(
+            "[REFIT] {} tier=2 n={} fit_ms={:.1} reg_r2={:.3} reg_mae={:.3} tail_auc={:.3} top_feats=({})",
+            tid,
+            n,
+            ms,
+            val_r2,
+            val_mae,
+            val_tail_auc,
+            top_feats.join(","),
+        );
+
         Some(json!({
+            "ts": utc_now_iso(),
+            "target_id": tid,
+            "tier": 2,
             "n_samples": n,
-            "refit_ms": (ms * 100.0).round() / 100.0,
+            "fit_ms": (ms * 100.0).round() / 100.0,
             "refit_count": self.refit_count,
+            "val_reg_r2": (val_r2 * 10000.0).round() / 10000.0,
+            "val_reg_mae": (val_mae * 10000.0).round() / 10000.0,
+            "val_tail_auc": (val_tail_auc * 10000.0).round() / 10000.0,
+            "top_features": top_feats_with_gain,
             "n_arm_delta_models": self.arm_delta_models.len(),
             "has_tail_clf": self.tail_clf.is_some(),
             "has_recube_clf": self.recube_clf.is_some(),
@@ -477,15 +680,8 @@ impl TargetControllerState {
 }
 
 pub struct AdaptiveController {
-    pub mode: ControllerMode,
-    pub refit_interval_sec: f64,
-    pub explore_workers: usize,
-    pub default_ss3_timeout: f64,
-    pub default_hard_timeout: f64,
-    pub default_recube_depth: usize,
-    pub max_rec_level: usize,
+    pub opts: ControllerOptions,
     pub enable_bcp0: bool,
-    pub events_log_path: Option<PathBuf>,
     targets: HashMap<String, TargetControllerState>,
     last_refit_time: Instant,
     rng: StdRng,
@@ -498,27 +694,10 @@ pub struct AdaptiveController {
 }
 
 impl AdaptiveController {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        mode: ControllerMode,
-        refit_interval_sec: f64,
-        explore_workers: usize,
-        default_ss3_timeout: f64,
-        default_hard_timeout: f64,
-        default_recube_depth: usize,
-        max_rec_level: usize,
-        events_log_path: Option<PathBuf>,
-    ) -> Self {
+    pub fn new(opts: ControllerOptions) -> Self {
         Self {
-            mode,
-            refit_interval_sec,
-            explore_workers,
-            default_ss3_timeout,
-            default_hard_timeout,
-            default_recube_depth,
-            max_rec_level,
-            enable_bcp0: true, // Proven +0.05-0.06 R2 at 0.038 ms/leaf in Phase 1!
-            events_log_path,
+            opts,
+            enable_bcp0: true,
             targets: HashMap::new(),
             last_refit_time: Instant::now(),
             rng: StdRng::seed_from_u64(0xA11CE_2026),
@@ -532,11 +711,245 @@ impl AdaptiveController {
     }
 
     fn ensure_target(&mut self, tid: &str, q: u32) -> &mut TargetControllerState {
+        let allowed = self.opts.allowed_arms.clone();
         self.targets
             .entry(tid.to_string())
-            .or_insert_with(|| TargetControllerState::new(q))
+            .or_insert_with(|| TargetControllerState::new(q, allowed.as_deref()))
     }
 
+    /// Warm-start Tier-2 models at launch from historical `verified_<tid>.jsonl`
+    /// (and optional sibling `recube_trees_<tid>.jsonl`) in either a directory or single JSONL file.
+    pub fn warm_start_from_path(
+        &mut self,
+        warm_path: &Path,
+        target_ids: &[String],
+        target_qs: &HashMap<String, u32>,
+        cache: &BaseCnfCache,
+    ) -> Result<usize, String> {
+        if self.opts.mode == ControllerMode::Off {
+            return Ok(0);
+        }
+        let mut total_loaded = 0usize;
+
+        let pairs: Vec<(String, PathBuf, Option<PathBuf>)> = if warm_path.is_file() {
+            let fname = warm_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            let guessed_tid = fname
+                .strip_prefix("verified_")
+                .and_then(|s| s.strip_suffix(".jsonl"))
+                .map(|s| s.to_string())
+                .or_else(|| target_ids.first().cloned())
+                .unwrap_or_else(|| "kg3_f2_r12".to_string());
+            let tree_p = warm_path
+                .parent()
+                .map(|p| p.join(format!("recube_trees_{}.jsonl", guessed_tid)))
+                .filter(|p| p.exists());
+            vec![(guessed_tid, warm_path.to_path_buf(), tree_p)]
+        } else if warm_path.is_dir() {
+            let mut v = Vec::new();
+            for tid in target_ids {
+                let vp = warm_path.join(format!("verified_{}.jsonl", tid));
+                if vp.exists() {
+                    let tp = warm_path.join(format!("recube_trees_{}.jsonl", tid));
+                    v.push((tid.clone(), vp, tp.exists().then_some(tp)));
+                }
+            }
+            v
+        } else {
+            return Err(format!(
+                "--controller-warm-start path does not exist: {}",
+                warm_path.display()
+            ));
+        };
+
+        for (tid, ver_path, tree_opt) in pairs {
+            let q = *target_qs
+                .get(&tid)
+                .unwrap_or(if tid.contains("_f3_") { &3 } else { &2 });
+
+            let ver_txt = fs::read_to_string(&ver_path)
+                .map_err(|e| format!("Failed reading warm-start {}: {}", ver_path.display(), e))?;
+            let ver_rows: Vec<VerifiedRecord> = ver_txt
+                .lines()
+                .filter_map(|l| serde_json::from_str::<VerifiedRecord>(l.trim()).ok())
+                .filter(|r| !r.is_refutation)
+                .collect();
+
+            let edge_rows: Vec<RecubeTreeEdge> = tree_opt
+                .as_ref()
+                .and_then(|p| fs::read_to_string(p).ok())
+                .map(|txt| {
+                    txt.lines()
+                        .filter_map(|l| serde_json::from_str::<RecubeTreeEdge>(l.trim()).ok())
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            // Reconstruct cube_lits where recube_trees is available
+            let mut tag_lits: HashMap<String, Vec<i32>> = HashMap::new();
+            let mut tag_last: HashMap<String, Vec<i32>> = HashMap::new();
+            let mut tag_parent: HashMap<String, String> = HashMap::new();
+            for bid in 0..128 {
+                tag_lits.insert(format!("{}_b{:03}", tid, bid), Vec::new());
+            }
+            for _ in 0..14 {
+                let mut ch = false;
+                for e in &edge_rows {
+                    if let Some(pl) = tag_lits.get(&e.parent_tag).cloned() {
+                        for (ct, cl) in e.child_tags.iter().zip(e.cubes.iter()) {
+                            if !tag_lits.contains_key(ct) {
+                                let mut comb = pl.clone();
+                                comb.extend_from_slice(cl);
+                                tag_lits.insert(ct.clone(), comb);
+                                tag_last.insert(ct.clone(), cl.clone());
+                                tag_parent.insert(ct.clone(), e.parent_tag.clone());
+                                ch = true;
+                            }
+                        }
+                    }
+                }
+                if !ch {
+                    break;
+                }
+            }
+
+            // Merge verified leaves and recube edges in chronological timestamp order so the
+            // 80/20 warm-start validation split has realistic positive/negative label balance.
+            enum WarmItem<'a> {
+                Ver(&'a VerifiedRecord),
+                Rec(&'a RecubeTreeEdge),
+            }
+            let mut merged: Vec<(String, WarmItem<'_>)> = Vec::with_capacity(ver_rows.len() + edge_rows.len());
+            for r in &ver_rows {
+                merged.push((r.ts.clone(), WarmItem::Ver(r)));
+            }
+            for e in &edge_rows {
+                if e.reason.is_some() {
+                    merged.push((e.ts.clone().unwrap_or_default(), WarmItem::Rec(e)));
+                }
+            }
+            merged.sort_by(|a, b| a.0.cmp(&b.0));
+
+            let start_idx = merged.len().saturating_sub(MAX_TRAIN_BUFFER);
+            let slice = &merged[start_idx..];
+            let mut used_bids: Vec<usize> = slice
+                .iter()
+                .map(|(_, it)| match it {
+                    WarmItem::Ver(r) => r.branch_id,
+                    WarmItem::Rec(e) => e.branch_id,
+                })
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+            used_bids.sort_unstable();
+            let _ = cache.preload_target_branches(&tid, &used_bids, true);
+
+            let est_cpu = self.base_timeout_for(&tid, false);
+            let ts = self.ensure_target(&tid, q);
+            let anchor_id = ts.anchor_id();
+
+            for (_, item) in slice {
+                match item {
+                    WarmItem::Ver(r) => {
+                        let Ok(bd) = cache.get(&tid, r.branch_id, true) else {
+                            continue;
+                        };
+                        let cl = tag_lits.get(&r.branch_tag).cloned().unwrap_or_default();
+                        let ptag = tag_parent
+                            .get(&r.branch_tag)
+                            .cloned()
+                            .unwrap_or_else(|| infer_parent_tag(&r.branch_tag));
+                        let pctx = ParentContext {
+                            parent_tag: ptag.clone(),
+                            parent_n_cubes: 16,
+                            last_step_lits: tag_last.get(&r.branch_tag).cloned().unwrap_or_default(),
+                            ..Default::default()
+                        };
+                        let (feat, _) = ts.history.extract_features(
+                            &bd,
+                            r.branch_id,
+                            &r.branch_tag,
+                            r.rec_level,
+                            &cl,
+                            &pctx,
+                            true,
+                        );
+                        let arm_id = r.arm_id.clone().unwrap_or_else(|| {
+                            if r.solver.contains("kissat") {
+                                "kissat_unsat".to_string()
+                            } else if r.solver.contains("cadical") {
+                                "cadical_unsat".to_string()
+                            } else {
+                                anchor_id.clone()
+                            }
+                        });
+                        let log_c = (1.0 + r.cpu_sec.max(0.0)).ln();
+                        ts.history
+                            .record_completion(&ptag, r.branch_id, r.rec_level, r.cpu_sec, false);
+                        if ts.train_buf.len() >= MAX_TRAIN_BUFFER {
+                            ts.train_buf.pop_front();
+                        }
+                        ts.train_buf.push_back(TrainSample {
+                            features: feat,
+                            arm_id,
+                            log_c_eff: log_c,
+                            is_tail: if r.cpu_sec > 120.0 { 1.0 } else { 0.0 },
+                            is_recubed: 0.0,
+                        });
+                        ts.exploit_leaves_done += 1;
+                        total_loaded += 1;
+                    }
+                    WarmItem::Rec(e) => {
+                        let Ok(bd) = cache.get(&tid, e.branch_id, true) else {
+                            continue;
+                        };
+                        let cl = tag_lits.get(&e.parent_tag).cloned().unwrap_or_default();
+                        let ptag = tag_parent
+                            .get(&e.parent_tag)
+                            .cloned()
+                            .unwrap_or_else(|| infer_parent_tag(&e.parent_tag));
+                        let pctx = ParentContext {
+                            parent_tag: ptag.clone(),
+                            parent_n_cubes: 16,
+                            last_step_lits: tag_last.get(&e.parent_tag).cloned().unwrap_or_default(),
+                            ..Default::default()
+                        };
+                        let (feat, _) = ts.history.extract_features(
+                            &bd,
+                            e.branch_id,
+                            &e.parent_tag,
+                            e.rec_level,
+                            &cl,
+                            &pctx,
+                            true,
+                        );
+                        ts.history
+                            .record_completion(&ptag, e.branch_id, e.rec_level, est_cpu, true);
+                        if ts.train_buf.len() >= MAX_TRAIN_BUFFER {
+                            ts.train_buf.pop_front();
+                        }
+                        ts.train_buf.push_back(TrainSample {
+                            features: feat,
+                            arm_id: anchor_id.clone(),
+                            log_c_eff: (1.0 + est_cpu).ln(),
+                            is_tail: 1.0,
+                            is_recubed: 1.0,
+                        });
+                        ts.total_timeouts += 1;
+                        total_loaded += 1;
+                    }
+                }
+            }
+        }
+
+        // Immediately run Tier-2 warm-start refit (prints [REFIT] & writes controller_refits.jsonl!)
+        let _ = self.maybe_refit(true);
+        Ok(total_loaded)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn register_recube_parent(
         &mut self,
         tid: &str,
@@ -568,14 +981,36 @@ impl AdaptiveController {
 
     fn base_timeout_for(&self, tid: &str, is_refutation: bool) -> f64 {
         let t = if tid == "ss3_f2_r10" {
-            self.default_ss3_timeout
+            self.opts.default_ss3_timeout
         } else {
-            self.default_hard_timeout
+            self.opts.default_hard_timeout
         };
         if is_refutation {
             t.max(120.0)
         } else {
             t
+        }
+    }
+
+    fn resolve_recube_depth(
+        &self,
+        pending_count: usize,
+        rec_level: usize,
+        p_timeout: f64,
+    ) -> usize {
+        match self.opts.recube_depth_policy {
+            RecubeDepthPolicy::Fixed(d) => d,
+            RecubeDepthPolicy::Auto => {
+                if self.opts.mode != ControllerMode::Active {
+                    2 // Phase 2 empirically proven default when fixed/non-active
+                } else if pending_count >= 64 && (rec_level >= 4 || p_timeout < 0.60) {
+                    2
+                } else if pending_count >= 32 && rec_level >= 2 {
+                    3
+                } else {
+                    4
+                }
+            }
         }
     }
 
@@ -589,8 +1024,11 @@ impl AdaptiveController {
         solver_override: &str,
     ) -> (ArmDecision, [f64; N_TOTAL_FEATURES]) {
         let base_to = self.base_timeout_for(tid, spec.is_refutation);
+        let fixed_or_default_depth = match self.opts.recube_depth_policy {
+            RecubeDepthPolicy::Fixed(d) => d,
+            RecubeDepthPolicy::Auto => 2,
+        };
 
-        // Anchor / baseline decision matching `--solver <solver_override>`
         let baseline_arm = match solver_override {
             "cadical" => ArmConfig {
                 arm_id: "cadical_default".to_string(),
@@ -616,14 +1054,13 @@ impl AdaptiveController {
             _ => anchor_arm_for_field(q),
         };
 
-        // Mode Off or refutation tasks: zero ML overhead, pure baseline routing
-        if self.mode == ControllerMode::Off || spec.is_refutation {
+        if self.opts.mode == ControllerMode::Off || spec.is_refutation {
             let dec = ArmDecision {
                 arm_id: baseline_arm.arm_id,
                 solver: baseline_arm.solver,
                 extra_solver_flags: baseline_arm.extra_flags,
                 timeout_sec: base_to,
-                recube_depth: self.default_recube_depth,
+                recube_depth: fixed_or_default_depth,
                 is_explore: false,
                 early_recube: false,
                 expected_cpu_sec: 0.0,
@@ -633,10 +1070,14 @@ impl AdaptiveController {
         }
 
         let enable_bcp0 = self.enable_bcp0;
-        let max_rec_lvl = self.max_rec_level;
-        let def_depth = self.default_recube_depth;
+        let max_rec_lvl = self.opts.max_rec_level;
+        let tier2_min = self.opts.tier2_min_leaves;
+        let allowed_arms = self.opts.allowed_arms.clone();
 
-        let ts = self.targets.entry(tid.to_string()).or_insert_with(|| TargetControllerState::new(q));
+        let ts = self
+            .targets
+            .entry(tid.to_string())
+            .or_insert_with(|| TargetControllerState::new(q, allowed_arms.as_deref()));
         let pctx = ts
             .parent_info
             .get(&spec.branch_tag)
@@ -658,8 +1099,8 @@ impl AdaptiveController {
         );
 
         let bcp_conflict = bcp_opt.map(|b| b.conflict > 0.5).unwrap_or(false);
+        let bcp_vars_left = bcp_opt.map(|b| b.vars_left.round() as usize).unwrap_or(0);
 
-        // Predict expected CPU and timeout probability
         let exp_log_cpu = ts
             .base_cost_model
             .as_ref()
@@ -678,18 +1119,20 @@ impl AdaptiveController {
                     .unwrap_or(ts.history.global_ema_r)
             });
 
-        // Select best active arm (Tier 2 contextual regressor if warm, else Tier 1 discounted bandit)
-        let chosen_arm: ArmConfig = if ts.exploit_leaves_done >= WARM_START_MIN_LEAVES
-            && ts.base_cost_model.is_some()
-        {
+        let is_tier2 = ts.train_buf.len() >= tier2_min && ts.base_cost_model.is_some();
+
+        let chosen_arm: ArmConfig = if is_tier2 {
             let active = ts.active_arms();
             let mut best = active[0].clone();
             let mut best_pred = f64::INFINITY;
             for arm in active {
+                // Guardrail: on F2, do not route predicted-hard leaves (>15s) to CaDiCaL
+                if q == 2 && arm.solver == SolverKind::Cadical && expected_cpu_sec > 15.0 {
+                    continue;
+                }
                 let delta = if let Some(dm) = ts.arm_delta_models.get(&arm.arm_id) {
                     dm.predict_one(&features).clamp(-1.5, 1.5)
                 } else {
-                    // Use negative paired reward as estimated log-cost delta vs anchor
                     let r = ts
                         .arm_stats
                         .get(&arm.arm_id)
@@ -706,17 +1149,19 @@ impl AdaptiveController {
             best
         } else {
             // Tier 1: Discounted Thompson Sampling over paired log-speedup rewards
+            // Note: on F2 in Tier 1 (uncontextual), keep CaDiCaL out of blind Exploit routing
+            // so hard F2 leaves are never sent to CaDiCaL (fixes Phase 4 Run C recube spike).
             let active: Vec<ArmConfig> = ts.active_arms().into_iter().cloned().collect();
             let mut best = active[0].clone();
             let mut best_val = f64::NEG_INFINITY;
             for arm in active {
+                if q == 2 && arm.solver == SolverKind::Cadical && !arm.is_anchor {
+                    continue;
+                }
                 let draw = if let Some(st) = ts.arm_stats.get(&arm.arm_id) {
-                    // Slight warm preference for arms with positive paired evidence;
-                    // before any paired data, sample lightly around 0.0 so anchor isn't abandoned blindly
                     if st.is_anchor {
                         0.0
                     } else if st.paired_total == 0 {
-                        // Do not blindly route Exploit away from anchor before Explore gets at least 2 paired checks
                         -0.02
                     } else {
                         st.sample_thompson(&mut self.rng)
@@ -732,28 +1177,17 @@ impl AdaptiveController {
             best
         };
 
-        // Adaptive recube_depth grounded directly in Phase 2 empirical results:
-        // depth=2 beat depth=4 by 1.7-2.2x CPU on all 10 hard leaves when pending queue is saturated!
-        let adapted_depth = if pending_count >= 64 && (spec.rec_level >= 4 || p_timeout < 0.60) {
-            2
-        } else if pending_count >= 32 && spec.rec_level >= 2 {
-            3
-        } else {
-            def_depth
-        };
-
-        // Conservative dynamic soft_timeout: only tighten when sufficient timeout history exists
-        let adapted_timeout = if ts.total_timeouts >= 15 && p_timeout >= 0.55 {
+        let total_timeouts = ts.total_timeouts;
+        let ebf = ts.effective_branching_factor();
+        let adapted_depth = self.resolve_recube_depth(pending_count, spec.rec_level, p_timeout);
+        let adapted_timeout = if total_timeouts >= 15 && p_timeout >= 0.55 {
             (base_to * 0.5).max(120.0).min(base_to)
         } else {
             base_to
         };
 
-        // Strictly guarded early_recube (never triggers when BCP-0 already sees conflict,
-        // near max_rec_level, when branching factor >= 1.0, or without >= 25 observed timeouts)
-        let ebf = ts.effective_branching_factor();
         let early_recube = !bcp_conflict
-            && ts.total_timeouts >= 25
+            && total_timeouts >= 25
             && p_timeout >= 0.80
             && spec.rec_level + 2 < max_rec_lvl
             && ebf < 1.0;
@@ -775,9 +1209,34 @@ impl AdaptiveController {
             self.shadow_disagreements += 1;
         }
 
-        if self.mode == ControllerMode::Shadow {
-            // Shadow mode: Exploit ALWAYS runs baseline unchanged; log what active would have picked
-            if let Some(ref lp) = self.events_log_path {
+        if self.opts.log_decisions {
+            println!(
+                "[DECIDE] {}:{} arm={} timeout={:.0}s depth={} pred_cpu={:.2}s p_to={:.3} bcp0_vars={}",
+                tid,
+                spec.branch_tag,
+                if self.opts.mode == ControllerMode::Shadow {
+                    &baseline_arm.arm_id
+                } else {
+                    &recommended.arm_id
+                },
+                if self.opts.mode == ControllerMode::Shadow {
+                    base_to
+                } else {
+                    recommended.timeout_sec
+                },
+                if self.opts.mode == ControllerMode::Shadow {
+                    fixed_or_default_depth
+                } else {
+                    recommended.recube_depth
+                },
+                recommended.expected_cpu_sec,
+                recommended.p_timeout,
+                bcp_vars_left,
+            );
+        }
+
+        if self.opts.mode == ControllerMode::Shadow {
+            if let Some(ref lp) = self.opts.events_log_path {
                 let _ = append_jsonl(
                     lp,
                     &json!({
@@ -791,6 +1250,7 @@ impl AdaptiveController {
                         "shadow_depth": recommended.recube_depth,
                         "expected_cpu_sec": recommended.expected_cpu_sec,
                         "p_timeout": recommended.p_timeout,
+                        "bcp0_vars_left": bcp_vars_left,
                     }),
                 );
             }
@@ -799,7 +1259,7 @@ impl AdaptiveController {
                 solver: baseline_arm.solver,
                 extra_solver_flags: baseline_arm.extra_flags,
                 timeout_sec: base_to,
-                recube_depth: def_depth,
+                recube_depth: fixed_or_default_depth,
                 is_explore: false,
                 early_recube: false,
                 expected_cpu_sec: recommended.expected_cpu_sec,
@@ -811,25 +1271,21 @@ impl AdaptiveController {
         (recommended, features)
     }
 
-    /// Sample a paired A/B Explore job on a recently completed Exploit leaf.
-    /// Automatically disabled when `mode == Off`, `explore_workers == 0`,
-    /// `workers < 4`, or `pending_count < 64`.
     pub fn sample_explore_job(
         &mut self,
         tid: &str,
         pending_count: usize,
-        workers: usize,
+        cpu_slots: usize,
     ) -> Option<(LeafSpec, ArmDecision, f64, String, [f64; N_TOTAL_FEATURES])> {
-        if self.mode == ControllerMode::Off || self.explore_workers == 0 {
+        if self.opts.mode == ControllerMode::Off || self.opts.explore_workers == 0 {
             return None;
         }
-        if workers < 4 || pending_count < 64 {
+        if cpu_slots < 4 || pending_count < 64 {
             return None;
         }
         let ts = self.targets.get_mut(tid)?;
         let cand = ts.explore_pool.pop_front()?;
 
-        // Choose least-tested active arm different from the arm that ran on Exploit
         let active: Vec<ArmConfig> = ts
             .active_arms()
             .into_iter()
@@ -840,14 +1296,12 @@ impl AdaptiveController {
             return None;
         }
 
-        let chosen = active
-            .into_iter()
-            .min_by_key(|a| {
-                ts.arm_stats
-                    .get(&a.arm_id)
-                    .map(|s| s.paired_total)
-                    .unwrap_or(0)
-            })?;
+        let chosen = active.into_iter().min_by_key(|a| {
+            ts.arm_stats
+                .get(&a.arm_id)
+                .map(|s| s.paired_total)
+                .unwrap_or(0)
+        })?;
 
         let explore_timeout = (2.5 * cand.exploit_c_eff).min(120.0).max(5.0);
         let dec = ArmDecision {
@@ -855,7 +1309,7 @@ impl AdaptiveController {
             solver: chosen.solver,
             extra_solver_flags: chosen.extra_flags,
             timeout_sec: explore_timeout,
-            recube_depth: self.default_recube_depth,
+            recube_depth: 2,
             is_explore: true,
             early_recube: false,
             expected_cpu_sec: cand.exploit_c_eff,
@@ -882,13 +1336,14 @@ impl AdaptiveController {
         paired_base_cpu: Option<f64>,
         paired_base_arm: Option<&str>,
     ) {
-        if self.mode == ControllerMode::Off || spec.is_refutation {
+        if self.opts.mode == ControllerMode::Off || spec.is_refutation {
             return;
         }
+        let allowed = self.opts.allowed_arms.clone();
         let ts = self
             .targets
             .entry(tid.to_string())
-            .or_insert_with(|| TargetControllerState::new(q));
+            .or_insert_with(|| TargetControllerState::new(q, allowed.as_deref()));
         let anchor_id = ts.anchor_id();
 
         let measured_cpu = outcome.total_measured_cpu();
@@ -901,7 +1356,6 @@ impl AdaptiveController {
         let c_eff = measured_cpu + recube_penalty;
         let log_c_eff = (1.0 + c_eff.max(0.0)).ln();
 
-        // Update arm telemetry
         if let Some(st) = ts.arm_stats.get_mut(&decision.arm_id) {
             st.total_runs += 1;
             if decision.is_explore {
@@ -921,41 +1375,59 @@ impl AdaptiveController {
         if decision.is_explore {
             self.total_explore_jobs += 1;
             self.total_explore_cpu_sec += measured_cpu;
+            ts.explore_done += 1;
+            ts.explore_cpu_sec += measured_cpu;
 
-            // Compute paired log-speedup reward relative to anchor!
             if let (Some(base_cpu), Some(base_arm)) = (paired_base_cpu, paired_base_arm) {
                 let cand_cpu = if outcome.status == "UNSAT" || outcome.status == "SAT" {
                     measured_cpu
                 } else {
                     decision.timeout_sec * 1.15
                 };
-                if base_arm == anchor_id {
-                    // Direct paired comparison: cand vs anchor
-                    let r = ((base_cpu + 0.05) / (cand_cpu + 0.05)).ln();
+                let direct_log_r = ((base_cpu + 0.05) / (cand_cpu + 0.05)).ln();
+                let (wins, total) = if base_arm == anchor_id {
                     if let Some(st) = ts.arm_stats.get_mut(&decision.arm_id) {
-                        st.update_paired_reward(r, 3.0);
+                        st.update_paired_reward(direct_log_r, 3.0);
+                        (st.paired_wins, st.paired_total)
+                    } else {
+                        (0, 0)
                     }
                 } else if decision.arm_id == anchor_id {
-                    // Explore ran anchor against non-anchor Exploit arm!
-                    let r_exploit_vs_anchor = ((cand_cpu + 0.05) / (base_cpu + 0.05)).ln();
+                    let r_exp = ((cand_cpu + 0.05) / (base_cpu + 0.05)).ln();
                     if let Some(st) = ts.arm_stats.get_mut(base_arm) {
-                        st.update_paired_reward(r_exploit_vs_anchor, 3.0);
+                        st.update_paired_reward(r_exp, 3.0);
+                        (st.paired_wins, st.paired_total)
+                    } else {
+                        (0, 0)
                     }
                 } else {
-                    // Two non-anchor arms: relative update using anchor's baseline offset
                     let base_offset = ts
                         .arm_stats
                         .get(base_arm)
                         .map(|s| s.mean_reward())
                         .unwrap_or(0.0);
-                    let r_rel = ((base_cpu + 0.05) / (cand_cpu + 0.05)).ln() + base_offset;
+                    let r_rel = direct_log_r + base_offset;
                     if let Some(st) = ts.arm_stats.get_mut(&decision.arm_id) {
                         st.update_paired_reward(r_rel, 1.5);
+                        (st.paired_wins, st.paired_total)
+                    } else {
+                        (0, 0)
                     }
-                }
+                };
+                println!(
+                    "[EXPLORE] {}:{} arm={} vs {} base_cpu={:.2}s cand_cpu={:.2}s log_r={:+.3} wins={}/{}",
+                    tid,
+                    spec.branch_tag,
+                    decision.arm_id,
+                    base_arm,
+                    base_cpu,
+                    cand_cpu,
+                    direct_log_r,
+                    wins,
+                    total,
+                );
             }
         } else {
-            // Exploit completion
             ts.exploit_leaves_done += 1;
             ts.leaves_since_refit += 1;
             if outcome.recubed {
@@ -997,8 +1469,6 @@ impl AdaptiveController {
                 is_recubed: if outcome.recubed { 1.0 } else { 0.0 },
             });
 
-            // Enqueue for paired Explore if solved cleanly in informative timing window [1.0s, 90.0s]
-            // (using 1.0s lower bound so fast level-6 leaves still produce high-signal A/B pairs!)
             if outcome.status == "UNSAT" && measured_cpu >= 1.0 && measured_cpu <= 90.0 {
                 if ts.explore_pool.len() >= 64 {
                     ts.explore_pool.pop_front();
@@ -1012,25 +1482,29 @@ impl AdaptiveController {
             }
         }
 
-        // Check hard anti-collapse guardrails on affected arm(s)
-        let mut demoted_event: Option<(String, String)> = None;
-        if let Some(reason) = ts.check_guardrails(&decision.arm_id) {
-            demoted_event = Some((decision.arm_id.clone(), reason));
+        // Immediate guardrail check & stdout reporting
+        if outcome.fallback_triggered {
+            println!(
+                "[GUARDRAIL] {} arm={} action=REVERT_ANCHOR reason=leaf_fallback({})",
+                tid, decision.arm_id, outcome.status
+            );
+        }
+
+        let mut demoted_event: Option<(String, String, String)> = None;
+        if let Some((action, reason)) = ts.check_guardrails(&decision.arm_id) {
+            demoted_event = Some((decision.arm_id.clone(), action, reason));
         } else if let Some(b_arm) = paired_base_arm {
-            if let Some(reason) = ts.check_guardrails(b_arm) {
-                demoted_event = Some((b_arm.to_string(), reason));
+            if let Some((action, reason)) = ts.check_guardrails(b_arm) {
+                demoted_event = Some((b_arm.to_string(), action, reason));
             }
         }
-        if let Some((d_arm, reason)) = demoted_event {
+        if let Some((d_arm, action, reason)) = demoted_event {
             self.guardrail_demotions += 1;
             println!(
-                "[{}] [CTRL_GUARDRAIL] Demoted arm '{}' on {} -> reverting to anchor ({})",
-                utc_now_iso(),
-                d_arm,
-                tid,
-                reason
+                "[GUARDRAIL] {} arm={} action={} reason={}",
+                tid, d_arm, action, reason
             );
-            if let Some(ref lp) = self.events_log_path {
+            if let Some(ref lp) = self.opts.events_log_path {
                 let _ = append_jsonl(
                     lp,
                     &json!({
@@ -1038,14 +1512,14 @@ impl AdaptiveController {
                         "ts": utc_now_iso(),
                         "target_id": tid,
                         "arm_id": d_arm,
+                        "action": action,
                         "reason": reason,
                     }),
                 );
             }
         }
 
-        // Append decision/outcome audit record
-        if let Some(ref lp) = self.events_log_path {
+        if let Some(ref lp) = self.opts.events_log_path {
             let _ = append_jsonl(
                 lp,
                 &json!({
@@ -1073,18 +1547,26 @@ impl AdaptiveController {
     }
 
     pub fn maybe_refit(&mut self, force: bool) -> Option<Value> {
-        if self.mode == ControllerMode::Off {
+        if self.opts.mode == ControllerMode::Off {
             return None;
         }
         let elapsed = self.last_refit_time.elapsed().as_secs_f64();
+        let min_leaves = self.opts.tier2_min_leaves;
+        let every_leaves = self.opts.refit_every_leaves;
+        let interval = self.opts.refit_interval_sec;
+        let refits_log = self.opts.refits_log_path.clone();
+
         let mut results = serde_json::Map::new();
         for (tid, ts) in &mut self.targets {
-            if ts.train_buf.len() < WARM_START_MIN_LEAVES {
+            if ts.train_buf.len() < min_leaves {
                 continue;
             }
-            if force || ts.leaves_since_refit >= 200 || elapsed >= self.refit_interval_sec {
-                if let Some(r) = ts.refit() {
-                    self.total_refit_ms += r["refit_ms"].as_f64().unwrap_or(0.0);
+            if force || ts.leaves_since_refit >= every_leaves || elapsed >= interval {
+                if let Some(r) = ts.refit(tid, min_leaves) {
+                    self.total_refit_ms += r["fit_ms"].as_f64().unwrap_or(0.0);
+                    if let Some(ref rp) = refits_log {
+                        let _ = append_jsonl(rp, &r);
+                    }
                     results.insert(tid.clone(), r);
                 }
             }
@@ -1094,6 +1576,60 @@ impl AdaptiveController {
             return Some(Value::Object(results));
         }
         None
+    }
+
+    /// Print dedicated live `[CTRL]` telemetry lines (called on every status interval).
+    pub fn print_status_lines(&self, target_order: &[String]) {
+        if self.opts.mode == ControllerMode::Off {
+            return;
+        }
+        for tid in target_order {
+            let Some(ts) = self.targets.get(tid) else {
+                continue;
+            };
+            let tier = if ts.train_buf.len() >= self.opts.tier2_min_leaves
+                && ts.base_cost_model.is_some()
+            {
+                2
+            } else {
+                1
+            };
+            let tot_exp: u64 = ts.arm_stats.values().map(|s| s.exploit_runs).sum();
+            let mut shares: Vec<(String, u64)> = ts
+                .arms
+                .iter()
+                .filter_map(|a| {
+                    let c = ts.arm_stats.get(&a.arm_id).map(|s| s.exploit_runs).unwrap_or(0);
+                    if c > 0 {
+                        Some((a.arm_id.clone(), c))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            shares.sort_by(|a, b| b.1.cmp(&a.1));
+            let arms_str = if tot_exp > 0 {
+                shares
+                    .iter()
+                    .map(|(aid, c)| {
+                        format!("{}:{:.0}%", aid, 100.0 * (*c as f64) / (tot_exp as f64))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",")
+            } else {
+                "warming".to_string()
+            };
+            println!(
+                "[CTRL] {} tier={} arms={{{}}} explore={}({:.1}s) refits={} guardrails={}",
+                tid,
+                tier,
+                arms_str,
+                ts.explore_done,
+                ts.explore_cpu_sec,
+                ts.refit_count,
+                ts.guardrails_triggered,
+            );
+        }
     }
 
     pub fn telemetry_json(&self) -> Value {
@@ -1119,20 +1655,34 @@ impl AdaptiveController {
                     );
                 }
             }
+            let tier = if ts.train_buf.len() >= self.opts.tier2_min_leaves
+                && ts.base_cost_model.is_some()
+            {
+                2
+            } else {
+                1
+            };
             t_map.insert(
                 tid.clone(),
                 json!({
-                    "tier": if ts.exploit_leaves_done >= WARM_START_MIN_LEAVES && ts.base_cost_model.is_some() { 2 } else { 1 },
+                    "tier": tier,
                     "exploit_leaves_done": ts.exploit_leaves_done,
+                    "train_buf_len": ts.train_buf.len(),
                     "refit_count": ts.refit_count,
                     "last_refit_ms": (ts.last_refit_ms * 100.0).round() / 100.0,
+                    "last_val_reg_r2": (ts.last_reg_r2 * 10000.0).round() / 10000.0,
+                    "last_val_reg_mae": (ts.last_reg_mae * 10000.0).round() / 10000.0,
+                    "last_val_tail_auc": (ts.last_tail_auc * 10000.0).round() / 10000.0,
+                    "last_top_feats": ts.last_top_feats,
                     "effective_branching_factor": (ts.effective_branching_factor() * 1000.0).round() / 1000.0,
                     "arms": Value::Object(arms_j),
                 }),
             );
         }
         json!({
-            "mode": format!("{:?}", self.mode).to_lowercase(),
+            "mode": format!("{:?}", self.opts.mode).to_lowercase(),
+            "tier2_min_leaves": self.opts.tier2_min_leaves,
+            "refit_every_leaves": self.opts.refit_every_leaves,
             "total_decisions": self.total_decisions,
             "shadow_disagreements": self.shadow_disagreements,
             "explore_jobs": self.total_explore_jobs,
@@ -1191,7 +1741,9 @@ impl AdaptiveController {
                     .and_then(|v| v.as_f64())
                     .unwrap_or(5.0);
                 if let Some(ast) = tv.get("arm_stats") {
-                    if let Ok(parsed) = serde_json::from_value::<HashMap<String, ArmStats>>(ast.clone()) {
+                    if let Ok(parsed) =
+                        serde_json::from_value::<HashMap<String, ArmStats>>(ast.clone())
+                    {
                         for (k, v) in parsed {
                             if ts.arm_stats.contains_key(&k) {
                                 ts.arm_stats.insert(k, v);
