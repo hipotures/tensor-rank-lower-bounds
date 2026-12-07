@@ -1,0 +1,641 @@
+{
+  "generated_utc": "2026-12-07T20:22:59Z",
+  "frozen_checkpoint_sha256": "c386295e2998783fa1d25c358af178c533f05c08db5e85e0a14de005cfc01507",
+  "n_start_leaves": {
+    "kg3_f2_r12": 180,
+    "st3_f3_r7": 40,
+    "total": 220
+  },
+  "config": {
+    "workers": 16,
+    "hard_timeout_sec": 90.0,
+    "recube_depth": 4,
+    "wall_budget_sec": 420.0,
+    "archive_lrat": true,
+    "max_lrat_archive_gb": 4.0
+  },
+  "runs": {
+    "A_python_auto": {
+      "returncode": 0,
+      "wall_sec": 422.36,
+      "hygiene": {
+        "lingering_procs": 0,
+        "tmp_leftover_files": 0
+      },
+      "audit": {
+        "status_json": {
+          "timestamp_utc": "2026-12-07T20:30:02Z",
+          "pid": 1823740,
+          "state": "BUDGET_EXPIRED",
+          "solver_mode": "auto",
+          "drat_trim_concurrency": 12,
+          "session_fallbacks": 0,
+          "active_target": "kg3_f2_r12",
+          "elapsed_sec": 422.2,
+          "remaining_sec": 0.0,
+          "wall_budget_sec": 420.0,
+          "active_workers": 0,
+          "max_workers": 16,
+          "load_avg": [
+            19.06,
+            19.1,
+            15.94
+          ],
+          "free_disk_gb": 27.77,
+          "free_tmp_gb": 27.77,
+          "lrat_archive_gb": 3.47,
+          "lrat_trim_available": false,
+          "archive_lrat": true,
+          "session_solved": 330,
+          "solved_per_hour": 2813.5,
+          "session_conflicts": 148104056,
+          "session_cpu_sec": 6387.3,
+          "effective_parallelism": 15.13,
+          "targets": {
+            "kg3_f2_r12": {
+              "status": "ACTIVE",
+              "imported_verified": 0,
+              "new_verified": 274,
+              "total_verified": 274,
+              "recubed": 6,
+              "pending": 1,
+              "in_flight": 0,
+              "hard_timeout": 1,
+              "conflicts": 90865998,
+              "cpu_sec": 4001.3,
+              "lrat_zst_gb": 1.826,
+              "witness_file": null
+            },
+            "st3_f3_r7": {
+              "status": "ACTIVE",
+              "imported_verified": 0,
+              "new_verified": 56,
+              "total_verified": 56,
+              "recubed": 10,
+              "pending": 144,
+              "in_flight": 0,
+              "hard_timeout": 0,
+              "conflicts": 57238058,
+              "cpu_sec": 2385.9,
+              "lrat_zst_gb": 2.598,
+              "witness_file": null
+            }
+          }
+        },
+        "per_target": {
+          "kg3_f2_r12": {
+            "status": "ACTIVE",
+            "start_leaves": 180,
+            "verified_total": 274,
+            "recubed": 6,
+            "pending_remaining": 1,
+            "hard_timeouts": 1,
+            "duplicates": 0,
+            "bad_sha256": 0,
+            "unverified_count": 0,
+            "missing_nodes": 0,
+            "missing_refs": 0,
+            "tree_closure_ok": true,
+            "verified_sum_cpu_sec": 3276.81,
+            "drat_trim_sum_sec": 1475.82,
+            "arm_counts": {
+              "kissat-4.0.4-unsat": 274
+            },
+            "solver_counts": {
+              "kissat-4.0.4-unsat": 274
+            },
+            "tag_to_spec_count": 276
+          },
+          "st3_f3_r7": {
+            "status": "ACTIVE",
+            "start_leaves": 40,
+            "verified_total": 56,
+            "recubed": 10,
+            "pending_remaining": 144,
+            "hard_timeouts": 0,
+            "duplicates": 0,
+            "bad_sha256": 0,
+            "unverified_count": 0,
+            "missing_nodes": 0,
+            "missing_refs": 0,
+            "tree_closure_ok": true,
+            "verified_sum_cpu_sec": 1207.22,
+            "drat_trim_sum_sec": 0.0,
+            "arm_counts": {
+              "cadical-3.1.0-unsat": 56
+            },
+            "solver_counts": {
+              "cadical-3.1.0-unsat": 56
+            },
+            "tag_to_spec_count": 200
+          }
+        },
+        "independent_replays": {
+          "passed": 0,
+          "total": 0
+        }
+      }
+    },
+    "B_rust_off": {
+      "returncode": 0,
+      "wall_sec": 420.85,
+      "hygiene": {
+        "lingering_procs": 0,
+        "tmp_leftover_files": 0
+      },
+      "audit": {
+        "status_json": {
+          "active_exploit_jobs": 0,
+          "active_explore_jobs": 0,
+          "active_target": "kg3_f2_r12",
+          "active_workers": 0,
+          "adaptive_controller": {
+            "explore_cpu_sec": 0.0,
+            "explore_jobs": 0,
+            "guardrail_demotions": 0,
+            "mode": "off",
+            "shadow_disagreements": 0,
+            "targets": {
+              "kg3_f2_r12": {
+                "arms": {
+                  "cadical_unsat": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  },
+                  "kissat_unsat": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": true,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  },
+                  "kissat_unsat_noelim": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  },
+                  "kissat_unsat_smallproof": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  }
+                },
+                "effective_branching_factor": 1.5,
+                "exploit_leaves_done": 0,
+                "last_refit_ms": 0.0,
+                "refit_count": 0,
+                "tier": 1
+              },
+              "st3_f3_r7": {
+                "arms": {
+                  "cadical_default": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  },
+                  "cadical_unsat": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": true,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  },
+                  "cadical_unsat_vivify": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  },
+                  "kissat_unsat_noelim": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  }
+                },
+                "effective_branching_factor": 1.5,
+                "exploit_leaves_done": 0,
+                "last_refit_ms": 0.0,
+                "refit_count": 0,
+                "tier": 1
+              }
+            },
+            "total_decisions": 0,
+            "total_refit_ms": 0.0
+          },
+          "archive_lrat": true,
+          "controller_mode": "off",
+          "effective_parallelism": 17.53,
+          "elapsed_sec": 420.8,
+          "engine": "rust-frontier-orch",
+          "free_disk_gb": 28.264,
+          "free_tmp_gb": 28.264,
+          "lrat_archive_gb": 2.972,
+          "max_workers": 16,
+          "pid": 1828393,
+          "remaining_sec": 0.0,
+          "session_conflicts": 137410136,
+          "session_cpu_sec": 7377.3,
+          "session_fallbacks": 1,
+          "session_solved": 355,
+          "solved_per_hour": 3036.7,
+          "solver_mode": "auto",
+          "state": "BUDGET_EXPIRED",
+          "targets": {
+            "kg3_f2_r12": {
+              "conflicts": 100290104,
+              "cpu_sec": 5771.5,
+              "hard_timeout": 0,
+              "imported_verified": 0,
+              "in_flight": 0,
+              "lrat_zst_gb": 2.008,
+              "new_verified": 321,
+              "pending": 3,
+              "recubed": 9,
+              "status": "ACTIVE",
+              "total_verified": 321,
+              "witness_file": null
+            },
+            "st3_f3_r7": {
+              "conflicts": 37120032,
+              "cpu_sec": 1605.8,
+              "hard_timeout": 4,
+              "imported_verified": 0,
+              "in_flight": 0,
+              "lrat_zst_gb": 0.964,
+              "new_verified": 34,
+              "pending": 162,
+              "recubed": 10,
+              "status": "ACTIVE",
+              "total_verified": 34,
+              "witness_file": null
+            }
+          },
+          "timestamp_utc": "2026-12-07T20:37:03Z",
+          "verify_workers": 8,
+          "wall_budget_sec": 420.0
+        },
+        "per_target": {
+          "kg3_f2_r12": {
+            "status": "ACTIVE",
+            "start_leaves": 180,
+            "verified_total": 321,
+            "recubed": 9,
+            "pending_remaining": 3,
+            "hard_timeouts": 0,
+            "duplicates": 0,
+            "bad_sha256": 0,
+            "unverified_count": 0,
+            "missing_nodes": 0,
+            "missing_refs": 0,
+            "tree_closure_ok": true,
+            "verified_sum_cpu_sec": 4705.05,
+            "drat_trim_sum_sec": 2088.33,
+            "arm_counts": {
+              "kissat_unsat": 312,
+              "cadical_unsat": 9
+            },
+            "solver_counts": {
+              "kissat-4.0.4:kissat_unsat": 312,
+              "cadical-3.1.0-unsat": 9
+            },
+            "tag_to_spec_count": 324
+          },
+          "st3_f3_r7": {
+            "status": "ACTIVE",
+            "start_leaves": 40,
+            "verified_total": 34,
+            "recubed": 10,
+            "pending_remaining": 162,
+            "hard_timeouts": 4,
+            "duplicates": 0,
+            "bad_sha256": 0,
+            "unverified_count": 0,
+            "missing_nodes": 0,
+            "missing_refs": 0,
+            "tree_closure_ok": true,
+            "verified_sum_cpu_sec": 477.22,
+            "drat_trim_sum_sec": 0.0,
+            "arm_counts": {
+              "cadical_unsat": 34
+            },
+            "solver_counts": {
+              "cadical-3.1.0:cadical_unsat": 24,
+              "cadical-3.1.0-unsat": 10
+            },
+            "tag_to_spec_count": 200
+          }
+        },
+        "independent_replays": {
+          "passed": 6,
+          "total": 6
+        }
+      }
+    },
+    "C_rust_active": {
+      "returncode": 0,
+      "wall_sec": 420.18,
+      "hygiene": {
+        "lingering_procs": 0,
+        "tmp_leftover_files": 0
+      },
+      "audit": {
+        "status_json": {
+          "active_exploit_jobs": 0,
+          "active_explore_jobs": 0,
+          "active_target": "kg3_f2_r12",
+          "active_workers": 0,
+          "adaptive_controller": {
+            "explore_cpu_sec": 145.26,
+            "explore_jobs": 14,
+            "guardrail_demotions": 0,
+            "mode": "active",
+            "shadow_disagreements": 261,
+            "targets": {
+              "kg3_f2_r12": {
+                "arms": {
+                  "cadical_unsat": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 19,
+                    "explore_runs": 4,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0875,
+                    "paired_total": 4,
+                    "paired_wins": 2
+                  },
+                  "kissat_unsat": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 46,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": true,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  },
+                  "kissat_unsat_noelim": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 4,
+                    "explore_runs": 4,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": -0.0325,
+                    "paired_total": 4,
+                    "paired_wins": 1
+                  },
+                  "kissat_unsat_smallproof": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 221,
+                    "explore_runs": 4,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.6935,
+                    "paired_total": 4,
+                    "paired_wins": 3
+                  }
+                },
+                "effective_branching_factor": 0.56,
+                "exploit_leaves_done": 290,
+                "last_refit_ms": 0.0,
+                "refit_count": 0,
+                "tier": 1
+              },
+              "st3_f3_r7": {
+                "arms": {
+                  "cadical_default": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 1,
+                    "fallback_rate": 1.0,
+                    "fallback_runs": 1,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": -0.902,
+                    "paired_total": 1,
+                    "paired_wins": 0
+                  },
+                  "cadical_unsat": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 32,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0313,
+                    "fallback_runs": 1,
+                    "is_anchor": true,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  },
+                  "cadical_unsat_vivify": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 5,
+                    "explore_runs": 1,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0395,
+                    "paired_total": 1,
+                    "paired_wins": 1
+                  },
+                  "kissat_unsat_noelim": {
+                    "demote_reason": null,
+                    "demoted": false,
+                    "exploit_runs": 0,
+                    "explore_runs": 0,
+                    "fallback_rate": 0.0,
+                    "fallback_runs": 0,
+                    "is_anchor": false,
+                    "mean_paired_log_speedup": 0.0,
+                    "paired_total": 0,
+                    "paired_wins": 0
+                  }
+                },
+                "effective_branching_factor": 2.811,
+                "exploit_leaves_done": 37,
+                "last_refit_ms": 0.0,
+                "refit_count": 0,
+                "tier": 1
+              }
+            },
+            "total_decisions": 348,
+            "total_refit_ms": 0.0
+          },
+          "archive_lrat": true,
+          "controller_mode": "active",
+          "effective_parallelism": 17.32,
+          "elapsed_sec": 420.2,
+          "engine": "rust-frontier-orch",
+          "free_disk_gb": 28.199,
+          "free_tmp_gb": 28.199,
+          "lrat_archive_gb": 3.032,
+          "max_workers": 16,
+          "pid": 1834079,
+          "remaining_sec": 0.0,
+          "session_conflicts": 150664381,
+          "session_cpu_sec": 7276.4,
+          "session_fallbacks": 2,
+          "session_solved": 324,
+          "solved_per_hour": 2776.0,
+          "solver_mode": "auto",
+          "state": "BUDGET_EXPIRED",
+          "targets": {
+            "kg3_f2_r12": {
+              "conflicts": 100067114,
+              "cpu_sec": 5068.2,
+              "hard_timeout": 0,
+              "imported_verified": 0,
+              "in_flight": 0,
+              "lrat_zst_gb": 1.808,
+              "new_verified": 290,
+              "pending": 2,
+              "recubed": 15,
+              "status": "ACTIVE",
+              "total_verified": 290,
+              "witness_file": null
+            },
+            "st3_f3_r7": {
+              "conflicts": 47187309,
+              "cpu_sec": 2063.0,
+              "hard_timeout": 3,
+              "imported_verified": 0,
+              "in_flight": 0,
+              "lrat_zst_gb": 1.224,
+              "new_verified": 34,
+              "pending": 107,
+              "recubed": 15,
+              "status": "ACTIVE",
+              "total_verified": 34,
+              "witness_file": null
+            }
+          },
+          "timestamp_utc": "2026-12-07T20:44:06Z",
+          "verify_workers": 8,
+          "wall_budget_sec": 420.0
+        },
+        "per_target": {
+          "kg3_f2_r12": {
+            "status": "ACTIVE",
+            "start_leaves": 180,
+            "verified_total": 290,
+            "recubed": 15,
+            "pending_remaining": 2,
+            "hard_timeouts": 0,
+            "duplicates": 0,
+            "bad_sha256": 0,
+            "unverified_count": 0,
+            "missing_nodes": 0,
+            "missing_refs": 0,
+            "tree_closure_ok": true,
+            "verified_sum_cpu_sec": 3762.16,
+            "drat_trim_sum_sec": 1548.76,
+            "arm_counts": {
+              "kissat_unsat": 44,
+              "cadical_unsat": 28,
+              "kissat_unsat_noelim": 4,
+              "kissat_unsat_smallproof": 214
+            },
+            "solver_counts": {
+              "kissat-4.0.4:kissat_unsat": 44,
+              "cadical-3.1.0:cadical_unsat": 13,
+              "kissat-4.0.4:kissat_unsat_noelim": 4,
+              "kissat-4.0.4:kissat_unsat_smallproof": 214,
+              "cadical-3.1.0-unsat": 15
+            },
+            "tag_to_spec_count": 292
+          },
+          "st3_f3_r7": {
+            "status": "ACTIVE",
+            "start_leaves": 40,
+            "verified_total": 34,
+            "recubed": 15,
+            "pending_remaining": 107,
+            "hard_timeouts": 3,
+            "duplicates": 0,
+            "bad_sha256": 0,
+            "unverified_count": 0,
+            "missing_nodes": 0,
+            "missing_refs": 0,
+            "tree_closure_ok": true,
+            "verified_sum_cpu_sec": 623.29,
+            "drat_trim_sum_sec": 0.0,
+            "arm_counts": {
+              "cadical_unsat": 29,
+              "cadical_unsat_vivify": 5
+            },
+            "solver_counts": {
+              "cadical-3.1.0:cadical_unsat": 14,
+              "cadical-3.1.0-unsat": 15,
+              "cadical-3.1.0:cadical_unsat_vivify": 5
+            },
+            "tag_to_spec_count": 144
+          }
+        },
+        "independent_replays": {
+          "passed": 6,
+          "total": 6
+        }
+      }
+    }
+  }
+}
