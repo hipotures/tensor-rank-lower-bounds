@@ -1,0 +1,588 @@
+use crate::types::BaseBranchMeta;
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct VarInfo {
+    /// 0 = Aux, 1 = A, 2 = B, 3 = C, 4 = P
+    pub kind: u8,
+    pub col: u16,
+    pub is_nz: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Bcp0Stats {
+    pub conflict: f64,
+    pub propagated_count: f64,
+    pub prop_ratio: f64,
+    pub vars_left: f64,
+    pub clauses_left: f64,
+    pub bin_clause_ratio: f64,
+    pub tern_clause_ratio: f64,
+    pub clause_var_ratio: f64,
+}
+
+/// Flat CSR-based Level-0 Unit Propagation (BCP-0) engine over a pre-simplified base CNF.
+/// Probing a leaf touches ONLY clauses hit by `cube_lits` and their unit cascade,
+/// typically completing in 20–80 microseconds (< 0.1 ms).
+pub struct Bcp0Engine {
+    pub n_vars: usize,
+    pub base_conflict: bool,
+    pub base_assign: Vec<u8>, // 0 = unassigned, 1 = true, 2 = false
+    pub base_unassigned_vars: usize,
+    pub n_base_clauses: usize,
+    pub base_bin_count: i32,
+    pub base_tern_count: i32,
+    /// Flat clause literal arena
+    pub clause_lits: Vec<i32>,
+    pub clause_offsets: Vec<u32>,
+    pub base_lens: Vec<u16>,
+    /// CSR occurrence lists indexed by lit_idx(lit) in 0..2*(n_vars+1)
+    /// `pos_occ[lit_idx(lit)]` = clauses containing `+lit`
+    /// `neg_occ[lit_idx(lit)]` = clauses containing `-lit`
+    pub pos_offsets: Vec<u32>,
+    pub pos_clauses: Vec<u32>,
+    pub neg_offsets: Vec<u32>,
+    pub neg_clauses: Vec<u32>,
+}
+
+#[inline(always)]
+fn lit_to_idx(lit: i32, n_vars: usize) -> usize {
+    if lit > 0 {
+        lit as usize
+    } else {
+        (n_vars + 1) + (-lit) as usize
+    }
+}
+
+impl Bcp0Engine {
+    pub fn from_dimacs_body(n_vars: usize, body: &[u8]) -> Self {
+        let mut raw_clauses: Vec<Vec<i32>> = Vec::with_capacity(20_000);
+        let mut cur: Vec<i32> = Vec::with_capacity(8);
+
+        // Fast ASCII integer parser over DIMACS body
+        let mut i = 0;
+        let len = body.len();
+        while i < len {
+            let b = body[i];
+            if b <= b' ' {
+                i += 1;
+                continue;
+            }
+            let neg = b == b'-';
+            if neg {
+                i += 1;
+            }
+            let mut val: i32 = 0;
+            while i < len {
+                let d = body[i];
+                if d.is_ascii_digit() {
+                    val = val * 10 + (d - b'0') as i32;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            if val == 0 {
+                if !cur.is_empty() {
+                    raw_clauses.push(std::mem::take(&mut cur));
+                }
+            } else {
+                cur.push(if neg { -val } else { val });
+            }
+        }
+        if !cur.is_empty() {
+            raw_clauses.push(cur);
+        }
+
+        // Level-0 base simplification once
+        let mut base_assign = vec![0u8; n_vars + 1];
+        let mut units: VecDeque<i32> = VecDeque::new();
+        for cl in &raw_clauses {
+            if cl.len() == 1 {
+                units.push_back(cl[0]);
+            }
+        }
+        let mut base_conflict = false;
+        let mut cur_clauses = raw_clauses;
+
+        while !units.is_empty() && !base_conflict {
+            while let Some(lit) = units.pop_front() {
+                let v = lit.unsigned_abs() as usize;
+                if v == 0 || v > n_vars {
+                    continue;
+                }
+                let val = if lit > 0 { 1u8 } else { 2u8 };
+                let prev = base_assign[v];
+                if prev == 0 {
+                    base_assign[v] = val;
+                } else if prev != val {
+                    base_conflict = true;
+                    break;
+                }
+            }
+            if base_conflict {
+                break;
+            }
+            let mut nxt: Vec<Vec<i32>> = Vec::with_capacity(cur_clauses.len());
+            for cl in cur_clauses {
+                let mut sat = false;
+                let mut rem = Vec::with_capacity(cl.len());
+                for lit in cl {
+                    let v = lit.unsigned_abs() as usize;
+                    let cur_v = if v <= n_vars { base_assign[v] } else { 0 };
+                    if cur_v == 0 {
+                        rem.push(lit);
+                    } else if (cur_v == 1 && lit > 0) || (cur_v == 2 && lit < 0) {
+                        sat = true;
+                        break;
+                    }
+                }
+                if sat {
+                    continue;
+                }
+                if rem.is_empty() {
+                    base_conflict = true;
+                    break;
+                }
+                if rem.len() == 1 {
+                    units.push_back(rem[0]);
+                } else {
+                    nxt.push(rem);
+                }
+            }
+            cur_clauses = nxt;
+        }
+
+        let base_unassigned_vars = base_assign[1..].iter().filter(|&&v| v == 0).count();
+        let n_base_clauses = cur_clauses.len();
+        let mut clause_lits = Vec::with_capacity(n_base_clauses * 3);
+        let mut clause_offsets = Vec::with_capacity(n_base_clauses + 1);
+        let mut base_lens = Vec::with_capacity(n_base_clauses);
+        let mut base_bin_count = 0i32;
+        let mut base_tern_count = 0i32;
+
+        let n_lit_slots = 2 * (n_vars + 1);
+        let mut pos_deg = vec![0u32; n_lit_slots];
+        let mut neg_deg = vec![0u32; n_lit_slots];
+
+        for cl in &cur_clauses {
+            clause_offsets.push(clause_lits.len() as u32);
+            let clen = cl.len() as u16;
+            base_lens.push(clen);
+            if clen == 2 {
+                base_bin_count += 1;
+            } else if clen == 3 {
+                base_tern_count += 1;
+            }
+            for &lit in cl {
+                clause_lits.push(lit);
+                let v = lit.unsigned_abs() as usize;
+                if v <= n_vars {
+                    pos_deg[lit_to_idx(lit, n_vars)] += 1;
+                    neg_deg[lit_to_idx(-lit, n_vars)] += 1;
+                }
+            }
+        }
+        clause_offsets.push(clause_lits.len() as u32);
+
+        let mut pos_offsets = vec![0u32; n_lit_slots + 1];
+        let mut neg_offsets = vec![0u32; n_lit_slots + 1];
+        for idx in 0..n_lit_slots {
+            pos_offsets[idx + 1] = pos_offsets[idx] + pos_deg[idx];
+            neg_offsets[idx + 1] = neg_offsets[idx] + neg_deg[idx];
+        }
+        let mut pos_clauses = vec![0u32; pos_offsets[n_lit_slots] as usize];
+        let mut neg_clauses = vec![0u32; neg_offsets[n_lit_slots] as usize];
+        let mut pos_cur = pos_offsets[..n_lit_slots].to_vec();
+        let mut neg_cur = neg_offsets[..n_lit_slots].to_vec();
+
+        for (ci, cl) in cur_clauses.iter().enumerate() {
+            let ci_u32 = ci as u32;
+            for &lit in cl {
+                let v = lit.unsigned_abs() as usize;
+                if v <= n_vars {
+                    let pi = lit_to_idx(lit, n_vars);
+                    pos_clauses[pos_cur[pi] as usize] = ci_u32;
+                    pos_cur[pi] += 1;
+                    let ni = lit_to_idx(-lit, n_vars);
+                    neg_clauses[neg_cur[ni] as usize] = ci_u32;
+                    neg_cur[ni] += 1;
+                }
+            }
+        }
+
+        Self {
+            n_vars,
+            base_conflict,
+            base_assign,
+            base_unassigned_vars,
+            n_base_clauses,
+            base_bin_count,
+            base_tern_count,
+            clause_lits,
+            clause_offsets,
+            base_lens,
+            pos_offsets,
+            pos_clauses,
+            neg_offsets,
+            neg_clauses,
+        }
+    }
+
+    pub fn probe(&self, cube_lits: &[i32]) -> Bcp0Stats {
+        if self.base_conflict {
+            return Bcp0Stats {
+                conflict: 1.0,
+                propagated_count: 0.0,
+                prop_ratio: 1.0,
+                vars_left: 0.0,
+                clauses_left: 0.0,
+                bin_clause_ratio: 0.0,
+                tern_clause_ratio: 0.0,
+                clause_var_ratio: 0.0,
+            };
+        }
+
+        // Direct flat arrays: ~4.5 KB for assign + ~40 KB for rem_len — fits entirely in L1/L2 cache!
+        let mut assign = self.base_assign.clone();
+        let mut rem_len = self.base_lens.clone();
+        let mut queue: Vec<i32> = Vec::with_capacity(128);
+        let mut q_head = 0usize;
+        let mut conflict = false;
+        let mut prop_count = 0usize;
+        let mut sat_count = 0usize;
+        let mut bin_delta = 0i32;
+        let mut tern_delta = 0i32;
+
+        for &lit in cube_lits {
+            let v = lit.unsigned_abs() as usize;
+            if v == 0 || v > self.n_vars {
+                continue;
+            }
+            let val = if lit > 0 { 1u8 } else { 2u8 };
+            let cur = assign[v];
+            if cur == 0 {
+                assign[v] = val;
+                prop_count += 1;
+                queue.push(lit);
+            } else if cur != val {
+                conflict = true;
+                break;
+            }
+        }
+
+        while q_head < queue.len() && !conflict {
+            let lit = queue[q_head];
+            q_head += 1;
+            let idx = lit_to_idx(lit, self.n_vars);
+
+            // Mark clauses containing +lit as satisfied (rem_len[ci] = u16::MAX)
+            let p_start = self.pos_offsets[idx] as usize;
+            let p_end = self.pos_offsets[idx + 1] as usize;
+            for &ci_u32 in &self.pos_clauses[p_start..p_end] {
+                let ci = ci_u32 as usize;
+                let old = rem_len[ci];
+                if old != u16::MAX {
+                    if old == 2 {
+                        bin_delta -= 1;
+                    } else if old == 3 {
+                        tern_delta -= 1;
+                    }
+                    rem_len[ci] = u16::MAX;
+                    sat_count += 1;
+                }
+            }
+
+            // Decrement remaining length on clauses containing -lit
+            let n_start = self.neg_offsets[idx] as usize;
+            let n_end = self.neg_offsets[idx + 1] as usize;
+            for &ci_u32 in &self.neg_clauses[n_start..n_end] {
+                let ci = ci_u32 as usize;
+                let old = rem_len[ci];
+                if old == u16::MAX {
+                    continue;
+                }
+                let new_ln = old.saturating_sub(1);
+                if old == 3 {
+                    tern_delta -= 1;
+                    bin_delta += 1;
+                } else if old == 2 {
+                    bin_delta -= 1;
+                } else if new_ln == 3 {
+                    tern_delta += 1;
+                }
+                rem_len[ci] = new_ln;
+
+                if new_ln == 1 {
+                    let c_start = self.clause_offsets[ci] as usize;
+                    let c_end = self.clause_offsets[ci + 1] as usize;
+                    let mut unit_lit = 0i32;
+                    let mut already_sat = false;
+                    for &cl_lit in &self.clause_lits[c_start..c_end] {
+                        let cv = cl_lit.unsigned_abs() as usize;
+                        let av = assign[cv];
+                        if av == 0 {
+                            unit_lit = cl_lit;
+                            break;
+                        } else if (av == 1 && cl_lit > 0) || (av == 2 && cl_lit < 0) {
+                            already_sat = true;
+                            break;
+                        }
+                    }
+                    if already_sat {
+                        rem_len[ci] = u16::MAX;
+                        sat_count += 1;
+                        continue;
+                    }
+                    if unit_lit == 0 {
+                        conflict = true;
+                        break;
+                    }
+                    let uv = unit_lit.unsigned_abs() as usize;
+                    assign[uv] = if unit_lit > 0 { 1u8 } else { 2u8 };
+                    prop_count += 1;
+                    queue.push(unit_lit);
+                } else if new_ln == 0 {
+                    conflict = true;
+                    break;
+                }
+            }
+        }
+
+        let vars_left = self.base_unassigned_vars.saturating_sub(prop_count) as f64;
+        let clauses_left = self.n_base_clauses.saturating_sub(sat_count) as f64;
+        let bin_left = (self.base_bin_count + bin_delta).max(0) as f64;
+        let tern_left = (self.base_tern_count + tern_delta).max(0) as f64;
+        let cl_denom = clauses_left.max(1.0);
+        let var_denom = vars_left.max(1.0);
+
+        Bcp0Stats {
+            conflict: if conflict { 1.0 } else { 0.0 },
+            propagated_count: prop_count as f64,
+            prop_ratio: prop_count as f64 / (self.base_unassigned_vars.max(1) as f64),
+            vars_left,
+            clauses_left,
+            bin_clause_ratio: bin_left / cl_denom,
+            tern_clause_ratio: tern_left / cl_denom,
+            clause_var_ratio: clauses_left / var_denom,
+        }
+    }
+}
+
+pub struct BaseBranchData {
+    pub meta: BaseBranchMeta,
+    pub body_bytes: Vec<u8>,
+    pub var_info: Vec<VarInfo>,
+    pub bcp0: Bcp0Engine,
+}
+
+impl BaseBranchData {
+    pub fn load_from_files(body_path: &Path, meta_path: &Path) -> Result<Self, String> {
+        let meta_txt = fs::read_to_string(meta_path)
+            .map_err(|e| format!("Failed reading {}: {}", meta_path.display(), e))?;
+        let meta: BaseBranchMeta = serde_json::from_str(&meta_txt)
+            .map_err(|e| format!("Failed parsing {}: {}", meta_path.display(), e))?;
+        let body_bytes = fs::read(body_path)
+            .map_err(|e| format!("Failed reading {}: {}", body_path.display(), e))?;
+
+        let mut var_info = vec![VarInfo::default(); meta.n_vars + 1];
+        let [p_lo, p_hi] = meta.layout.p_range;
+        if p_lo > 0 && p_hi >= p_lo {
+            for v in p_lo..=p_hi.min(meta.n_vars) {
+                var_info[v] = VarInfo {
+                    kind: 4,
+                    col: 0,
+                    is_nz: false,
+                };
+            }
+        }
+        for &[v, col, nz] in &meta.layout.a_vars {
+            if v <= meta.n_vars {
+                var_info[v] = VarInfo {
+                    kind: 1,
+                    col: col as u16,
+                    is_nz: nz != 0,
+                };
+            }
+        }
+        for &[v, col, nz] in &meta.layout.b_vars {
+            if v <= meta.n_vars {
+                var_info[v] = VarInfo {
+                    kind: 2,
+                    col: col as u16,
+                    is_nz: nz != 0,
+                };
+            }
+        }
+        for &[v, col, nz] in &meta.layout.c_vars {
+            if v <= meta.n_vars {
+                var_info[v] = VarInfo {
+                    kind: 3,
+                    col: col as u16,
+                    is_nz: nz != 0,
+                };
+            }
+        }
+
+        let bcp0 = Bcp0Engine::from_dimacs_body(meta.n_vars, &body_bytes);
+        Ok(Self {
+            meta,
+            body_bytes,
+            var_info,
+            bcp0,
+        })
+    }
+
+    /// Write leaf or refutation CNF byte-for-byte identically to `overnight_frontier_orchestrator.py`.
+    pub fn write_leaf_cnf(
+        &self,
+        out_path: &Path,
+        cube_lits: &[i32],
+        extra_clauses: &[Vec<i32>],
+    ) -> std::io::Result<(usize, usize)> {
+        let total_clauses = self.meta.n_base_clauses + cube_lits.len() + extra_clauses.len();
+        let file = fs::File::create(out_path)?;
+        let mut w = BufWriter::with_capacity(256 * 1024, file);
+        writeln!(w, "p cnf {} {}", self.meta.n_vars, total_clauses)?;
+        w.write_all(&self.body_bytes)?;
+        for &lit in cube_lits {
+            writeln!(w, "{} 0", lit)?;
+        }
+        for cl in extra_clauses {
+            for (idx, &lit) in cl.iter().enumerate() {
+                if idx > 0 {
+                    w.write_all(b" ")?;
+                }
+                write!(w, "{}", lit)?;
+            }
+            w.write_all(b" 0\n")?;
+        }
+        w.flush()?;
+        Ok((self.meta.n_vars, total_clauses))
+    }
+}
+
+pub struct BaseCnfCache {
+    repo_root: PathBuf,
+    specs_cache_dir: PathBuf,
+    base_cache_dir: PathBuf,
+    loaded: Mutex<HashMap<(String, usize, bool), Arc<BaseBranchData>>>,
+}
+
+impl BaseCnfCache {
+    pub fn new(repo_root: PathBuf, specs_cache_dir: PathBuf, base_cache_dir: PathBuf) -> Self {
+        let _ = fs::create_dir_all(&base_cache_dir);
+        Self {
+            repo_root,
+            specs_cache_dir,
+            base_cache_dir,
+            loaded: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn preload_target_branches(
+        &self,
+        target_id: &str,
+        branch_ids: &[usize],
+        assume_minimal: bool,
+    ) -> Result<(), String> {
+        let am = if assume_minimal { 1 } else { 0 };
+        let mut missing: Vec<usize> = Vec::new();
+        for &bid in branch_ids {
+            let stem = format!("{}_b{:03}_m{}", target_id, bid, am);
+            let body = self.base_cache_dir.join(format!("{}.body", stem));
+            let meta = self.base_cache_dir.join(format!("{}.meta.json", stem));
+            if !(body.exists() && meta.exists()) {
+                missing.push(bid);
+            }
+        }
+        if !missing.is_empty() {
+            let b_str = missing
+                .iter()
+                .map(|b| b.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let bridge = self.repo_root.join("tools/export_target_base_cnf.py");
+            let out = Command::new("python3")
+                .arg(&bridge)
+                .arg("export")
+                .arg("--target-id")
+                .arg(target_id)
+                .arg("--cache-dir")
+                .arg(&self.specs_cache_dir)
+                .arg("--out-dir")
+                .arg(&self.base_cache_dir)
+                .arg("--branches")
+                .arg(&b_str)
+                .arg("--assume-minimal")
+                .arg(am.to_string())
+                .output()
+                .map_err(|e| format!("Failed spawning export_target_base_cnf.py: {}", e))?;
+            if !out.status.success() {
+                return Err(format!(
+                    "export_target_base_cnf.py failed ({}): {}",
+                    out.status,
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+        }
+        for &bid in branch_ids {
+            let _ = self.get(target_id, bid, assume_minimal)?;
+        }
+        Ok(())
+    }
+
+    pub fn get(
+        &self,
+        target_id: &str,
+        branch_id: usize,
+        assume_minimal: bool,
+    ) -> Result<Arc<BaseBranchData>, String> {
+        let key = (target_id.to_string(), branch_id, assume_minimal);
+        {
+            let guard = self.loaded.lock().unwrap();
+            if let Some(d) = guard.get(&key) {
+                return Ok(Arc::clone(d));
+            }
+        }
+        let am = if assume_minimal { 1 } else { 0 };
+        let stem = format!("{}_b{:03}_m{}", target_id, branch_id, am);
+        let body_path = self.base_cache_dir.join(format!("{}.body", stem));
+        let meta_path = self.base_cache_dir.join(format!("{}.meta.json", stem));
+        if !(body_path.exists() && meta_path.exists()) {
+            let bridge = self.repo_root.join("tools/export_target_base_cnf.py");
+            let out = Command::new("python3")
+                .arg(&bridge)
+                .arg("export")
+                .arg("--target-id")
+                .arg(target_id)
+                .arg("--cache-dir")
+                .arg(&self.specs_cache_dir)
+                .arg("--out-dir")
+                .arg(&self.base_cache_dir)
+                .arg("--branches")
+                .arg(branch_id.to_string())
+                .arg("--assume-minimal")
+                .arg(am.to_string())
+                .output()
+                .map_err(|e| format!("Failed spawning export_target_base_cnf.py: {}", e))?;
+            if !out.status.success() {
+                return Err(format!(
+                    "export_target_base_cnf.py failed for {} b{}: {}",
+                    target_id,
+                    branch_id,
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+        }
+        let data = Arc::new(BaseBranchData::load_from_files(&body_path, &meta_path)?);
+        let mut guard = self.loaded.lock().unwrap();
+        guard.insert(key, Arc::clone(&data));
+        Ok(data)
+    }
+}

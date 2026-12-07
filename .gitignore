@@ -31,6 +31,9 @@ runs/*/results/proofs/*.tar.gz
 # Lean 4 build cache
 formal/.lake/
 
+# Rust Cargo build artifacts
+crates/*/target/
+
 # LaTeX auxiliary files
 paper/*.aux
 paper/*.out

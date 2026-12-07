@@ -1,0 +1,902 @@
+use crate::types::SolverKind;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone)]
+pub struct ToolPaths {
+    pub repo_root: PathBuf,
+    pub kissat: PathBuf,
+    pub cadical: PathBuf,
+    pub drat_trim: PathBuf,
+    pub lrat_check: PathBuf,
+    pub march_cu: PathBuf,
+    pub zstd: PathBuf,
+}
+
+impl ToolPaths {
+    pub fn from_repo_root(repo_root: &Path) -> Self {
+        let zstd = if Path::new("/usr/bin/zstd").exists() {
+            PathBuf::from("/usr/bin/zstd")
+        } else {
+            PathBuf::from("zstd")
+        };
+        Self {
+            repo_root: repo_root.to_path_buf(),
+            kissat: repo_root.join("work/bin/kissat"),
+            cadical: repo_root.join("work/bin/cadical"),
+            drat_trim: repo_root.join("work/bin/drat-trim"),
+            lrat_check: repo_root.join("work/bin/lrat-check"),
+            march_cu: repo_root.join("work/bin/march_cu"),
+            zstd,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SolveStatus {
+    Sat,
+    Unsat,
+    Timeout,
+    ProofSizeCap,
+    BudgetStop,
+    CancelledSat,
+    Error(i32),
+}
+
+#[derive(Debug, Clone)]
+pub struct RawSolveResult {
+    pub status: SolveStatus,
+    pub wall_sec: f64,
+    pub solver_sec: f64,
+    pub conflicts: u64,
+    #[allow(dead_code)]
+    pub decisions: u64,
+    pub model_text: Option<String>,
+    pub proof_bytes: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProofVerifyResult {
+    pub ok: bool,
+    #[allow(dead_code)]
+    pub status: String,
+    #[allow(dead_code)]
+    pub detail: String,
+    #[allow(dead_code)]
+    pub drat_trim_sec: f64,
+    pub lrat_check_sec: f64,
+    pub zstd_sec: f64,
+    pub raw_lrat_bytes: u64,
+    pub raw_lrat_sha256: String,
+    pub lrat_zst_bytes: u64,
+    pub lrat_zst_sha256: String,
+    pub lrat_zst_path: String,
+}
+
+pub fn sha256_file(path: &Path) -> std::io::Result<String> {
+    let mut f = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{:02x}", b);
+    }
+    Ok(hex)
+}
+
+fn kill_proc_group(child: &mut Child) {
+    let pid = child.id() as libc::pid_t;
+    if pid > 0 {
+        unsafe {
+            libc::killpg(pid, libc::SIGTERM);
+        }
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(2) {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        unsafe {
+            libc::killpg(pid, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn spawn_in_new_session(cmd: &mut Command) -> std::io::Result<Child> {
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    cmd.spawn()
+}
+
+fn monitor_child(
+    child: &mut Child,
+    timeout_sec: f64,
+    deadline: Instant,
+    cancel_flag: &AtomicBool,
+    global_stop: &AtomicBool,
+    proof_path: Option<&Path>,
+    max_proof_bytes: u64,
+) -> (Option<SolveStatus>, Option<i32>) {
+    let t0 = Instant::now();
+    let hard_limit = Duration::from_secs_f64((timeout_sec + 10.0).max(2.0));
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return (None, status.code()),
+            Ok(None) => {}
+            Err(_) => {
+                kill_proc_group(child);
+                return (Some(SolveStatus::Error(-1)), None);
+            }
+        }
+        if cancel_flag.load(Ordering::Relaxed) {
+            kill_proc_group(child);
+            return (Some(SolveStatus::CancelledSat), None);
+        }
+        if global_stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            kill_proc_group(child);
+            return (Some(SolveStatus::BudgetStop), None);
+        }
+        if t0.elapsed() >= hard_limit {
+            kill_proc_group(child);
+            return (Some(SolveStatus::Timeout), None);
+        }
+        if max_proof_bytes > 0 {
+            if let Some(pp) = proof_path {
+                if let Ok(md) = fs::metadata(pp) {
+                    if md.len() > max_proof_bytes {
+                        kill_proc_group(child);
+                        return (Some(SolveStatus::ProofSizeCap), None);
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn parse_u64_after(line: &str, key: &str) -> Option<u64> {
+    let pos = line.find(key)?;
+    let rest = line[pos + key.len()..].trim_start();
+    let tok = rest.split_whitespace().next()?;
+    tok.parse::<u64>().ok()
+}
+
+fn parse_f64_after(line: &str, key: &str) -> Option<f64> {
+    let pos = line.find(key)?;
+    let rest = line[pos + key.len()..].trim_start();
+    let tok = rest.split_whitespace().next()?;
+    tok.parse::<f64>().ok()
+}
+
+fn parse_solver_stats(stdout: &str, kind: SolverKind) -> (u64, u64, Option<f64>) {
+    let mut conflicts = 0u64;
+    let mut decisions = 0u64;
+    let mut solver_sec = None;
+    for line in stdout.lines() {
+        if !line.starts_with('c') {
+            continue;
+        }
+        if let Some(v) = parse_u64_after(line, "conflicts:") {
+            conflicts = v;
+        }
+        if let Some(v) = parse_u64_after(line, "decisions:") {
+            decisions = v;
+        }
+        match kind {
+            SolverKind::Cadical => {
+                if let Some(v) = parse_f64_after(line, "total process time since initialization:") {
+                    solver_sec = Some(v);
+                }
+            }
+            SolverKind::Kissat => {
+                if let Some(v) = parse_f64_after(line, "process-time:") {
+                    solver_sec = Some(v);
+                }
+            }
+        }
+    }
+    (conflicts, decisions, solver_sec)
+}
+
+pub fn count_model_vars(stdout: &str) -> usize {
+    let mut seen: HashMap<u32, bool> = HashMap::new();
+    for line in stdout.lines() {
+        if line.starts_with("v ") || line.starts_with("v\t") {
+            for tok in line.split_whitespace().skip(1) {
+                if let Ok(lit) = tok.parse::<i32>() {
+                    if lit != 0 {
+                        seen.insert(lit.unsigned_abs(), lit > 0);
+                    }
+                }
+            }
+        }
+    }
+    seen.len()
+}
+
+fn extract_v_lines(stdout: &str) -> String {
+    let mut out = String::new();
+    for line in stdout.lines() {
+        if line.starts_with("v ") || line.starts_with("v\t") {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn ensure_complete_sat_model(
+    tools: &ToolPaths,
+    cnf_path: &Path,
+    expected_vars: usize,
+    raw_stdout: &str,
+) -> String {
+    if expected_vars == 0 || count_model_vars(raw_stdout) >= expected_vars {
+        return extract_v_lines(raw_stdout);
+    }
+    // Guard against CaDiCaL 3.1.0 witness bug (arminbiere/cadical#229):
+    // Fallback 1: Kissat full model
+    if let Ok(out) = Command::new(&tools.kissat)
+        .arg("--time=60")
+        .arg(cnf_path)
+        .output()
+    {
+        if out.status.code() == Some(10) {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            if count_model_vars(&txt) >= expected_vars {
+                return extract_v_lines(&txt);
+            }
+        }
+    }
+    // Fallback 2: CaDiCaL --compact=false --modelalllits=true
+    if let Ok(out) = Command::new(&tools.cadical)
+        .arg("--compact=false")
+        .arg("--modelalllits=true")
+        .arg("-t")
+        .arg("60")
+        .arg(cnf_path)
+        .output()
+    {
+        if out.status.code() == Some(10) {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            return extract_v_lines(&txt);
+        }
+    }
+    extract_v_lines(raw_stdout)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_solver_monitored(
+    tools: &ToolPaths,
+    kind: SolverKind,
+    extra_flags: &[String],
+    cnf_path: &Path,
+    proof_path: &Path,
+    expected_vars: usize,
+    timeout_sec: f64,
+    deadline: Instant,
+    cancel_flag: &AtomicBool,
+    global_stop: &AtomicBool,
+    max_proof_bytes: u64,
+) -> RawSolveResult {
+    let t0 = Instant::now();
+    let rem = deadline
+        .saturating_duration_since(Instant::now())
+        .as_secs_f64();
+    let eff_timeout = timeout_sec.min(rem);
+    if eff_timeout <= 0.5 {
+        return RawSolveResult {
+            status: SolveStatus::BudgetStop,
+            wall_sec: 0.0,
+            solver_sec: 0.0,
+            conflicts: 0,
+            decisions: 0,
+            model_text: None,
+            proof_bytes: 0,
+        };
+    }
+
+    let out_path = cnf_path.with_extension("sout");
+    let err_path = cnf_path.with_extension("serr");
+    let fout = match File::create(&out_path) {
+        Ok(f) => f,
+        Err(_) => {
+            return RawSolveResult {
+                status: SolveStatus::Error(-2),
+                wall_sec: 0.0,
+                solver_sec: 0.0,
+                conflicts: 0,
+                decisions: 0,
+                model_text: None,
+                proof_bytes: 0,
+            }
+        }
+    };
+    let ferr = match File::create(&err_path) {
+        Ok(f) => f,
+        Err(_) => {
+            let _ = fs::remove_file(&out_path);
+            return RawSolveResult {
+                status: SolveStatus::Error(-2),
+                wall_sec: 0.0,
+                solver_sec: 0.0,
+                conflicts: 0,
+                decisions: 0,
+                model_text: None,
+                proof_bytes: 0,
+            };
+        }
+    };
+
+    let t_int = eff_timeout.round().max(1.0) as u64;
+    let mut cmd = match kind {
+        SolverKind::Cadical => {
+            let mut c = Command::new(&tools.cadical);
+            for fl in extra_flags {
+                c.arg(fl);
+            }
+            // NON-NEGOTIABLE GUARDRAIL: always pass --modelalllits=true on CaDiCaL 3.1.0!
+            c.arg("--modelalllits=true")
+                .arg("--lrat")
+                .arg("--binary=false")
+                .arg("-t")
+                .arg(t_int.to_string())
+                .arg(cnf_path)
+                .arg(proof_path);
+            c
+        }
+        SolverKind::Kissat => {
+            let mut c = Command::new(&tools.kissat);
+            for fl in extra_flags {
+                c.arg(fl);
+            }
+            c.arg(format!("--time={}", t_int))
+                .arg(cnf_path)
+                .arg(proof_path);
+            c
+        }
+    };
+    cmd.stdout(Stdio::from(fout)).stderr(Stdio::from(ferr));
+
+    let mut child = match spawn_in_new_session(&mut cmd) {
+        Ok(ch) => ch,
+        Err(_) => {
+            let _ = fs::remove_file(&out_path);
+            let _ = fs::remove_file(&err_path);
+            return RawSolveResult {
+                status: SolveStatus::Error(-3),
+                wall_sec: 0.0,
+                solver_sec: 0.0,
+                conflicts: 0,
+                decisions: 0,
+                model_text: None,
+                proof_bytes: 0,
+            };
+        }
+    };
+
+    let (stop_opt, code_opt) = monitor_child(
+        &mut child,
+        eff_timeout,
+        deadline,
+        cancel_flag,
+        global_stop,
+        Some(proof_path),
+        max_proof_bytes,
+    );
+
+    let wall_sec = t0.elapsed().as_secs_f64();
+    let stdout_txt = fs::read_to_string(&out_path).unwrap_or_default();
+    let _ = fs::remove_file(&out_path);
+    let _ = fs::remove_file(&err_path);
+
+    let (conflicts, decisions, parsed_sec) = parse_solver_stats(&stdout_txt, kind);
+    let solver_sec = parsed_sec.unwrap_or(wall_sec);
+    let proof_bytes = fs::metadata(proof_path).map(|m| m.len()).unwrap_or(0);
+
+    if let Some(st) = stop_opt {
+        return RawSolveResult {
+            status: st,
+            wall_sec,
+            solver_sec,
+            conflicts,
+            decisions,
+            model_text: None,
+            proof_bytes,
+        };
+    }
+
+    match code_opt {
+        Some(10) => {
+            let model_text = ensure_complete_sat_model(tools, cnf_path, expected_vars, &stdout_txt);
+            RawSolveResult {
+                status: SolveStatus::Sat,
+                wall_sec,
+                solver_sec,
+                conflicts,
+                decisions,
+                model_text: Some(model_text),
+                proof_bytes,
+            }
+        }
+        Some(20) => RawSolveResult {
+            status: SolveStatus::Unsat,
+            wall_sec,
+            solver_sec,
+            conflicts,
+            decisions,
+            model_text: None,
+            proof_bytes,
+        },
+        Some(0) => {
+            let st = if Instant::now() + Duration::from_secs(2) >= deadline {
+                SolveStatus::BudgetStop
+            } else {
+                SolveStatus::Timeout
+            };
+            RawSolveResult {
+                status: st,
+                wall_sec,
+                solver_sec,
+                conflicts,
+                decisions,
+                model_text: None,
+                proof_bytes,
+            }
+        }
+        Some(rc) => RawSolveResult {
+            status: SolveStatus::Error(rc),
+            wall_sec,
+            solver_sec,
+            conflicts,
+            decisions,
+            model_text: None,
+            proof_bytes,
+        },
+        None => RawSolveResult {
+            status: SolveStatus::Error(-9),
+            wall_sec,
+            solver_sec,
+            conflicts,
+            decisions,
+            model_text: None,
+            proof_bytes,
+        },
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_drat_trim(
+    tools: &ToolPaths,
+    cnf_path: &Path,
+    drat_path: &Path,
+    lrat_path: &Path,
+    timeout_sec: f64,
+    deadline: Instant,
+    cancel_flag: &AtomicBool,
+    global_stop: &AtomicBool,
+    max_raw_lrat_bytes: u64,
+) -> (String, f64, String) {
+    let t0 = Instant::now();
+    let rem = deadline
+        .saturating_duration_since(Instant::now())
+        .as_secs_f64();
+    let eff = timeout_sec.min(rem);
+    if eff <= 2.0 {
+        let _ = fs::remove_file(drat_path);
+        return ("BUDGET_STOP".to_string(), 0.0, "deadline".to_string());
+    }
+
+    let out_p = cnf_path.with_extension("dtout");
+    let err_p = cnf_path.with_extension("dterr");
+    let fout = match File::create(&out_p) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = fs::remove_file(drat_path);
+            return ("DRAT_TRIM_FAILED".to_string(), 0.0, e.to_string());
+        }
+    };
+    let ferr = match File::create(&err_p) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = fs::remove_file(&out_p);
+            let _ = fs::remove_file(drat_path);
+            return ("DRAT_TRIM_FAILED".to_string(), 0.0, e.to_string());
+        }
+    };
+
+    let mut cmd = Command::new(&tools.drat_trim);
+    cmd.arg(cnf_path)
+        .arg(drat_path)
+        .arg("-L")
+        .arg(lrat_path)
+        .arg("-t")
+        .arg((eff.round().max(10.0) as u64).to_string())
+        .stdout(Stdio::from(fout))
+        .stderr(Stdio::from(ferr));
+
+    let mut child = match spawn_in_new_session(&mut cmd) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = fs::remove_file(&out_p);
+            let _ = fs::remove_file(&err_p);
+            let _ = fs::remove_file(drat_path);
+            return ("DRAT_TRIM_FAILED".to_string(), 0.0, e.to_string());
+        }
+    };
+
+    let (stop_opt, code_opt) = monitor_child(
+        &mut child,
+        eff,
+        deadline,
+        cancel_flag,
+        global_stop,
+        Some(lrat_path),
+        max_raw_lrat_bytes,
+    );
+    let sec = t0.elapsed().as_secs_f64();
+    let mut txt = fs::read_to_string(&out_p).unwrap_or_default();
+    txt.push_str(&fs::read_to_string(&err_p).unwrap_or_default());
+    let _ = fs::remove_file(&out_p);
+    let _ = fs::remove_file(&err_p);
+    let _ = fs::remove_file(drat_path);
+
+    if let Some(st) = stop_opt {
+        let _ = fs::remove_file(lrat_path);
+        let label = match st {
+            SolveStatus::CancelledSat => "CANCELLED_SAT",
+            SolveStatus::BudgetStop => "BUDGET_STOP",
+            SolveStatus::ProofSizeCap => "DRAT_TRIM_SIZE_CAP",
+            _ => "DRAT_TRIM_TIMEOUT",
+        };
+        return (label.to_string(), sec, label.to_string());
+    }
+
+    let ok = code_opt == Some(0)
+        && txt.contains("VERIFIED")
+        && fs::metadata(lrat_path).map(|m| m.len() > 0).unwrap_or(false);
+    if !ok {
+        let _ = fs::remove_file(lrat_path);
+        let snippet: String = txt.trim().chars().take(200).collect();
+        return (
+            "DRAT_TRIM_FAILED".to_string(),
+            sec,
+            format!("rc={:?}:{}", code_opt, snippet),
+        );
+    }
+    ("OK".to_string(), sec, String::new())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn verify_and_compress_lrat(
+    tools: &ToolPaths,
+    cnf_path: &Path,
+    lrat_path: &Path,
+    dest_zst_path: Option<&Path>,
+    archive_lrat: bool,
+    timeout_sec: f64,
+    deadline: Instant,
+    cancel_flag: &AtomicBool,
+    global_stop: &AtomicBool,
+) -> ProofVerifyResult {
+    let t_chk = Instant::now();
+    let out_p = cnf_path.with_extension("lcout");
+    let err_p = cnf_path.with_extension("lcerr");
+    let fout = match File::create(&out_p) {
+        Ok(f) => f,
+        Err(e) => {
+            return ProofVerifyResult {
+                ok: false,
+                status: "LRAT_CHECK_FAILED".to_string(),
+                detail: e.to_string(),
+                drat_trim_sec: 0.0,
+                lrat_check_sec: 0.0,
+                zstd_sec: 0.0,
+                raw_lrat_bytes: 0,
+                raw_lrat_sha256: String::new(),
+                lrat_zst_bytes: 0,
+                lrat_zst_sha256: String::new(),
+                lrat_zst_path: String::new(),
+            };
+        }
+    };
+    let ferr = match File::create(&err_p) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = fs::remove_file(&out_p);
+            return ProofVerifyResult {
+                ok: false,
+                status: "LRAT_CHECK_FAILED".to_string(),
+                detail: e.to_string(),
+                drat_trim_sec: 0.0,
+                lrat_check_sec: 0.0,
+                zstd_sec: 0.0,
+                raw_lrat_bytes: 0,
+                raw_lrat_sha256: String::new(),
+                lrat_zst_bytes: 0,
+                lrat_zst_sha256: String::new(),
+                lrat_zst_path: String::new(),
+            };
+        }
+    };
+
+    let mut cmd = Command::new(&tools.lrat_check);
+    cmd.arg(cnf_path)
+        .arg(lrat_path)
+        .stdout(Stdio::from(fout))
+        .stderr(Stdio::from(ferr));
+
+    let mut child = match spawn_in_new_session(&mut cmd) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = fs::remove_file(&out_p);
+            let _ = fs::remove_file(&err_p);
+            return ProofVerifyResult {
+                ok: false,
+                status: "LRAT_CHECK_FAILED".to_string(),
+                detail: e.to_string(),
+                drat_trim_sec: 0.0,
+                lrat_check_sec: 0.0,
+                zstd_sec: 0.0,
+                raw_lrat_bytes: 0,
+                raw_lrat_sha256: String::new(),
+                lrat_zst_bytes: 0,
+                lrat_zst_sha256: String::new(),
+                lrat_zst_path: String::new(),
+            };
+        }
+    };
+
+    let (stop_opt, code_opt) = monitor_child(
+        &mut child,
+        timeout_sec.max(120.0),
+        deadline,
+        cancel_flag,
+        global_stop,
+        None,
+        0,
+    );
+    let chk_sec = t_chk.elapsed().as_secs_f64();
+    let mut txt = fs::read_to_string(&out_p).unwrap_or_default();
+    txt.push_str(&fs::read_to_string(&err_p).unwrap_or_default());
+    let _ = fs::remove_file(&out_p);
+    let _ = fs::remove_file(&err_p);
+
+    if stop_opt.is_some() || code_opt != Some(0) || !txt.contains("VERIFIED") {
+        let snippet: String = txt.trim().chars().take(240).collect();
+        return ProofVerifyResult {
+            ok: false,
+            status: "LRAT_CHECK_FAILED".to_string(),
+            detail: format!("stop={:?}, rc={:?}: {}", stop_opt, code_opt, snippet),
+            drat_trim_sec: 0.0,
+            lrat_check_sec: chk_sec,
+            zstd_sec: 0.0,
+            raw_lrat_bytes: 0,
+            raw_lrat_sha256: String::new(),
+            lrat_zst_bytes: 0,
+            lrat_zst_sha256: String::new(),
+            lrat_zst_path: String::new(),
+        };
+    }
+
+    let raw_bytes = fs::metadata(lrat_path).map(|m| m.len()).unwrap_or(0);
+    let raw_sha = sha256_file(lrat_path).unwrap_or_default();
+
+    let mut zst_bytes = 0u64;
+    let mut zst_sha = String::new();
+    let mut zst_sec = 0.0;
+    let mut zst_rel = String::new();
+
+    if archive_lrat {
+        if let Some(dest) = dest_zst_path {
+            if let Some(parent) = dest.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let tmp_zst = dest.with_extension("lrat.zst.tmp");
+            let tz = Instant::now();
+            let z_ok = Command::new(&tools.zstd)
+                .arg("-3")
+                .arg("-f")
+                .arg("-q")
+                .arg(lrat_path)
+                .arg("-o")
+                .arg(&tmp_zst)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            zst_sec = tz.elapsed().as_secs_f64();
+            if z_ok && fs::rename(&tmp_zst, dest).is_ok() {
+                zst_bytes = fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+                zst_sha = sha256_file(dest).unwrap_or_default();
+                zst_rel = dest
+                    .strip_prefix(&tools.repo_root)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|_| dest.display().to_string());
+            } else {
+                let _ = fs::remove_file(&tmp_zst);
+            }
+        }
+    }
+
+    ProofVerifyResult {
+        ok: true,
+        status: "VERIFIED".to_string(),
+        detail: String::new(),
+        drat_trim_sec: 0.0,
+        lrat_check_sec: chk_sec,
+        zstd_sec: zst_sec,
+        raw_lrat_bytes: raw_bytes,
+        raw_lrat_sha256: raw_sha,
+        lrat_zst_bytes: zst_bytes,
+        lrat_zst_sha256: zst_sha,
+        lrat_zst_path: zst_rel,
+    }
+}
+
+pub fn run_march_cu(
+    tools: &ToolPaths,
+    cnf_path: &Path,
+    cubes_path: &Path,
+    depth: usize,
+    timeout_sec: f64,
+) -> (bool, Vec<Vec<i32>>, f64) {
+    let t0 = Instant::now();
+    let _ = fs::remove_file(cubes_path);
+    let mut cmd = Command::new(&tools.march_cu);
+    cmd.arg(cnf_path)
+        .arg("-d")
+        .arg(depth.to_string())
+        .arg("-o")
+        .arg(cubes_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+    let mut child = match spawn_in_new_session(&mut cmd) {
+        Ok(c) => c,
+        Err(_) => return (false, Vec::new(), t0.elapsed().as_secs_f64()),
+    };
+    let dummy_false = AtomicBool::new(false);
+    let deadline = Instant::now() + Duration::from_secs_f64(timeout_sec);
+    let (stop_opt, _) = monitor_child(
+        &mut child,
+        timeout_sec,
+        deadline,
+        &dummy_false,
+        &dummy_false,
+        None,
+        0,
+    );
+    let sec = t0.elapsed().as_secs_f64();
+    if stop_opt.is_some() || !cubes_path.exists() {
+        let _ = fs::remove_file(cubes_path);
+        return (false, Vec::new(), sec);
+    }
+
+    let mut cubes = Vec::new();
+    if let Ok(f) = File::open(cubes_path) {
+        let reader = BufReader::new(f);
+        for line in reader.lines().map_while(Result::ok) {
+            let s = line.trim();
+            if !s.starts_with("a ") {
+                continue;
+            }
+            let mut lits = Vec::new();
+            for tok in s.split_whitespace().skip(1) {
+                if let Ok(v) = tok.parse::<i32>() {
+                    if v == 0 {
+                        break;
+                    }
+                    lits.push(v);
+                }
+            }
+            if !lits.is_empty() {
+                cubes.push(lits);
+            }
+        }
+    }
+    let _ = fs::remove_file(cubes_path);
+    let ok = cubes.len() >= 2;
+    (ok, cubes, sec)
+}
+
+pub fn generate_tautology_cubes(vars: &[i32]) -> Vec<Vec<i32>> {
+    let k = vars.len().min(3);
+    if k == 0 {
+        return Vec::new();
+    }
+    let mut cubes = Vec::with_capacity(1 << k);
+    for mask in 0..(1usize << k) {
+        let mut c = Vec::with_capacity(k);
+        for (i, &v) in vars[..k].iter().enumerate() {
+            if (mask & (1 << i)) != 0 {
+                c.push(v);
+            } else {
+                c.push(-v);
+            }
+        }
+        cubes.push(c);
+    }
+    cubes
+}
+
+pub fn verify_sat_via_python(
+    tools: &ToolPaths,
+    target_id: &str,
+    branch_id: usize,
+    assume_minimal: bool,
+    specs_cache_dir: &Path,
+    branch_tag: &str,
+    witness_dir: &Path,
+    tmp_dir: &Path,
+    model_text: &str,
+) -> Result<String, String> {
+    let model_path = tmp_dir.join(format!("sat_model_{}_{}.txt", std::process::id(), branch_tag));
+    {
+        let mut f = File::create(&model_path)
+            .map_err(|e| format!("Failed creating model file: {}", e))?;
+        f.write_all(model_text.as_bytes())
+            .map_err(|e| format!("Failed writing model file: {}", e))?;
+    }
+    let bridge = tools.repo_root.join("tools/export_target_base_cnf.py");
+    let out = Command::new("python3")
+        .arg(&bridge)
+        .arg("verify-sat")
+        .arg("--target-id")
+        .arg(target_id)
+        .arg("--branch-id")
+        .arg(branch_id.to_string())
+        .arg("--assume-minimal")
+        .arg(if assume_minimal { "1" } else { "0" })
+        .arg("--cache-dir")
+        .arg(specs_cache_dir)
+        .arg("--model-file")
+        .arg(&model_path)
+        .arg("--branch-tag")
+        .arg(branch_tag)
+        .arg("--witness-dir")
+        .arg(witness_dir)
+        .output()
+        .map_err(|e| format!("Failed spawning verify-sat: {}", e))?;
+    let _ = fs::remove_file(&model_path);
+
+    if !out.status.success() {
+        return Err(format!(
+            "SAT witness verification FAILED: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    let stdout_txt = String::from_utf8_lossy(&out.stdout);
+    let val: serde_json::Value = serde_json::from_str(stdout_txt.trim())
+        .map_err(|e| format!("Invalid verify-sat JSON '{}': {}", stdout_txt.trim(), e))?;
+    if !val.get("verified").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return Err("verify-sat returned verified=false".to_string());
+    }
+    Ok(val
+        .get("witness_file")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string())
+}

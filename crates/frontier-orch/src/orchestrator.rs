@@ -1,0 +1,2195 @@
+use crate::cnf::BaseCnfCache;
+use crate::controller::{AdaptiveController, LeafOutcome};
+use crate::features::N_TOTAL_FEATURES;
+use crate::solver::{
+    generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored,
+    verify_and_compress_lrat, verify_sat_via_python, SolveStatus, ToolPaths,
+};
+use crate::types::{
+    append_jsonl, atomic_write_json, sort_pending_specs, utc_now_iso, ArmDecision, CampaignState,
+    ControllerMode, LeafSpec, RecubeTreeEdge, SolverKind, TargetState, VerifiedRecord,
+};
+use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+static GLOBAL_STOP_SIG: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn handle_signal(_sig: libc::c_int) {
+    GLOBAL_STOP_SIG.store(true, Ordering::SeqCst);
+}
+
+fn install_signal_handlers() {
+    GLOBAL_STOP_SIG.store(false, Ordering::SeqCst);
+    unsafe {
+        libc::signal(
+            libc::SIGTERM,
+            handle_signal as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            handle_signal as *const () as libc::sighandler_t,
+        );
+    }
+}
+
+pub fn free_gb(path: &Path) -> f64 {
+    let _ = fs::create_dir_all(path);
+    let Ok(cstr) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) else {
+        return 100.0;
+    };
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::statvfs(cstr.as_ptr(), &mut st) };
+    if rc != 0 {
+        return 100.0;
+    }
+    let bytes = (st.f_bavail as f64) * (st.f_frsize as f64);
+    ((bytes / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0
+}
+
+pub fn dir_size_bytes(path: &Path) -> u64 {
+    if !path.exists() {
+        return 0;
+    }
+    let mut total = 0u64;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(cur) = stack.pop() {
+        if let Ok(rd) = fs::read_dir(&cur) {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if let Ok(md) = ent.metadata() {
+                    if md.is_dir() {
+                        stack.push(p);
+                    } else {
+                        total += md.len();
+                    }
+                }
+            }
+        }
+    }
+    total
+}
+
+fn enforce_lrat_archive_budget(
+    repo_root: &Path,
+    lrat_dir: &Path,
+    max_archive_gb: f64,
+    run_dir: &Path,
+    protected_targets: &HashSet<String>,
+) -> (usize, f64) {
+    if max_archive_gb <= 0.0 || !lrat_dir.exists() {
+        return (0, 0.0);
+    }
+    let max_bytes = (max_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64;
+    let target_bytes = ((max_bytes as f64) * 0.85) as u64;
+
+    let mut entries: Vec<(u64, bool, PathBuf)> = Vec::new();
+    let mut total = 0u64;
+    let mut stack = vec![lrat_dir.to_path_buf()];
+    while let Some(cur) = stack.pop() {
+        let is_prot = cur
+            .strip_prefix(lrat_dir)
+            .ok()
+            .and_then(|r| r.components().next())
+            .and_then(|c| c.as_os_str().to_str())
+            .map(|t| protected_targets.contains(t))
+            .unwrap_or(false);
+        if let Ok(rd) = fs::read_dir(&cur) {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if let Ok(md) = ent.metadata() {
+                    if md.is_dir() {
+                        stack.push(p);
+                    } else if p.to_string_lossy().ends_with(".lrat.zst") {
+                        let sz = md.len();
+                        total += sz;
+                        let is_ref = p.to_string_lossy().ends_with("_ref.lrat.zst");
+                        entries.push((sz, is_ref || is_prot, p));
+                    }
+                }
+            }
+        }
+    }
+    if total <= max_bytes {
+        return (0, 0.0);
+    }
+    entries.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)));
+    let mut pruned = 0usize;
+    let mut freed = 0u64;
+    let prune_log = run_dir.join("pruned_lrat_archives.jsonl");
+    for (sz, keep, p) in entries {
+        if total <= target_bytes {
+            break;
+        }
+        if keep {
+            continue;
+        }
+        if fs::remove_file(&p).is_ok() {
+            total = total.saturating_sub(sz);
+            freed += sz;
+            pruned += 1;
+            let rel = p
+                .strip_prefix(repo_root)
+                .map(|r| r.display().to_string())
+                .unwrap_or_else(|_| p.display().to_string());
+            let _ = append_jsonl(
+                &prune_log,
+                &json!({"path": rel, "bytes": sz, "ts": utc_now_iso()}),
+            );
+        }
+    }
+    (pruned, ((freed as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0)
+}
+
+#[derive(Debug, Clone)]
+pub struct RunConfig {
+    pub repo_root: PathBuf,
+    pub run_dir: PathBuf,
+    pub lrat_dir: PathBuf,
+    pub witness_dir: PathBuf,
+    pub tmp_dir: PathBuf,
+    pub specs_cache_dir: PathBuf,
+    pub base_cache_dir: PathBuf,
+    pub targets: Vec<String>,
+    pub workers: usize,
+    pub verify_workers: usize,
+    pub wall_budget_sec: f64,
+    pub disk_min_gb: f64,
+    pub ss3_timeout: f64,
+    pub hard_timeout: f64,
+    pub drat_trim_timeout: f64,
+    pub max_raw_lrat_gb: f64,
+    pub max_rec_level: usize,
+    pub recube_depth: usize,
+    pub status_interval: f64,
+    pub state_interval: f64,
+    pub archive_lrat: bool,
+    pub max_lrat_archive_gb: f64,
+    pub solver: String,
+    pub controller_mode: ControllerMode,
+    pub controller_refit_interval: f64,
+    pub controller_explore_workers: usize,
+}
+
+struct SolveJob {
+    job_id: u64,
+    spec: LeafSpec,
+    q: u32,
+    decision: ArmDecision,
+    features: [f64; N_TOTAL_FEATURES],
+    archive_lrat: bool,
+    cancel_flag: Arc<AtomicBool>,
+    paired_base_cpu: Option<f64>,
+    paired_base_arm: Option<String>,
+}
+
+struct VerifyJob {
+    job_id: u64,
+    spec: LeafSpec,
+    q: u32,
+    decision: ArmDecision,
+    features: [f64; N_TOTAL_FEATURES],
+    cnf_path: PathBuf,
+    proof_path: PathBuf,
+    lrat_path: PathBuf,
+    dest_zst_path: PathBuf,
+    archive_lrat: bool,
+    n_vars: usize,
+    solve_cpu_sec: f64,
+    solve_wall_sec: f64,
+    conflicts: u64,
+    cancel_flag: Arc<AtomicBool>,
+    t0: Instant,
+}
+
+enum CompletedEvent {
+    Unsat {
+        job_id: u64,
+        spec: LeafSpec,
+        q: u32,
+        decision: ArmDecision,
+        features: [f64; N_TOTAL_FEATURES],
+        solver_label: String,
+        conflicts: u64,
+        solve_cpu_sec: f64,
+        drat_trim_sec: f64,
+        lrat_check_sec: f64,
+        zstd_sec: f64,
+        wall_sec: f64,
+        raw_lrat_bytes: u64,
+        raw_lrat_sha256: String,
+        lrat_zst_bytes: u64,
+        lrat_zst_sha256: String,
+        lrat_zst_path: String,
+        fallback_triggered: bool,
+        paired_base_cpu: Option<f64>,
+        paired_base_arm: Option<String>,
+    },
+    Sat {
+        job_id: u64,
+        spec: LeafSpec,
+        q: u32,
+        decision: ArmDecision,
+        features: [f64; N_TOTAL_FEATURES],
+        conflicts: u64,
+        cpu_sec: f64,
+        wall_sec: f64,
+        witness_file: String,
+        paired_base_cpu: Option<f64>,
+        paired_base_arm: Option<String>,
+    },
+    Recubed {
+        job_id: u64,
+        spec: LeafSpec,
+        q: u32,
+        decision: ArmDecision,
+        features: [f64; N_TOTAL_FEATURES],
+        reason: String,
+        used_fallback_cubes: bool,
+        cubes: Vec<Vec<i32>>,
+        ref_tag: String,
+        ref_verified: Option<VerifiedRecord>,
+        child_tags: Vec<String>,
+        children: Vec<LeafSpec>,
+        conflicts: u64,
+        solve_cpu_sec: f64,
+        total_cpu_sec: f64,
+    },
+    NonTerminal {
+        job_id: u64,
+        spec: LeafSpec,
+        q: u32,
+        decision: ArmDecision,
+        features: [f64; N_TOTAL_FEATURES],
+        status: String,
+        conflicts: u64,
+        cpu_sec: f64,
+        fallback_triggered: bool,
+        paired_base_cpu: Option<f64>,
+        paired_base_arm: Option<String>,
+    },
+}
+
+fn solver_label_for(decision: &ArmDecision, fell_back: bool) -> String {
+    if fell_back {
+        return "cadical-3.1.0-unsat-fallback".to_string();
+    }
+    match decision.solver {
+        SolverKind::Kissat => format!("kissat-4.0.4:{}", decision.arm_id),
+        SolverKind::Cadical => format!("cadical-3.1.0:{}", decision.arm_id),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_recube_inline(
+    tools: &ToolPaths,
+    bd: &crate::cnf::BaseBranchData,
+    cfg: &RunConfig,
+    job: &SolveJob,
+    cnf_path: &Path,
+    reason: &str,
+    solve_cpu: f64,
+    conflicts: u64,
+    deadline: Instant,
+    global_stop: &AtomicBool,
+    max_raw_bytes: u64,
+) -> CompletedEvent {
+    let pid_tag = format!(
+        "r{}_{}_{}",
+        std::process::id(),
+        job.job_id,
+        job.spec.branch_tag
+    );
+    let cubes_path = cfg.tmp_dir.join(format!("{}.cubes", pid_tag));
+    let ref_cnf_path = cfg.tmp_dir.join(format!("{}_ref.cnf", pid_tag));
+    let ref_lrat_path = cfg.tmp_dir.join(format!("{}_ref.lrat", pid_tag));
+
+    let (ok_mc, mut cubes, mc_sec) =
+        run_march_cu(tools, cnf_path, &cubes_path, job.decision.recube_depth, 15.0);
+    let used_fallback = !ok_mc || cubes.len() < 2;
+    if used_fallback {
+        let used: HashSet<i32> = job.spec.cube_lits.iter().map(|x| x.abs()).collect();
+        let cands: Vec<i32> = bd
+            .meta
+            .layout
+            .fallback_cand_vars
+            .iter()
+            .copied()
+            .filter(|v| !used.contains(v))
+            .take(job.decision.recube_depth.clamp(2, 3))
+            .collect();
+        cubes = generate_tautology_cubes(&cands);
+    }
+
+    let next_lvl = job.spec.rec_level + 1;
+    let ref_tag = format!("{}_R{}_ref", job.spec.branch_tag, next_lvl);
+    let ref_extra: Vec<Vec<i32>> = cubes
+        .iter()
+        .map(|c| c.iter().map(|&l| -l).collect())
+        .collect();
+    let (n_vars_ref, _) = bd
+        .write_leaf_cnf(&ref_cnf_path, &job.spec.cube_lits, &ref_extra)
+        .unwrap_or((bd.meta.n_vars, 0));
+
+    let ref_timeout = deadline
+        .saturating_duration_since(Instant::now())
+        .as_secs_f64()
+        .sub_clamped(5.0)
+        .clamp(30.0, 90.0);
+    let ref_raw = run_solver_monitored(
+        tools,
+        SolverKind::Cadical,
+        &["--unsat".to_string()],
+        &ref_cnf_path,
+        &ref_lrat_path,
+        n_vars_ref,
+        ref_timeout,
+        deadline,
+        &job.cancel_flag,
+        global_stop,
+        max_raw_bytes,
+    );
+
+    if ref_raw.status == SolveStatus::Sat {
+        if let Some(ref model_txt) = ref_raw.model_text {
+            if let Ok(w_file) = verify_sat_via_python(
+                tools,
+                &job.spec.target_id,
+                job.spec.branch_id,
+                job.spec.assume_minimal,
+                &cfg.specs_cache_dir,
+                &ref_tag,
+                &cfg.witness_dir,
+                &cfg.tmp_dir,
+                model_txt,
+            ) {
+                job.cancel_flag.store(true, Ordering::SeqCst);
+                let _ = fs::remove_file(&ref_cnf_path);
+                let _ = fs::remove_file(&ref_lrat_path);
+                let _ = fs::remove_file(cnf_path);
+                return CompletedEvent::Sat {
+                    job_id: job.job_id,
+                    spec: LeafSpec {
+                        branch_tag: ref_tag,
+                        is_refutation: true,
+                        rec_level: next_lvl,
+                        ..job.spec.clone()
+                    },
+                    q: job.q,
+                    decision: job.decision.clone(),
+                    features: job.features,
+                    conflicts: conflicts + ref_raw.conflicts,
+                    cpu_sec: solve_cpu + mc_sec + ref_raw.solver_sec,
+                    wall_sec: solve_cpu + mc_sec + ref_raw.wall_sec,
+                    witness_file: w_file,
+                    paired_base_cpu: None,
+                    paired_base_arm: None,
+                };
+            }
+        }
+    }
+
+    let mut ref_verified: Option<VerifiedRecord> = None;
+    let mut children: Vec<LeafSpec> = Vec::with_capacity(cubes.len() + 1);
+    let mut ref_cpu = ref_raw.solver_sec;
+
+    if ref_raw.status == SolveStatus::Unsat {
+        let dest_ref_zst = cfg
+            .lrat_dir
+            .join(&job.spec.target_id)
+            .join(format!("{}.lrat.zst", ref_tag));
+        let ver = verify_and_compress_lrat(
+            tools,
+            &ref_cnf_path,
+            &ref_lrat_path,
+            Some(&dest_ref_zst),
+            cfg.archive_lrat,
+            ref_timeout,
+            deadline,
+            &job.cancel_flag,
+            global_stop,
+        );
+        if ver.ok {
+            ref_cpu += ver.lrat_check_sec + ver.zstd_sec;
+            ref_verified = Some(VerifiedRecord {
+                branch_tag: ref_tag.clone(),
+                branch_id: job.spec.branch_id,
+                is_refutation: true,
+                rec_level: next_lvl,
+                solver: "cadical-3.1.0-unsat".to_string(),
+                drat_trim_sec: 0.0,
+                conflicts: ref_raw.conflicts,
+                cpu_sec: (ref_cpu * 1000.0).round() / 1000.0,
+                wall_sec: (ref_cpu * 1000.0).round() / 1000.0,
+                raw_lrat_bytes: ver.raw_lrat_bytes,
+                raw_lrat_sha256: ver.raw_lrat_sha256,
+                lrat_zst_bytes: ver.lrat_zst_bytes,
+                lrat_zst_sha256: ver.lrat_zst_sha256,
+                lrat_zst_path: ver.lrat_zst_path,
+                lrat_verified: true,
+                ts: utc_now_iso(),
+                arm_id: Some("cadical_unsat".to_string()),
+            });
+        }
+    }
+
+    if ref_verified.is_none() {
+        children.push(LeafSpec {
+            target_id: job.spec.target_id.clone(),
+            branch_id: job.spec.branch_id,
+            branch_tag: ref_tag.clone(),
+            a_orbit_idx: job.spec.a_orbit_idx,
+            b_orbit_idx: job.spec.b_orbit_idx,
+            assume_minimal: job.spec.assume_minimal,
+            is_refutation: true,
+            refute_cubes: cubes.clone(),
+            rec_level: next_lvl,
+            cube_lits: job.spec.cube_lits.clone(),
+        });
+    }
+
+    let mut child_tags = Vec::with_capacity(cubes.len());
+    for (ci, cl) in cubes.iter().enumerate() {
+        let ctag = format!("{}_R{}_c{:03}", job.spec.branch_tag, next_lvl, ci);
+        child_tags.push(ctag.clone());
+        let mut comb = job.spec.cube_lits.clone();
+        comb.extend_from_slice(cl);
+        children.push(LeafSpec {
+            target_id: job.spec.target_id.clone(),
+            branch_id: job.spec.branch_id,
+            branch_tag: ctag,
+            a_orbit_idx: job.spec.a_orbit_idx,
+            b_orbit_idx: job.spec.b_orbit_idx,
+            assume_minimal: job.spec.assume_minimal,
+            is_refutation: false,
+            refute_cubes: Vec::new(),
+            rec_level: next_lvl,
+            cube_lits: comb,
+        });
+    }
+
+    let _ = fs::remove_file(&ref_cnf_path);
+    let _ = fs::remove_file(&ref_lrat_path);
+    let _ = fs::remove_file(&cubes_path);
+    let _ = fs::remove_file(cnf_path);
+
+    CompletedEvent::Recubed {
+        job_id: job.job_id,
+        spec: job.spec.clone(),
+        q: job.q,
+        decision: job.decision.clone(),
+        features: job.features,
+        reason: reason.to_string(),
+        used_fallback_cubes: used_fallback,
+        cubes,
+        ref_tag,
+        ref_verified,
+        child_tags,
+        children,
+        conflicts: conflicts + ref_raw.conflicts,
+        solve_cpu_sec: solve_cpu,
+        total_cpu_sec: solve_cpu + mc_sec + ref_cpu,
+    }
+}
+
+trait SubClamped {
+    fn sub_clamped(self, rhs: f64) -> f64;
+}
+impl SubClamped for f64 {
+    fn sub_clamped(self, rhs: f64) -> f64 {
+        (self - rhs).max(0.0)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn solve_worker_loop(
+    rx_solve: Receiver<SolveJob>,
+    tx_verify: Sender<VerifyJob>,
+    tx_done: Sender<CompletedEvent>,
+    tools: ToolPaths,
+    cache: Arc<BaseCnfCache>,
+    cfg: Arc<RunConfig>,
+    deadline: Instant,
+    global_stop: Arc<AtomicBool>,
+) {
+    let max_raw_bytes = (cfg.max_raw_lrat_gb * (1024.0 * 1024.0 * 1024.0)) as u64;
+
+    while let Ok(job) = rx_solve.recv() {
+        let t0 = Instant::now();
+        if job.cancel_flag.load(Ordering::Relaxed) {
+            let _ = tx_done.send(CompletedEvent::NonTerminal {
+                job_id: job.job_id,
+                spec: job.spec,
+                q: job.q,
+                decision: job.decision,
+                features: job.features,
+                status: "CANCELLED_SAT".to_string(),
+                conflicts: 0,
+                cpu_sec: 0.0,
+                fallback_triggered: false,
+                paired_base_cpu: job.paired_base_cpu,
+                paired_base_arm: job.paired_base_arm,
+            });
+            continue;
+        }
+
+        let bd = match cache.get(
+            &job.spec.target_id,
+            job.spec.branch_id,
+            job.spec.assume_minimal,
+        ) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("[SOLVE_ERR] {}: {}", job.spec.branch_tag, e);
+                let _ = tx_done.send(CompletedEvent::NonTerminal {
+                    job_id: job.job_id,
+                    spec: job.spec,
+                    q: job.q,
+                    decision: job.decision,
+                    features: job.features,
+                    status: "CACHE_ERR".to_string(),
+                    conflicts: 0,
+                    cpu_sec: 0.0,
+                    fallback_triggered: true,
+                    paired_base_cpu: job.paired_base_cpu,
+                    paired_base_arm: job.paired_base_arm,
+                });
+                continue;
+            }
+        };
+
+        let stem = format!(
+            "j{}_{}_{}",
+            job.job_id,
+            if job.decision.is_explore { "exp" } else { "run" },
+            job.spec.branch_tag
+        );
+        let cnf_path = cfg.tmp_dir.join(format!("{}.cnf", stem));
+        let proof_ext = match job.decision.solver {
+            SolverKind::Kissat => "drat",
+            SolverKind::Cadical => "lrat",
+        };
+        let proof_path = cfg.tmp_dir.join(format!("{}.{}", stem, proof_ext));
+        let lrat_path = cfg.tmp_dir.join(format!("{}.lrat", stem));
+
+        let ref_extra: Vec<Vec<i32>> = if job.spec.is_refutation {
+            job.spec
+                .refute_cubes
+                .iter()
+                .map(|c| c.iter().map(|&l| -l).collect())
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        let (n_vars, _) = match bd.write_leaf_cnf(&cnf_path, &job.spec.cube_lits, &ref_extra) {
+            Ok(x) => x,
+            Err(_) => {
+                let _ = tx_done.send(CompletedEvent::NonTerminal {
+                    job_id: job.job_id,
+                    spec: job.spec,
+                    q: job.q,
+                    decision: job.decision,
+                    features: job.features,
+                    status: "WRITE_ERR".to_string(),
+                    conflicts: 0,
+                    cpu_sec: 0.0,
+                    fallback_triggered: true,
+                    paired_base_cpu: job.paired_base_cpu,
+                    paired_base_arm: job.paired_base_arm,
+                });
+                continue;
+            }
+        };
+
+        // Guarded early_recube (only when controller proved safe & enabled)
+        if job.decision.early_recube && !job.decision.is_explore && !job.spec.is_refutation {
+            let ev = execute_recube_inline(
+                &tools,
+                &bd,
+                &cfg,
+                &job,
+                &cnf_path,
+                "EARLY_RECUBE",
+                0.0,
+                0,
+                deadline,
+                &global_stop,
+                max_raw_bytes,
+            );
+            let _ = tx_done.send(ev);
+            continue;
+        }
+
+        let raw = run_solver_monitored(
+            &tools,
+            job.decision.solver,
+            &job.decision.extra_solver_flags,
+            &cnf_path,
+            &proof_path,
+            n_vars,
+            job.decision.timeout_sec,
+            deadline,
+            &job.cancel_flag,
+            &global_stop,
+            max_raw_bytes,
+        );
+
+        match raw.status {
+            SolveStatus::Sat => {
+                let _ = fs::remove_file(&proof_path);
+                let _ = fs::remove_file(&cnf_path);
+                if job.decision.is_explore {
+                    let _ = tx_done.send(CompletedEvent::NonTerminal {
+                        job_id: job.job_id,
+                        spec: job.spec,
+                        q: job.q,
+                        decision: job.decision,
+                        features: job.features,
+                        status: "SAT".to_string(),
+                        conflicts: raw.conflicts,
+                        cpu_sec: raw.solver_sec,
+                        fallback_triggered: false,
+                        paired_base_cpu: job.paired_base_cpu,
+                        paired_base_arm: job.paired_base_arm,
+                    });
+                    continue;
+                }
+                let model_txt = raw.model_text.unwrap_or_default();
+                match verify_sat_via_python(
+                    &tools,
+                    &job.spec.target_id,
+                    job.spec.branch_id,
+                    job.spec.assume_minimal,
+                    &cfg.specs_cache_dir,
+                    &job.spec.branch_tag,
+                    &cfg.witness_dir,
+                    &cfg.tmp_dir,
+                    &model_txt,
+                ) {
+                    Ok(w_file) => {
+                        job.cancel_flag.store(true, Ordering::SeqCst);
+                        let _ = tx_done.send(CompletedEvent::Sat {
+                            job_id: job.job_id,
+                            spec: job.spec,
+                            q: job.q,
+                            decision: job.decision,
+                            features: job.features,
+                            conflicts: raw.conflicts,
+                            cpu_sec: raw.solver_sec,
+                            wall_sec: t0.elapsed().as_secs_f64(),
+                            witness_file: w_file,
+                            paired_base_cpu: job.paired_base_cpu,
+                            paired_base_arm: job.paired_base_arm,
+                        });
+                    }
+                    Err(e) => {
+                        eprintln!("[FATAL_SAT_VERIFY] {}: {}", job.spec.branch_tag, e);
+                        let _ = tx_done.send(CompletedEvent::NonTerminal {
+                            job_id: job.job_id,
+                            spec: job.spec,
+                            q: job.q,
+                            decision: job.decision,
+                            features: job.features,
+                            status: "SAT_VERIFY_ERR".to_string(),
+                            conflicts: raw.conflicts,
+                            cpu_sec: raw.solver_sec,
+                            fallback_triggered: true,
+                            paired_base_cpu: job.paired_base_cpu,
+                            paired_base_arm: job.paired_base_arm,
+                        });
+                    }
+                }
+            }
+
+            SolveStatus::Unsat => {
+                if job.decision.is_explore {
+                    // Explore jobs verify inline without archiving & clean /tmp immediately
+                    let mut dt_sec = 0.0;
+                    let mut ok_dt = true;
+                    if job.decision.solver == SolverKind::Kissat {
+                        let (st, s, _) = run_drat_trim(
+                            &tools,
+                            &cnf_path,
+                            &proof_path,
+                            &lrat_path,
+                            (job.decision.timeout_sec * 2.0).max(60.0),
+                            deadline,
+                            &job.cancel_flag,
+                            &global_stop,
+                            max_raw_bytes,
+                        );
+                        dt_sec = s;
+                        if st != "OK" {
+                            ok_dt = false;
+                        }
+                    }
+                    let mut lc_sec = 0.0;
+                    let mut verified = false;
+                    let mut raw_bytes = 0u64;
+                    let mut raw_sha = String::new();
+                    if ok_dt {
+                        let ver = verify_and_compress_lrat(
+                            &tools,
+                            &cnf_path,
+                            &lrat_path,
+                            None,
+                            false,
+                            120.0,
+                            deadline,
+                            &job.cancel_flag,
+                            &global_stop,
+                        );
+                        lc_sec = ver.lrat_check_sec;
+                        verified = ver.ok;
+                        raw_bytes = ver.raw_lrat_bytes;
+                        raw_sha = ver.raw_lrat_sha256;
+                    }
+                    let _ = fs::remove_file(&cnf_path);
+                    let _ = fs::remove_file(&proof_path);
+                    let _ = fs::remove_file(&lrat_path);
+
+                    if verified {
+                        let _ = tx_done.send(CompletedEvent::Unsat {
+                            job_id: job.job_id,
+                            spec: job.spec,
+                            q: job.q,
+                            solver_label: solver_label_for(&job.decision, false),
+                            decision: job.decision,
+                            features: job.features,
+                            conflicts: raw.conflicts,
+                            solve_cpu_sec: raw.solver_sec,
+                            drat_trim_sec: dt_sec,
+                            lrat_check_sec: lc_sec,
+                            zstd_sec: 0.0,
+                            wall_sec: t0.elapsed().as_secs_f64(),
+                            raw_lrat_bytes: raw_bytes,
+                            raw_lrat_sha256: raw_sha,
+                            lrat_zst_bytes: 0,
+                            lrat_zst_sha256: String::new(),
+                            lrat_zst_path: String::new(),
+                            fallback_triggered: false,
+                            paired_base_cpu: job.paired_base_cpu,
+                            paired_base_arm: job.paired_base_arm,
+                        });
+                    } else {
+                        let _ = tx_done.send(CompletedEvent::NonTerminal {
+                            job_id: job.job_id,
+                            spec: job.spec,
+                            q: job.q,
+                            decision: job.decision,
+                            features: job.features,
+                            status: "EXPLORE_VERIFY_FAIL".to_string(),
+                            conflicts: raw.conflicts,
+                            cpu_sec: raw.solver_sec + dt_sec + lc_sec,
+                            fallback_triggered: true,
+                            paired_base_cpu: job.paired_base_cpu,
+                            paired_base_arm: job.paired_base_arm,
+                        });
+                    }
+                } else {
+                    // DECOUPLED STAGE 2 HANDOFF: hand proof to verify_pool so this solver core never stalls!
+                    let dest_zst = cfg
+                        .lrat_dir
+                        .join(&job.spec.target_id)
+                        .join(format!("{}.lrat.zst", job.spec.branch_tag));
+                    let vj = VerifyJob {
+                        job_id: job.job_id,
+                        spec: job.spec,
+                        q: job.q,
+                        decision: job.decision,
+                        features: job.features,
+                        cnf_path,
+                        proof_path,
+                        lrat_path,
+                        dest_zst_path: dest_zst,
+                        archive_lrat: job.archive_lrat,
+                        n_vars,
+                        solve_cpu_sec: raw.solver_sec,
+                        solve_wall_sec: raw.wall_sec,
+                        conflicts: raw.conflicts,
+                        cancel_flag: job.cancel_flag,
+                        t0,
+                    };
+                    if tx_verify.send(vj).is_err() {
+                        break;
+                    }
+                }
+            }
+
+            SolveStatus::BudgetStop | SolveStatus::CancelledSat => {
+                let _ = fs::remove_file(&proof_path);
+                let _ = fs::remove_file(&cnf_path);
+                let st = if raw.status == SolveStatus::BudgetStop {
+                    "BUDGET_STOP"
+                } else {
+                    "CANCELLED_SAT"
+                };
+                let _ = tx_done.send(CompletedEvent::NonTerminal {
+                    job_id: job.job_id,
+                    spec: job.spec,
+                    q: job.q,
+                    decision: job.decision,
+                    features: job.features,
+                    status: st.to_string(),
+                    conflicts: raw.conflicts,
+                    cpu_sec: raw.solver_sec,
+                    fallback_triggered: false,
+                    paired_base_cpu: job.paired_base_cpu,
+                    paired_base_arm: job.paired_base_arm,
+                });
+            }
+
+            SolveStatus::Timeout | SolveStatus::ProofSizeCap => {
+                let _ = fs::remove_file(&proof_path);
+                let reason = if raw.status == SolveStatus::ProofSizeCap {
+                    "LRAT_SIZE_CAP"
+                } else {
+                    "TIMEOUT"
+                };
+                let near_deadline =
+                    deadline.saturating_duration_since(Instant::now()) <= Duration::from_secs(30);
+                let can_recube = !job.decision.is_explore
+                    && !job.spec.is_refutation
+                    && job.spec.rec_level < cfg.max_rec_level
+                    && !near_deadline
+                    && !job.cancel_flag.load(Ordering::Relaxed)
+                    && !global_stop.load(Ordering::Relaxed);
+
+                if can_recube {
+                    let ev = execute_recube_inline(
+                        &tools,
+                        &bd,
+                        &cfg,
+                        &job,
+                        &cnf_path,
+                        reason,
+                        raw.solver_sec,
+                        raw.conflicts,
+                        deadline,
+                        &global_stop,
+                        max_raw_bytes,
+                    );
+                    let _ = tx_done.send(ev);
+                } else {
+                    let _ = fs::remove_file(&cnf_path);
+                    let is_exp = job.decision.is_explore;
+                    let term_status = if is_exp {
+                        reason.to_string()
+                    } else if near_deadline || global_stop.load(Ordering::Relaxed) {
+                        // Re-enqueue cleanly on wall-budget expiry instead of marking HARD_TIMEOUT
+                        "BUDGET_STOP".to_string()
+                    } else {
+                        "HARD_TIMEOUT".to_string()
+                    };
+                    let _ = tx_done.send(CompletedEvent::NonTerminal {
+                        job_id: job.job_id,
+                        spec: job.spec,
+                        q: job.q,
+                        decision: job.decision,
+                        features: job.features,
+                        status: term_status,
+                        conflicts: raw.conflicts,
+                        cpu_sec: raw.solver_sec,
+                        fallback_triggered: false,
+                        paired_base_cpu: job.paired_base_cpu,
+                        paired_base_arm: job.paired_base_arm,
+                    });
+                }
+            }
+
+            SolveStatus::Error(rc) => {
+                let _ = fs::remove_file(&proof_path);
+                let _ = fs::remove_file(&cnf_path);
+                let _ = tx_done.send(CompletedEvent::NonTerminal {
+                    job_id: job.job_id,
+                    spec: job.spec,
+                    q: job.q,
+                    decision: job.decision,
+                    features: job.features,
+                    status: format!("ERROR_{}", rc),
+                    conflicts: raw.conflicts,
+                    cpu_sec: raw.solver_sec,
+                    fallback_triggered: true,
+                    paired_base_cpu: job.paired_base_cpu,
+                    paired_base_arm: job.paired_base_arm,
+                });
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_worker_loop(
+    rx_verify: Receiver<VerifyJob>,
+    tx_done: Sender<CompletedEvent>,
+    tools: ToolPaths,
+    cfg: Arc<RunConfig>,
+    deadline: Instant,
+    global_stop: Arc<AtomicBool>,
+) {
+    let max_raw_bytes = (cfg.max_raw_lrat_gb * (1024.0 * 1024.0 * 1024.0)) as u64;
+
+    while let Ok(vj) = rx_verify.recv() {
+        let mut solve_cpu = vj.solve_cpu_sec;
+        let mut conflicts = vj.conflicts;
+        let mut dt_sec = 0.0;
+        let mut need_fallback = false;
+        let mut stop_label: Option<String> = None;
+
+        if vj.decision.solver == SolverKind::Kissat {
+            let (dt_st, s, _detail) = run_drat_trim(
+                &tools,
+                &vj.cnf_path,
+                &vj.proof_path,
+                &vj.lrat_path,
+                cfg.drat_trim_timeout,
+                deadline,
+                &vj.cancel_flag,
+                &global_stop,
+                max_raw_bytes,
+            );
+            dt_sec = s;
+            if dt_st == "BUDGET_STOP" || dt_st == "CANCELLED_SAT" {
+                stop_label = Some(dt_st);
+            } else if dt_st != "OK" {
+                need_fallback = true;
+            }
+        }
+
+        if let Some(sl) = stop_label {
+            let _ = fs::remove_file(&vj.cnf_path);
+            let _ = fs::remove_file(&vj.proof_path);
+            let _ = fs::remove_file(&vj.lrat_path);
+            let _ = tx_done.send(CompletedEvent::NonTerminal {
+                job_id: vj.job_id,
+                spec: vj.spec,
+                q: vj.q,
+                decision: vj.decision,
+                features: vj.features,
+                status: sl,
+                conflicts,
+                cpu_sec: solve_cpu + dt_sec,
+                fallback_triggered: false,
+                paired_base_cpu: None,
+                paired_base_arm: None,
+            });
+            continue;
+        }
+
+        let mut ver_opt = None;
+        if !need_fallback {
+            let ver = verify_and_compress_lrat(
+                &tools,
+                &vj.cnf_path,
+                &vj.lrat_path,
+                Some(&vj.dest_zst_path),
+                vj.archive_lrat,
+                cfg.drat_trim_timeout.max(120.0),
+                deadline,
+                &vj.cancel_flag,
+                &global_stop,
+            );
+            let _ = fs::remove_file(&vj.lrat_path);
+            if ver.ok {
+                ver_opt = Some(ver);
+            } else if vj.decision.solver == SolverKind::Kissat {
+                need_fallback = true;
+            }
+        }
+
+        let mut fell_back = false;
+        if need_fallback && vj.decision.solver == SolverKind::Kissat {
+            fell_back = true;
+            let _ = fs::remove_file(&vj.proof_path);
+            let _ = fs::remove_file(&vj.lrat_path);
+            let fb_raw = run_solver_monitored(
+                &tools,
+                SolverKind::Cadical,
+                &["--unsat".to_string()],
+                &vj.cnf_path,
+                &vj.lrat_path,
+                vj.n_vars,
+                vj.decision.timeout_sec,
+                deadline,
+                &vj.cancel_flag,
+                &global_stop,
+                max_raw_bytes,
+            );
+            solve_cpu += fb_raw.solver_sec;
+            conflicts += fb_raw.conflicts;
+            if fb_raw.status == SolveStatus::Unsat {
+                let ver = verify_and_compress_lrat(
+                    &tools,
+                    &vj.cnf_path,
+                    &vj.lrat_path,
+                    Some(&vj.dest_zst_path),
+                    vj.archive_lrat,
+                    cfg.drat_trim_timeout.max(120.0),
+                    deadline,
+                    &vj.cancel_flag,
+                    &global_stop,
+                );
+                let _ = fs::remove_file(&vj.lrat_path);
+                if ver.ok {
+                    ver_opt = Some(ver);
+                }
+            }
+        }
+
+        let _ = fs::remove_file(&vj.cnf_path);
+        let _ = fs::remove_file(&vj.proof_path);
+        let _ = fs::remove_file(&vj.lrat_path);
+
+        if let Some(ver) = ver_opt {
+            let _ = tx_done.send(CompletedEvent::Unsat {
+                job_id: vj.job_id,
+                spec: vj.spec,
+                q: vj.q,
+                solver_label: solver_label_for(&vj.decision, fell_back),
+                decision: vj.decision,
+                features: vj.features,
+                conflicts,
+                solve_cpu_sec: solve_cpu,
+                drat_trim_sec: dt_sec,
+                lrat_check_sec: ver.lrat_check_sec,
+                zstd_sec: ver.zstd_sec,
+                wall_sec: vj.t0.elapsed().as_secs_f64().max(vj.solve_wall_sec),
+                raw_lrat_bytes: ver.raw_lrat_bytes,
+                raw_lrat_sha256: ver.raw_lrat_sha256,
+                lrat_zst_bytes: ver.lrat_zst_bytes,
+                lrat_zst_sha256: ver.lrat_zst_sha256,
+                lrat_zst_path: ver.lrat_zst_path,
+                fallback_triggered: fell_back,
+                paired_base_cpu: None,
+                paired_base_arm: None,
+            });
+        } else {
+            let _ = tx_done.send(CompletedEvent::NonTerminal {
+                job_id: vj.job_id,
+                spec: vj.spec,
+                q: vj.q,
+                decision: vj.decision,
+                features: vj.features,
+                status: "VERIFY_FAILED".to_string(),
+                conflicts,
+                cpu_sec: solve_cpu + dt_sec,
+                fallback_triggered: true,
+                paired_base_cpu: None,
+                paired_base_arm: None,
+            });
+        }
+    }
+}
+
+fn init_target_via_python(
+    repo_root: &Path,
+    tid: &str,
+    specs_cache_dir: &Path,
+    run_dir: &Path,
+    tmp_dir: &Path,
+) -> Result<TargetState, String> {
+    let out_json = tmp_dir.join(format!("init_target_{}_{}.json", tid, std::process::id()));
+    let bridge = repo_root.join("tools/export_target_base_cnf.py");
+    let out = Command::new("python3")
+        .arg(&bridge)
+        .arg("init-target")
+        .arg("--target-id")
+        .arg(tid)
+        .arg("--cache-dir")
+        .arg(specs_cache_dir)
+        .arg("--run-dir")
+        .arg(run_dir)
+        .arg("--tmp-dir")
+        .arg(tmp_dir)
+        .arg("--out-json")
+        .arg(&out_json)
+        .output()
+        .map_err(|e| format!("Failed spawning init-target: {}", e))?;
+    if !out.status.success() {
+        let _ = fs::remove_file(&out_json);
+        return Err(format!(
+            "init-target {} failed: {}",
+            tid,
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    let txt = fs::read_to_string(&out_json).map_err(|e| e.to_string())?;
+    let _ = fs::remove_file(&out_json);
+    serde_json::from_str::<TargetState>(&txt).map_err(|e| e.to_string())
+}
+
+pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
+    install_signal_handlers();
+
+    fs::create_dir_all(&cfg.run_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&cfg.lrat_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&cfg.witness_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&cfg.tmp_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&cfg.specs_cache_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&cfg.base_cache_dir).map_err(|e| e.to_string())?;
+
+    // Clean stale scratch files in tmp_dir (not base_cache_dir if inside tmp_dir)
+    if let Ok(rd) = fs::read_dir(&cfg.tmp_dir) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.is_file() {
+                let _ = fs::remove_file(&p);
+            }
+        }
+    }
+
+    let state_path = cfg.run_dir.join("state.json");
+    let status_path = cfg.run_dir.join("status.json");
+    let ctrl_events_path = if cfg.controller_mode == ControllerMode::Off {
+        None
+    } else {
+        Some(cfg.run_dir.join("controller_events.jsonl"))
+    };
+
+    let mut state: CampaignState = if state_path.exists() {
+        let txt = fs::read_to_string(&state_path).map_err(|e| e.to_string())?;
+        let mut st: CampaignState = serde_json::from_str(&txt)
+            .map_err(|e| format!("Failed parsing {}: {}", state_path.display(), e))?;
+        st.runs_count += 1;
+        if st.target_order.is_empty() {
+            st.target_order = cfg.targets.clone();
+        }
+        st
+    } else {
+        CampaignState {
+            version: 1,
+            created_utc: utc_now_iso(),
+            updated_utc: utc_now_iso(),
+            target_order: cfg.targets.clone(),
+            runs_count: 1,
+            cumulative_wall_sec: 0.0,
+            cumulative_cpu_sec: 0.0,
+            cumulative_conflicts: 0,
+            final_flag: false,
+            targets: HashMap::new(),
+            adaptive_controller: None,
+        }
+    };
+
+    let mut controller = AdaptiveController::new(
+        cfg.controller_mode,
+        cfg.controller_refit_interval,
+        cfg.controller_explore_workers,
+        cfg.ss3_timeout,
+        cfg.hard_timeout,
+        cfg.recube_depth,
+        cfg.max_rec_level,
+        ctrl_events_path,
+    );
+    if let Some(ref cstate) = state.adaptive_controller {
+        controller.load_state_json(cstate);
+    }
+
+    let tools = ToolPaths::from_repo_root(&cfg.repo_root);
+    let cache = Arc::new(BaseCnfCache::new(
+        cfg.repo_root.clone(),
+        cfg.specs_cache_dir.clone(),
+        cfg.base_cache_dir.clone(),
+    ));
+
+    let mut verified_sets: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut cancel_flags: HashMap<String, Arc<AtomicBool>> = HashMap::new();
+
+    // Ensure first active target is ready and preloaded
+    for tid in &cfg.targets {
+        let ready = state
+            .targets
+            .get(tid)
+            .map(|tm| tm.status != "UNSAT_LRAT" && tm.status != "SAT")
+            .unwrap_or(true);
+        if ready {
+            if !state.targets.contains_key(tid) {
+                let tm = init_target_via_python(
+                    &cfg.repo_root,
+                    tid,
+                    &cfg.specs_cache_dir,
+                    &cfg.run_dir,
+                    &cfg.tmp_dir,
+                )?;
+                state.targets.insert(tid.clone(), tm);
+            }
+            break;
+        }
+    }
+
+    // Automatic JSONL crash-recovery sync + deduplicate pending vs verified on all loaded targets
+    for (tid, tm) in &mut state.targets {
+        let mut vset: HashSet<String> = tm.verified_tags.iter().cloned().collect();
+        let ver_log = cfg.run_dir.join(format!("verified_{}.jsonl", tid));
+        if let Ok(txt) = fs::read_to_string(&ver_log) {
+            let mut synced = 0usize;
+            for line in txt.lines() {
+                if let Ok(rec) = serde_json::from_str::<VerifiedRecord>(line.trim()) {
+                    if rec.lrat_verified && vset.insert(rec.branch_tag.clone()) {
+                        tm.verified_tags.push(rec.branch_tag);
+                        tm.new_verified_count += 1;
+                        synced += 1;
+                    }
+                }
+            }
+            if synced > 0 {
+                println!(
+                    "[{}] [JSONL_SYNC] Recovered {} verified leaves from {} for {}",
+                    utc_now_iso(),
+                    synced,
+                    ver_log.display(),
+                    tid
+                );
+            }
+        }
+        let mut seen = HashSet::new();
+        tm.pending_specs
+            .retain(|s| !vset.contains(&s.branch_tag) && seen.insert(s.branch_tag.clone()));
+        sort_pending_specs(&mut tm.pending_specs);
+        verified_sets.insert(tid.clone(), vset);
+        cancel_flags.insert(
+            tid.clone(),
+            Arc::new(AtomicBool::new(tm.status == "SAT")),
+        );
+    }
+
+    let protected_targets: HashSet<String> = state
+        .targets
+        .iter()
+        .filter(|(_, tm)| tm.status == "UNSAT_LRAT")
+        .map(|(tid, _)| tid.clone())
+        .collect();
+
+    let mut archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
+    if cfg.max_lrat_archive_gb > 0.0
+        && archive_bytes_est > (cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64
+    {
+        let _ = enforce_lrat_archive_budget(
+            &cfg.repo_root,
+            &cfg.lrat_dir,
+            cfg.max_lrat_archive_gb,
+            &cfg.run_dir,
+            &protected_targets,
+        );
+        archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
+    }
+
+    let t_start = Instant::now();
+    let deadline = t_start + Duration::from_secs_f64(cfg.wall_budget_sec);
+    let global_stop = Arc::new(AtomicBool::new(false));
+    let next_job_id = AtomicU64::new(1);
+
+    println!(
+        "[{}] Rust Frontier Orchestrator starting | pid={} workers={} verify_workers={} wall_budget={}s solver={} controller={:?} explore_workers={}",
+        utc_now_iso(),
+        std::process::id(),
+        cfg.workers,
+        cfg.verify_workers,
+        cfg.wall_budget_sec,
+        cfg.solver,
+        cfg.controller_mode,
+        cfg.controller_explore_workers,
+    );
+
+    // Bounded channels for decoupled 2-stage pipeline
+    let (tx_solve, rx_solve) = bounded::<SolveJob>(cfg.workers.max(1) * 2);
+    let (tx_verify, rx_verify) = bounded::<VerifyJob>(cfg.verify_workers.max(1) * 2);
+    let (tx_done, rx_done) = unbounded::<CompletedEvent>();
+
+    let cfg_arc = Arc::new(cfg.clone());
+    let mut worker_handles = Vec::new();
+
+    for _ in 0..cfg.workers.max(1) {
+        let rx_s = rx_solve.clone();
+        let tx_v = tx_verify.clone();
+        let tx_d = tx_done.clone();
+        let tools_c = tools.clone();
+        let cache_c = Arc::clone(&cache);
+        let cfg_c = Arc::clone(&cfg_arc);
+        let gs = Arc::clone(&global_stop);
+        worker_handles.push(std::thread::spawn(move || {
+            solve_worker_loop(rx_s, tx_v, tx_d, tools_c, cache_c, cfg_c, deadline, gs);
+        }));
+    }
+    drop(tx_verify);
+
+    let mut verify_handles = Vec::new();
+    for _ in 0..cfg.verify_workers.max(1) {
+        let rx_v = rx_verify.clone();
+        let tx_d = tx_done.clone();
+        let tools_c = tools.clone();
+        let cfg_c = Arc::clone(&cfg_arc);
+        let gs = Arc::clone(&global_stop);
+        verify_handles.push(std::thread::spawn(move || {
+            verify_worker_loop(rx_v, tx_d, tools_c, cfg_c, deadline, gs);
+        }));
+    }
+    drop(tx_done);
+
+    let mut in_flight_exploit: HashMap<u64, LeafSpec> = HashMap::new();
+    let mut in_flight_explore: HashSet<u64> = HashSet::new();
+    let mut session_cpu = 0.0f64;
+    let mut session_solved = 0u64;
+    let mut session_conflicts = 0u64;
+    let mut session_fallbacks = 0u64;
+    let mut disk_low = false;
+    let campaign_state: String;
+
+    let mut last_status_ts = Instant::now();
+    let mut last_state_ts = Instant::now();
+    let mut last_archive_sync_ts = Instant::now();
+
+    let save_state = |state: &CampaignState,
+                      in_flight_exploit: &HashMap<u64, LeafSpec>,
+                      controller: &AdaptiveController,
+                      session_cpu: f64,
+                      session_conflicts: u64,
+                      final_flag: bool| {
+        let elapsed = t_start.elapsed().as_secs_f64();
+        let mut by_tid: HashMap<String, Vec<LeafSpec>> = HashMap::new();
+        for sp in in_flight_exploit.values() {
+            by_tid
+                .entry(sp.target_id.clone())
+                .or_default()
+                .push(sp.compact());
+        }
+        let mut snap = state.clone();
+        snap.updated_utc = utc_now_iso();
+        snap.cumulative_wall_sec = ((state.cumulative_wall_sec + elapsed) * 1000.0).round() / 1000.0;
+        snap.cumulative_cpu_sec =
+            ((state.cumulative_cpu_sec + session_cpu) * 1000.0).round() / 1000.0;
+        snap.cumulative_conflicts = state.cumulative_conflicts + session_conflicts;
+        snap.final_flag = final_flag;
+        for (tid, tm) in &mut snap.targets {
+            if let Some(infl) = by_tid.remove(tid) {
+                let mut combined = infl;
+                combined.extend(tm.pending_specs.iter().cloned());
+                tm.pending_specs = combined;
+            }
+        }
+        if cfg.controller_mode != ControllerMode::Off {
+            snap.adaptive_controller = Some(controller.state_json());
+        }
+        let _ = atomic_write_json(&state_path, &snap, true);
+    };
+
+    let write_status = |label: &str,
+                        state: &CampaignState,
+                        in_flight_exploit: &HashMap<u64, LeafSpec>,
+                        in_flight_explore: &HashSet<u64>,
+                        controller: &AdaptiveController,
+                        session_cpu: f64,
+                        session_solved: u64,
+                        session_conflicts: u64,
+                        session_fallbacks: u64,
+                        archive_bytes_est: u64| {
+        let elapsed = t_start.elapsed().as_secs_f64().max(0.001);
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs_f64();
+        let mut t_sum = serde_json::Map::new();
+        let mut active_target: Option<String> = None;
+        for tid in &cfg.targets {
+            if let Some(tm) = state.targets.get(tid) {
+                if active_target.is_none() && tm.status != "UNSAT_LRAT" && tm.status != "SAT" {
+                    active_target = Some(tid.clone());
+                }
+                let infl_t = in_flight_exploit
+                    .values()
+                    .filter(|s| s.target_id == *tid)
+                    .count();
+                t_sum.insert(
+                    tid.clone(),
+                    json!({
+                        "status": tm.status,
+                        "imported_verified": tm.imported_verified_count,
+                        "new_verified": tm.new_verified_count,
+                        "total_verified": tm.imported_verified_count + tm.new_verified_count,
+                        "recubed": tm.recubed_count,
+                        "pending": tm.pending_specs.len(),
+                        "in_flight": infl_t,
+                        "hard_timeout": tm.hard_timeout_count,
+                        "conflicts": tm.total_conflicts,
+                        "cpu_sec": (tm.total_cpu_sec * 10.0).round() / 10.0,
+                        "lrat_zst_gb": ((tm.lrat_zst_bytes as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
+                        "witness_file": tm.witness_file,
+                    }),
+                );
+            } else {
+                if active_target.is_none() {
+                    active_target = Some(tid.clone());
+                }
+                t_sum.insert(tid.clone(), json!({"status": "QUEUED"}));
+            }
+        }
+        let payload = json!({
+            "timestamp_utc": utc_now_iso(),
+            "pid": std::process::id(),
+            "engine": "rust-frontier-orch",
+            "state": label,
+            "solver_mode": cfg.solver,
+            "controller_mode": format!("{:?}", cfg.controller_mode).to_lowercase(),
+            "verify_workers": cfg.verify_workers,
+            "session_fallbacks": session_fallbacks,
+            "active_target": active_target,
+            "elapsed_sec": (elapsed * 10.0).round() / 10.0,
+            "remaining_sec": (remaining * 10.0).round() / 10.0,
+            "wall_budget_sec": cfg.wall_budget_sec,
+            "active_workers": in_flight_exploit.len() + in_flight_explore.len(),
+            "active_exploit_jobs": in_flight_exploit.len(),
+            "active_explore_jobs": in_flight_explore.len(),
+            "max_workers": cfg.workers,
+            "free_disk_gb": free_gb(&cfg.lrat_dir),
+            "free_tmp_gb": free_gb(&cfg.tmp_dir),
+            "lrat_archive_gb": ((archive_bytes_est as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
+            "archive_lrat": cfg.archive_lrat,
+            "session_solved": session_solved,
+            "solved_per_hour": ((session_solved as f64 * 3600.0 / elapsed) * 10.0).round() / 10.0,
+            "session_conflicts": session_conflicts,
+            "session_cpu_sec": (session_cpu * 10.0).round() / 10.0,
+            "effective_parallelism": ((session_cpu / elapsed) * 100.0).round() / 100.0,
+            "adaptive_controller": controller.telemetry_json(),
+            "targets": Value::Object(t_sum),
+        });
+        let _ = atomic_write_json(&status_path, &payload, false);
+    };
+
+    write_status(
+        "RUNNING",
+        &state,
+        &in_flight_exploit,
+        &in_flight_explore,
+        &controller,
+        session_cpu,
+        session_solved,
+        session_conflicts,
+        session_fallbacks,
+        archive_bytes_est,
+    );
+    save_state(
+        &state,
+        &in_flight_exploit,
+        &controller,
+        session_cpu,
+        session_conflicts,
+        false,
+    );
+
+    // Main scheduling loop
+    loop {
+        if GLOBAL_STOP_SIG.load(Ordering::Relaxed) {
+            global_stop.store(true, Ordering::SeqCst);
+        }
+
+        // Fill solve pool up to `workers` active solver slots (keeping verify pipeline fed!)
+        let max_total_inflight = cfg.workers + cfg.verify_workers;
+        while (in_flight_exploit.len() + in_flight_explore.len()) < max_total_inflight
+            && tx_solve.len() < cfg.workers
+        {
+            if global_stop.load(Ordering::Relaxed)
+                || Instant::now() + Duration::from_secs(3) >= deadline
+            {
+                break;
+            }
+            let fd = free_gb(&cfg.lrat_dir);
+            let ft = free_gb(&cfg.tmp_dir);
+            if fd < cfg.disk_min_gb || ft < 4.0 {
+                if !disk_low {
+                    println!(
+                        "[{}] [DISK_LOW] Pausing launches! free_disk={:.2}GB free_tmp={:.2}GB",
+                        utc_now_iso(),
+                        fd,
+                        ft
+                    );
+                }
+                disk_low = true;
+                break;
+            }
+            if disk_low && fd >= cfg.disk_min_gb + 1.0 && ft >= 6.0 {
+                disk_low = false;
+            }
+
+            // First check if 1-slot paired Explore worker should be launched
+            let mut launched_explore = false;
+            if cfg.controller_mode != ControllerMode::Off
+                && cfg.controller_explore_workers > 0
+                && in_flight_explore.len() < cfg.controller_explore_workers
+                && cfg.workers >= 4
+            {
+                for tid in &cfg.targets {
+                    if let Some(tm) = state.targets.get(tid) {
+                        if tm.status != "UNSAT_LRAT" && tm.status != "SAT" {
+                            let pend = tm.pending_specs.len();
+                            if let Some((esp, edec, b_cpu, b_arm, b_feat)) =
+                                controller.sample_explore_job(tid, pend, cfg.workers)
+                            {
+                                let jid = next_job_id.fetch_add(1, Ordering::Relaxed);
+                                let cf = cancel_flags
+                                    .entry(tid.clone())
+                                    .or_insert_with(|| Arc::new(AtomicBool::new(false)))
+                                    .clone();
+                                if tx_solve
+                                    .try_send(SolveJob {
+                                        job_id: jid,
+                                        spec: esp,
+                                        q: tm.q,
+                                        decision: edec,
+                                        features: b_feat,
+                                        archive_lrat: false,
+                                        cancel_flag: cf,
+                                        paired_base_cpu: Some(b_cpu),
+                                        paired_base_arm: Some(b_arm),
+                                    })
+                                    .is_ok()
+                                {
+                                    in_flight_explore.insert(jid);
+                                    launched_explore = true;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if launched_explore {
+                continue;
+            }
+
+            // Pick next Exploit leaf from highest-priority active target
+            let mut next_job: Option<(String, u32, usize, LeafSpec)> = None;
+            for tid in &cfg.targets {
+                if !state.targets.contains_key(tid) {
+                    if let Ok(tm) = init_target_via_python(
+                        &cfg.repo_root,
+                        tid,
+                        &cfg.specs_cache_dir,
+                        &cfg.run_dir,
+                        &cfg.tmp_dir,
+                    ) {
+                        let vset: HashSet<String> = tm.verified_tags.iter().cloned().collect();
+                        verified_sets.insert(tid.clone(), vset);
+                        cancel_flags.insert(tid.clone(), Arc::new(AtomicBool::new(false)));
+                        state.targets.insert(tid.clone(), tm);
+                    }
+                }
+                if let Some(tm) = state.targets.get_mut(tid) {
+                    if tm.status == "UNSAT_LRAT" || tm.status == "SAT" {
+                        continue;
+                    }
+                    if !tm.pending_specs.is_empty() {
+                        let spec = tm.pending_specs.remove(0);
+                        let pend = tm.pending_specs.len();
+                        next_job = Some((tid.clone(), tm.q, pend, spec));
+                        break;
+                    }
+                }
+            }
+
+            let Some((tid, q, pend_after, spec)) = next_job else {
+                break;
+            };
+
+            let bd = match cache.get(&tid, spec.branch_id, spec.assume_minimal) {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!("[CACHE_ERR] {}:{}: {}", tid, spec.branch_tag, e);
+                    if let Some(tm) = state.targets.get_mut(&tid) {
+                        tm.hard_timeout_count += 1;
+                        tm.hard_timeout_specs.push(spec.compact());
+                    }
+                    continue;
+                }
+            };
+
+            let (decision, features) =
+                controller.decide(&tid, q, &spec, &bd, pend_after, &cfg.solver);
+
+            let want_arch = cfg.archive_lrat
+                && (spec.is_refutation
+                    || cfg.max_lrat_archive_gb <= 0.0
+                    || (archive_bytes_est as f64)
+                        < cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0) * 0.92);
+            let jid = next_job_id.fetch_add(1, Ordering::Relaxed);
+            let cf = cancel_flags
+                .entry(tid.clone())
+                .or_insert_with(|| Arc::new(AtomicBool::new(false)))
+                .clone();
+
+            match tx_solve.try_send(SolveJob {
+                job_id: jid,
+                spec: spec.clone(),
+                q,
+                decision,
+                features,
+                archive_lrat: want_arch,
+                cancel_flag: cf,
+                paired_base_cpu: None,
+                paired_base_arm: None,
+            }) {
+                Ok(()) => {
+                    in_flight_exploit.insert(jid, spec);
+                }
+                Err(err) => {
+                    // Queue full: put leaf back at front
+                    if let Some(tm) = state.targets.get_mut(&tid) {
+                        tm.pending_specs.insert(0, err.into_inner().spec);
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Exit condition check
+        if in_flight_exploit.is_empty() && in_flight_explore.is_empty() {
+            if global_stop.load(Ordering::Relaxed) {
+                campaign_state = "STOPPED".to_string();
+                break;
+            }
+            if Instant::now() + Duration::from_secs(3) >= deadline {
+                campaign_state = "BUDGET_EXPIRED".to_string();
+                break;
+            }
+            if disk_low {
+                write_status(
+                    "DISK_LOW",
+                    &state,
+                    &in_flight_exploit,
+                    &in_flight_explore,
+                    &controller,
+                    session_cpu,
+                    session_solved,
+                    session_conflicts,
+                    session_fallbacks,
+                    archive_bytes_est,
+                );
+                save_state(
+                    &state,
+                    &in_flight_exploit,
+                    &controller,
+                    session_cpu,
+                    session_conflicts,
+                    false,
+                );
+                std::thread::sleep(Duration::from_secs(10));
+                continue;
+            }
+            let any_pending = cfg.targets.iter().any(|tid| {
+                state
+                    .targets
+                    .get(tid)
+                    .map(|tm| {
+                        tm.status != "UNSAT_LRAT"
+                            && tm.status != "SAT"
+                            && !tm.pending_specs.is_empty()
+                    })
+                    .unwrap_or(false)
+            });
+            if !any_pending {
+                for tid in &cfg.targets {
+                    if let Some(tm) = state.targets.get_mut(tid) {
+                        if tm.status != "UNSAT_LRAT"
+                            && tm.status != "SAT"
+                            && tm.pending_specs.is_empty()
+                            && tm.hard_timeout_specs.is_empty()
+                        {
+                            tm.status = "UNSAT_LRAT".to_string();
+                            println!(
+                                "[{}] *** [CERTIFIED 100% UNSAT+LRAT] {}: {} verified | CPU={:.1}s ***",
+                                utc_now_iso(),
+                                tid,
+                                tm.imported_verified_count + tm.new_verified_count,
+                                tm.total_cpu_sec,
+                            );
+                        }
+                    }
+                }
+                campaign_state = "COMPLETED".to_string();
+                break;
+            }
+        }
+
+        // Wait for at least one completed event (or timeout to refresh status/refit)
+        let ev_opt = rx_done.recv_timeout(Duration::from_millis(250)).ok();
+        let mut batch = Vec::new();
+        if let Some(ev) = ev_opt {
+            batch.push(ev);
+            while let Ok(ev2) = rx_done.try_recv() {
+                batch.push(ev2);
+            }
+        }
+
+        for ev in batch {
+            match ev {
+                CompletedEvent::Unsat {
+                    job_id,
+                    spec,
+                    q,
+                    decision,
+                    features,
+                    solver_label,
+                    conflicts,
+                    solve_cpu_sec,
+                    drat_trim_sec,
+                    lrat_check_sec,
+                    zstd_sec,
+                    wall_sec,
+                    raw_lrat_bytes,
+                    raw_lrat_sha256,
+                    lrat_zst_bytes,
+                    lrat_zst_sha256,
+                    lrat_zst_path,
+                    fallback_triggered,
+                    paired_base_cpu,
+                    paired_base_arm,
+                } => {
+                    let is_exp = in_flight_explore.remove(&job_id);
+                    if !is_exp {
+                        in_flight_exploit.remove(&job_id);
+                    }
+                    let tot_cpu = solve_cpu_sec + drat_trim_sec + lrat_check_sec + zstd_sec;
+                    session_cpu += tot_cpu;
+                    session_conflicts += conflicts;
+                    if fallback_triggered {
+                        session_fallbacks += 1;
+                    }
+
+                    controller.record_outcome(
+                        &spec.target_id,
+                        q,
+                        &spec,
+                        &features,
+                        &decision,
+                        &LeafOutcome {
+                            status: "UNSAT".to_string(),
+                            solve_cpu_sec,
+                            drat_trim_sec,
+                            lrat_check_sec,
+                            zstd_sec,
+                            conflicts,
+                            recubed: false,
+                            fallback_triggered,
+                            n_children_spawned: 0,
+                        },
+                        paired_base_cpu,
+                        paired_base_arm.as_deref(),
+                    );
+
+                    if is_exp {
+                        continue;
+                    }
+
+                    if let Some(tm) = state.targets.get_mut(&spec.target_id) {
+                        if tm.status == "SAT" {
+                            continue;
+                        }
+                        tm.total_conflicts += conflicts;
+                        tm.total_cpu_sec = ((tm.total_cpu_sec + tot_cpu) * 1000.0).round() / 1000.0;
+                        let vset = verified_sets.entry(spec.target_id.clone()).or_default();
+                        if vset.insert(spec.branch_tag.clone()) {
+                            tm.verified_tags.push(spec.branch_tag.clone());
+                            tm.new_verified_count += 1;
+                            tm.lrat_zst_bytes += lrat_zst_bytes;
+                            archive_bytes_est += lrat_zst_bytes;
+                            session_solved += 1;
+                            let rec = VerifiedRecord {
+                                branch_tag: spec.branch_tag.clone(),
+                                branch_id: spec.branch_id,
+                                is_refutation: spec.is_refutation,
+                                rec_level: spec.rec_level,
+                                solver: solver_label,
+                                drat_trim_sec: (drat_trim_sec * 1000.0).round() / 1000.0,
+                                conflicts,
+                                cpu_sec: (tot_cpu * 1000.0).round() / 1000.0,
+                                wall_sec: (wall_sec * 1000.0).round() / 1000.0,
+                                raw_lrat_bytes,
+                                raw_lrat_sha256,
+                                lrat_zst_bytes,
+                                lrat_zst_sha256,
+                                lrat_zst_path,
+                                lrat_verified: true,
+                                ts: utc_now_iso(),
+                                arm_id: Some(decision.arm_id),
+                            };
+                            let _ = append_jsonl(
+                                &cfg.run_dir.join(format!("verified_{}.jsonl", spec.target_id)),
+                                &rec,
+                            );
+                        }
+                        let rem_infl = in_flight_exploit
+                            .values()
+                            .filter(|s| s.target_id == spec.target_id)
+                            .count();
+                        if tm.pending_specs.is_empty()
+                            && rem_infl == 0
+                            && tm.hard_timeout_specs.is_empty()
+                        {
+                            tm.status = "UNSAT_LRAT".to_string();
+                            println!(
+                                "[{}] *** [CERTIFIED 100% UNSAT+LRAT] {}: {} verified | CPU={:.1}s ***",
+                                utc_now_iso(),
+                                spec.target_id,
+                                tm.imported_verified_count + tm.new_verified_count,
+                                tm.total_cpu_sec,
+                            );
+                        }
+                    }
+                }
+
+                CompletedEvent::Sat {
+                    job_id,
+                    spec,
+                    q,
+                    decision,
+                    features,
+                    conflicts,
+                    cpu_sec,
+                    wall_sec,
+                    witness_file,
+                    paired_base_cpu,
+                    paired_base_arm,
+                } => {
+                    let is_exp = in_flight_explore.remove(&job_id);
+                    if !is_exp {
+                        in_flight_exploit.remove(&job_id);
+                    }
+                    session_cpu += cpu_sec;
+                    session_conflicts += conflicts;
+                    controller.record_outcome(
+                        &spec.target_id,
+                        q,
+                        &spec,
+                        &features,
+                        &decision,
+                        &LeafOutcome {
+                            status: "SAT".to_string(),
+                            solve_cpu_sec: cpu_sec,
+                            drat_trim_sec: 0.0,
+                            lrat_check_sec: 0.0,
+                            zstd_sec: 0.0,
+                            conflicts,
+                            recubed: false,
+                            fallback_triggered: false,
+                            n_children_spawned: 0,
+                        },
+                        paired_base_cpu,
+                        paired_base_arm.as_deref(),
+                    );
+                    if !is_exp {
+                        if let Some(tm) = state.targets.get_mut(&spec.target_id) {
+                            if tm.status != "SAT" {
+                                tm.status = "SAT".to_string();
+                                tm.witness_file = Some(witness_file.clone());
+                                tm.pending_specs.clear();
+                                tm.hard_timeout_specs.clear();
+                                tm.total_conflicts += conflicts;
+                                tm.total_cpu_sec =
+                                    ((tm.total_cpu_sec + cpu_sec) * 1000.0).round() / 1000.0;
+                                if let Some(cf) = cancel_flags.get(&spec.target_id) {
+                                    cf.store(true, Ordering::SeqCst);
+                                }
+                                println!(
+                                    "[{}] *** [VERIFIED SAT WITNESS] {} ({}) in {:.2}s -> {} ***",
+                                    utc_now_iso(),
+                                    spec.target_id,
+                                    spec.branch_tag,
+                                    wall_sec,
+                                    witness_file,
+                                );
+                            }
+                        }
+                    }
+                }
+
+                CompletedEvent::Recubed {
+                    job_id,
+                    spec,
+                    q,
+                    decision,
+                    features,
+                    reason,
+                    used_fallback_cubes,
+                    cubes,
+                    ref_tag,
+                    ref_verified,
+                    child_tags,
+                    children,
+                    conflicts,
+                    solve_cpu_sec,
+                    total_cpu_sec,
+                } => {
+                    in_flight_exploit.remove(&job_id);
+                    session_cpu += total_cpu_sec;
+                    session_conflicts += conflicts;
+
+                    controller.register_recube_parent(
+                        &spec.target_id,
+                        q,
+                        &spec.branch_tag,
+                        &reason,
+                        cubes.len(),
+                        solve_cpu_sec,
+                        conflicts,
+                        &child_tags,
+                        &cubes,
+                    );
+                    controller.record_outcome(
+                        &spec.target_id,
+                        q,
+                        &spec,
+                        &features,
+                        &decision,
+                        &LeafOutcome {
+                            status: "RECUBED".to_string(),
+                            solve_cpu_sec: total_cpu_sec,
+                            drat_trim_sec: 0.0,
+                            lrat_check_sec: 0.0,
+                            zstd_sec: 0.0,
+                            conflicts,
+                            recubed: true,
+                            fallback_triggered: false,
+                            n_children_spawned: cubes.len(),
+                        },
+                        None,
+                        None,
+                    );
+
+                    if let Some(tm) = state.targets.get_mut(&spec.target_id) {
+                        if tm.status == "SAT" {
+                            continue;
+                        }
+                        tm.recubed_count += 1;
+                        tm.total_conflicts += conflicts;
+                        tm.total_cpu_sec =
+                            ((tm.total_cpu_sec + total_cpu_sec) * 1000.0).round() / 1000.0;
+                        let edge = RecubeTreeEdge {
+                            parent_tag: spec.branch_tag.clone(),
+                            branch_id: spec.branch_id,
+                            rec_level: spec.rec_level,
+                            next_level: Some(spec.rec_level + 1),
+                            reason: Some(reason.clone()),
+                            used_fallback_cubes: Some(used_fallback_cubes),
+                            ref_tag: ref_tag.clone(),
+                            child_tags: child_tags.clone(),
+                            n_cubes: cubes.len(),
+                            cubes,
+                            ts: Some(utc_now_iso()),
+                        };
+                        let _ = append_jsonl(
+                            &cfg.run_dir
+                                .join(format!("recube_trees_{}.jsonl", spec.target_id)),
+                            &edge,
+                        );
+                        let vset = verified_sets.entry(spec.target_id.clone()).or_default();
+                        if let Some(ref_rec) = ref_verified {
+                            if vset.insert(ref_rec.branch_tag.clone()) {
+                                tm.verified_tags.push(ref_rec.branch_tag.clone());
+                                tm.new_verified_count += 1;
+                                tm.lrat_zst_bytes += ref_rec.lrat_zst_bytes;
+                                archive_bytes_est += ref_rec.lrat_zst_bytes;
+                                session_solved += 1;
+                                let _ = append_jsonl(
+                                    &cfg.run_dir
+                                        .join(format!("verified_{}.jsonl", spec.target_id)),
+                                    &ref_rec,
+                                );
+                            }
+                        }
+                        for ch in children {
+                            if !vset.contains(&ch.branch_tag) {
+                                tm.pending_specs.push(ch.compact());
+                            }
+                        }
+                        sort_pending_specs(&mut tm.pending_specs);
+                    }
+                }
+
+                CompletedEvent::NonTerminal {
+                    job_id,
+                    spec,
+                    q,
+                    decision,
+                    features,
+                    status,
+                    conflicts,
+                    cpu_sec,
+                    fallback_triggered,
+                    paired_base_cpu,
+                    paired_base_arm,
+                } => {
+                    let is_exp = in_flight_explore.remove(&job_id);
+                    if !is_exp {
+                        in_flight_exploit.remove(&job_id);
+                    }
+                    session_cpu += cpu_sec;
+                    session_conflicts += conflicts;
+                    if fallback_triggered {
+                        session_fallbacks += 1;
+                    }
+                    if status != "BUDGET_STOP" && status != "CANCELLED_SAT" {
+                        controller.record_outcome(
+                            &spec.target_id,
+                            q,
+                            &spec,
+                            &features,
+                            &decision,
+                            &LeafOutcome {
+                                status: status.clone(),
+                                solve_cpu_sec: cpu_sec,
+                                drat_trim_sec: 0.0,
+                                lrat_check_sec: 0.0,
+                                zstd_sec: 0.0,
+                                conflicts,
+                                recubed: false,
+                                fallback_triggered,
+                                n_children_spawned: 0,
+                            },
+                            paired_base_cpu,
+                            paired_base_arm.as_deref(),
+                        );
+                    }
+                    if is_exp {
+                        continue;
+                    }
+                    if let Some(tm) = state.targets.get_mut(&spec.target_id) {
+                        tm.total_conflicts += conflicts;
+                        tm.total_cpu_sec = ((tm.total_cpu_sec + cpu_sec) * 1000.0).round() / 1000.0;
+                        if status == "BUDGET_STOP" {
+                            if tm.status != "UNSAT_LRAT" && tm.status != "SAT" {
+                                tm.pending_specs.insert(0, spec.compact());
+                            }
+                        } else if status != "CANCELLED_SAT" && tm.status != "SAT" {
+                            tm.hard_timeout_count += 1;
+                            tm.hard_timeout_specs.push(spec.compact());
+                        }
+                    }
+                }
+            }
+        }
+
+        // Periodic ML refit (non-blocking, < 50ms in Rust)
+        if let Some(refit_res) = controller.maybe_refit(false) {
+            println!("[{}] [CTRL_REFIT] {}", utc_now_iso(), refit_res);
+        }
+
+        // Periodic status.json and archive budget check
+        if last_status_ts.elapsed().as_secs_f64() >= cfg.status_interval {
+            if last_archive_sync_ts.elapsed().as_secs_f64() >= 600.0 {
+                archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
+                last_archive_sync_ts = Instant::now();
+            }
+            if cfg.max_lrat_archive_gb > 0.0
+                && archive_bytes_est > (cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64
+            {
+                let _ = enforce_lrat_archive_budget(
+                    &cfg.repo_root,
+                    &cfg.lrat_dir,
+                    cfg.max_lrat_archive_gb,
+                    &cfg.run_dir,
+                    &protected_targets,
+                );
+                archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
+            }
+            write_status(
+                if disk_low { "DISK_LOW" } else { "RUNNING" },
+                &state,
+                &in_flight_exploit,
+                &in_flight_explore,
+                &controller,
+                session_cpu,
+                session_solved,
+                session_conflicts,
+                session_fallbacks,
+                archive_bytes_est,
+            );
+            let el = t_start.elapsed().as_secs_f64().max(0.001);
+            println!(
+                "[{}] [t={:6.1}s/{:.0}s eff={:5.2}/{} solved={} ({:.0}/hr) explore={} ({:.1}s)]",
+                utc_now_iso(),
+                el,
+                cfg.wall_budget_sec,
+                session_cpu / el,
+                cfg.workers,
+                session_solved,
+                session_solved as f64 * 3600.0 / el,
+                controller.total_explore_jobs,
+                controller.total_explore_cpu_sec,
+            );
+            last_status_ts = Instant::now();
+        }
+
+        if last_state_ts.elapsed().as_secs_f64() >= cfg.state_interval {
+            save_state(
+                &state,
+                &in_flight_exploit,
+                &controller,
+                session_cpu,
+                session_conflicts,
+                false,
+            );
+            last_state_ts = Instant::now();
+        }
+    }
+
+    // Shutdown pools cleanly
+    drop(tx_solve);
+    for h in worker_handles {
+        let _ = h.join();
+    }
+    for h in verify_handles {
+        let _ = h.join();
+    }
+
+    // Clean ephemeral scratch files
+    if let Ok(rd) = fs::read_dir(&cfg.tmp_dir) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.is_file() {
+                let _ = fs::remove_file(&p);
+            }
+        }
+    }
+
+    save_state(
+        &state,
+        &in_flight_exploit,
+        &controller,
+        session_cpu,
+        session_conflicts,
+        true,
+    );
+    write_status(
+        &campaign_state,
+        &state,
+        &in_flight_exploit,
+        &in_flight_explore,
+        &controller,
+        session_cpu,
+        session_solved,
+        session_conflicts,
+        session_fallbacks,
+        archive_bytes_est,
+    );
+
+    let el = t_start.elapsed().as_secs_f64().max(0.001);
+    println!(
+        "[{}] Rust Orchestrator exited cleanly | state={} | wall={:.2}s | cpu={:.1}s | eff_par={:.2}/{} | solved={} | fallbacks={} | explore_jobs={} ({:.1}s)",
+        utc_now_iso(),
+        campaign_state,
+        el,
+        session_cpu,
+        session_cpu / el,
+        cfg.workers,
+        session_solved,
+        session_fallbacks,
+        controller.total_explore_jobs,
+        controller.total_explore_cpu_sec,
+    );
+    Ok(())
+}
