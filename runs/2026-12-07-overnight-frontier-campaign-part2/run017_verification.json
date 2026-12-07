@@ -1,0 +1,217 @@
+{
+  "run": "Run 017 (overnight-frontier-campaign-part2)",
+  "timestamp_utc": "2026-12-07T14:33:08Z",
+  "elapsed_sec": 9.38,
+  "all_passed": true,
+  "session_summary": {
+    "state": "BUDGET_EXPIRED",
+    "wall_sec": 28800.8,
+    "cpu_sec": 455794.3,
+    "effective_parallelism": 15.83,
+    "session_solved": 7851,
+    "solved_per_hour": 981.3,
+    "session_conflicts": 12281569076,
+    "free_disk_gb": 38.788,
+    "lrat_archive_gb": 11.531,
+    "witnesses_found": 0
+  },
+  "checks": {
+    "kg3_orbit_coverage": {
+      "passed": true,
+      "core_dims": [
+        3,
+        9,
+        9
+      ],
+      "mode_perm": [
+        0,
+        1,
+        2
+      ],
+      "n_base_branches": 5,
+      "a_orbit_sizes": [
+        7
+      ],
+      "sum_a_orbit_sizes": 7,
+      "expected_nonzero_a_vectors": 7
+    },
+    "kg3_checkpoint_tree_completeness": {
+      "passed": true,
+      "total_verified_leaves_and_refs": 11298,
+      "run016_verified": 3447,
+      "run017_new_verified": 7851,
+      "initial_l0_splits": 5,
+      "adaptive_recube_edges": 1242,
+      "total_tree_edges": 1247,
+      "pending_leaves": 8654,
+      "pending_cube_lits_exact_match": true,
+      "hard_timeouts": 0,
+      "missing_nodes_or_refs": 0,
+      "all_11298_have_lrat_verified_and_64hex_sha256": true,
+      "pending_by_base_branch": {
+        "0": 1152,
+        "1": 800,
+        "2": 1998,
+        "3": 2160,
+        "4": 2544
+      },
+      "by_recube_level": {
+        "0": {
+          "verified_leaves": 70,
+          "recubed_nodes": 10,
+          "verified_refs": 10,
+          "pending_leaves": 0,
+          "timeout_rate": 0.125,
+          "effective_branch_factor": 2.0
+        },
+        "1": {
+          "verified_leaves": 127,
+          "recubed_nodes": 33,
+          "verified_refs": 33,
+          "pending_leaves": 0,
+          "timeout_rate": 0.2062,
+          "effective_branch_factor": 3.3
+        },
+        "2": {
+          "verified_leaves": 424,
+          "recubed_nodes": 104,
+          "verified_refs": 104,
+          "pending_leaves": 0,
+          "timeout_rate": 0.197,
+          "effective_branch_factor": 3.152
+        },
+        "3": {
+          "verified_leaves": 1331,
+          "recubed_nodes": 333,
+          "verified_refs": 333,
+          "pending_leaves": 0,
+          "timeout_rate": 0.2001,
+          "effective_branch_factor": 3.202
+        },
+        "4": {
+          "verified_leaves": 4784,
+          "recubed_nodes": 539,
+          "verified_refs": 539,
+          "pending_leaves": 0,
+          "timeout_rate": 0.1013,
+          "effective_branch_factor": 1.62
+        },
+        "5": {
+          "verified_leaves": 3315,
+          "recubed_nodes": 223,
+          "verified_refs": 223,
+          "pending_leaves": 5086,
+          "timeout_rate": 0.063,
+          "effective_branch_factor": 1.008
+        },
+        "6": {
+          "verified_leaves": 0,
+          "recubed_nodes": 0,
+          "verified_refs": 0,
+          "pending_leaves": 3568,
+          "timeout_rate": 0.0,
+          "effective_branch_factor": 0.0
+        }
+      }
+    },
+    "kg3_independent_resolve_and_lrat_replay": {
+      "passed": true,
+      "n_replayed": 10,
+      "samples": [
+        {
+          "branch_tag": "kg3_f2_r12_b001_L0_c015_R1_c004_R2_c013_R3_c007_R4_c005",
+          "branch_id": 1,
+          "rec_level": 4,
+          "is_refutation": false,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b002_L0_c015_R1_c006_R2_c012_R3_c009_R4_c015",
+          "branch_id": 2,
+          "rec_level": 4,
+          "is_refutation": false,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b004_L0_c013_R1_c015_R2_c014_R3_c008_R4_c007",
+          "branch_id": 4,
+          "rec_level": 4,
+          "is_refutation": false,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b000_L0_c015_R1_c004_R2_c010_R3_c007_R4_c015_R5_c006",
+          "branch_id": 0,
+          "rec_level": 5,
+          "is_refutation": false,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b001_L0_c015_R1_c006_R2_c009_R3_c002_R4_c014_R5_c011",
+          "branch_id": 1,
+          "rec_level": 5,
+          "is_refutation": false,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b001_L0_c015_R1_c004_R2_c011_R3_c010_R4_c015_R5_ref",
+          "branch_id": 1,
+          "rec_level": 4,
+          "is_refutation": true,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b002_L0_c015_R1_c005_R2_c011_R3_c011_R4_c006_R5_ref",
+          "branch_id": 2,
+          "rec_level": 4,
+          "is_refutation": true,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b003_L0_c015_R1_c006_R2_c009_R3_c003_R4_c003_R5_ref",
+          "branch_id": 3,
+          "rec_level": 4,
+          "is_refutation": true,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c006_R2_c009_R3_c005_R4_c009_R5_ref",
+          "branch_id": 4,
+          "rec_level": 4,
+          "is_refutation": true,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        },
+        {
+          "branch_tag": "kg3_f2_r12_b001_L0_c015_R1_c005_R2_c011_R3_c008_R4_c005_R5_c012_R6_ref",
+          "branch_id": 1,
+          "rec_level": 5,
+          "is_refutation": true,
+          "cadical_rc": 20,
+          "lrat_check_verified": true
+        }
+      ]
+    },
+    "ss3_f2_r10_unchanged_closed": {
+      "passed": true,
+      "status": "UNSAT_LRAT",
+      "total_verified": 4429,
+      "pending": 0
+    },
+    "st3_f3_r7_checkpoint_intact": {
+      "passed": true,
+      "status": "ACTIVE",
+      "total_verified": 318,
+      "pending": 639,
+      "hard_timeouts": 0
+    }
+  }
+}

@@ -131,11 +131,11 @@
     "kg3_partial_tree_completeness": {
       "passed": true,
       "n_base_branches": 5,
-      "verified_in_tree": 3447,
-      "unverified_in_tree": 5417,
+      "verified_in_tree": 11298,
+      "unverified_in_tree": 8654,
       "missing": 0
     }
   },
-  "elapsed_sec": 4.54,
+  "elapsed_sec": 4.42,
   "all_passed": true
 }
