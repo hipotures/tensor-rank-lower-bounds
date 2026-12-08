@@ -153,6 +153,7 @@ pub async fn snapshot_inner(state: &AppState, run_id: &str, p: &ViewParams) -> a
         "bucket_sec": r.q.bucket_sec, "gen": r.rev.generation, "data_rev": r.rev.data_rev,
         "cursor": cursor,
         "kpis": read_model::kpis(&state.pool, &r.q.run_id, &r.q.target_id).await?,
+        "cuber": read_model::cuber(&state.pool, &r.q.run_id, &r.q.target_id).await?,
         "charts": charts,
     })))
 }
@@ -180,6 +181,7 @@ pub async fn diff_inner(state: &AppState, run_id: &str, p: &ViewParams) -> anyho
     Ok(Some(json!({
         "gen": r.rev.generation, "data_rev": r.rev.data_rev, "cursor": cursor,
         "kpis": read_model::kpis(&state.pool, &r.q.run_id, &r.q.target_id).await?,
+        "cuber": read_model::cuber(&state.pool, &r.q.run_id, &r.q.target_id).await?,
         "charts": charts,
     })))
 }

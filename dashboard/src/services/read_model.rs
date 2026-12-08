@@ -1,7 +1,9 @@
 //! Query side of the read-model: run listing, target discovery, KPIs, cursors.
 
+use std::collections::BTreeMap;
+
 use anyhow::Result;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
@@ -78,10 +80,107 @@ pub struct Kpi {
     pub sub: String,
     /// `normal`, `good`, `warning`, `danger` (only deviations are colored).
     pub tone: &'static str,
+    /// Hover text; the frontend falls back to `sub` when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 fn kpi(key: &'static str, label: &'static str, value: String, sub: String, tone: &'static str) -> Kpi {
-    Kpi { key, label, value, sub, tone }
+    Kpi { key, label, value, sub, tone, title: None }
+}
+
+/// Cuber fields of a status line. Both are optional: older producers never wrote them.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct CuberStatus {
+    #[serde(default)]
+    pub cuber_mode: Option<String>,
+    #[serde(default)]
+    pub cuber_counts: Option<BTreeMap<String, u64>>,
+}
+
+impl CuberStatus {
+    /// Lenient parse: malformed cuber fields read as absent instead of failing the KPIs.
+    pub fn from_value(v: &Value) -> Self {
+        serde_json::from_value(v.clone()).unwrap_or_default()
+    }
+}
+
+/// Splits without a `cuber` tag (producers before the cuber was recorded).
+pub const LEGACY_CUBER: &str = "legacy";
+const FACTOR_LOOKAHEAD: &str = "factor_lookahead";
+const MARCH_CU: &str = "march_cu";
+
+/// Which cuber produced the splits of one target.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct CuberSummary {
+    /// `cuber_mode` of the latest status line (`None` for older producers).
+    pub mode: Option<String>,
+    /// Splits per cuber in the current orchestrator session (from the status line;
+    /// per-target counts preferred over the run-wide ones).
+    pub session: Option<BTreeMap<String, u64>>,
+    /// Cumulative splits per cuber over the whole recube tree; untagged splits count as `legacy`.
+    pub trees: BTreeMap<String, u64>,
+    /// One-line readout for the KPI strip; `None` for runs that never recorded a cuber.
+    pub label: Option<String>,
+    /// Full breakdown (hover text).
+    pub detail: Option<String>,
+}
+
+impl CuberSummary {
+    pub fn build(status: &Value, tid: &str, trees: BTreeMap<String, u64>) -> Self {
+        let run_wide = CuberStatus::from_value(status);
+        let per_target = status
+            .get("adaptive_controller")
+            .and_then(|a| a.get("targets"))
+            .and_then(|m| m.get(tid))
+            .map(CuberStatus::from_value)
+            .unwrap_or_default();
+        let mode = per_target.cuber_mode.or(run_wide.cuber_mode);
+        let session = per_target.cuber_counts.or(run_wide.cuber_counts);
+        let tagged = trees.iter().any(|(k, n)| k != LEGACY_CUBER && *n > 0);
+        let mut out = Self { mode, session, trees, label: None, detail: None };
+        if out.mode.is_none() && out.session.is_none() && !tagged {
+            return out; // legacy run: nothing to show
+        }
+        let n = |m: &BTreeMap<String, u64>, k: &str| m.get(k).copied().unwrap_or(0);
+        out.label = Some(format!(
+            "cuber: {} · FL {} / MC {}",
+            out.mode.as_deref().unwrap_or("—"),
+            n(&out.trees, FACTOR_LOOKAHEAD),
+            n(&out.trees, MARCH_CU)
+        ));
+        let list = |m: &BTreeMap<String, u64>| m.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ");
+        let mut lines = vec![format!("cuber mode: {}", out.mode.as_deref().unwrap_or("not reported"))];
+        if let Some(s) = &out.session {
+            lines.push(format!("session splits: {}", list(s)));
+        }
+        lines.push(format!("tree splits (cumulative): {}", if out.trees.is_empty() { "none".into() } else { list(&out.trees) }));
+        out.detail = Some(lines.join("\n"));
+        out
+    }
+}
+
+/// Cumulative splits per cuber tag in a target's recube tree.
+pub async fn cuber_tree_counts(pool: &SqlitePool, run: &str, tid: &str) -> Result<BTreeMap<String, u64>> {
+    let rows: Vec<(Option<String>, i64)> = sqlx::query_as(
+        "SELECT NULLIF(json_extract(payload_json, '$.cuber'), ''), COUNT(*) FROM recubes
+         WHERE run_id = ? AND target_id = ? GROUP BY 1",
+    )
+    .bind(run)
+    .bind(tid)
+    .fetch_all(pool)
+    .await?;
+    let mut out = BTreeMap::new();
+    for (tag, n) in rows {
+        *out.entry(tag.unwrap_or_else(|| LEGACY_CUBER.into())).or_insert(0) += n.max(0) as u64;
+    }
+    Ok(out)
+}
+
+/// Cuber summary for a run/target (latest status line + recube tree).
+pub async fn cuber(pool: &SqlitePool, run: &str, tid: &str) -> Result<CuberSummary> {
+    let st = sql::latest_status(pool, run, Some(tid)).await?.unwrap_or(Value::Null);
+    Ok(CuberSummary::build(&st, tid, cuber_tree_counts(pool, run, tid).await?))
 }
 
 fn f(v: &Value, path: &[&str]) -> Option<f64> {
@@ -163,6 +262,23 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
     let tree_rss = host("tree_rss_mb", &["proc_tree_rss_mb"]);
     let tree_procs = host("tree_procs", &[]);
     let orch_rss = host("orch_rss_mb", &[]);
+    let cuber = CuberSummary::build(&st, tid, cuber_tree_counts(pool, run, tid).await?);
+    let gates = match (r2_gated, tail_gated) {
+        (false, false) => None,
+        (r2, tail) => Some(
+            [r2.then_some("R² gate ON"), tail.then_some("tail gate ON")].into_iter().flatten().collect::<Vec<_>>().join(" · "),
+        ),
+    };
+    let gates_long =
+        format!("R² gate {} · tail gate {}", if r2_gated { "ON" } else { "off" }, if tail_gated { "ON" } else { "off" });
+    // One subtitle line: with a cuber readout the gates shrink to `gates off` (or the ON ones).
+    let (tier_sub, tier_title) = match (&cuber.label, &cuber.detail) {
+        (Some(l), Some(d)) => (
+            format!("{l} · {}", gates.clone().unwrap_or_else(|| "gates off".into())),
+            Some(format!("{gates_long}\n{d}")),
+        ),
+        _ => (gates_long, None),
+    };
 
     Ok(vec![
         kpi(
@@ -237,13 +353,16 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
                 _ => "normal",
             },
         ),
-        kpi(
-            "tier",
-            "Tier & gates",
-            tier.unwrap_or_else(|| "—".into()),
-            format!("R² gate {} · tail gate {}", if r2_gated { "ON" } else { "off" }, if tail_gated { "ON" } else { "off" }),
-            if r2_gated || tail_gated { "warning" } else { "normal" },
-        ),
+        Kpi {
+            title: tier_title,
+            ..kpi(
+                "tier",
+                "Tier & gates",
+                tier.unwrap_or_else(|| "—".into()),
+                tier_sub,
+                if r2_gated || tail_gated { "warning" } else { "normal" },
+            )
+        },
         kpi(
             "fallbacks",
             "Fallbacks",
@@ -255,4 +374,36 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
             },
         ),
     ])
+}
+
+#[cfg(test)]
+mod cuber_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_status_without_cuber_fields_deserializes_to_none() {
+        let st = json!({"ts": "2026-01-01T00:00:00Z", "effective_parallelism": 3.5, "targets": {"t": {"pending": 1}}});
+        assert_eq!(CuberStatus::from_value(&st), CuberStatus::default());
+        let s = CuberSummary::build(&st, "t", BTreeMap::from([(LEGACY_CUBER.to_string(), 7)]));
+        assert_eq!((s.mode, s.session, s.label, s.detail), (None, None, None, None));
+        assert_eq!(s.trees[LEGACY_CUBER], 7);
+    }
+
+    #[test]
+    fn malformed_cuber_fields_read_as_absent() {
+        let st = json!({"cuber_mode": 3, "cuber_counts": "x"});
+        assert_eq!(CuberStatus::from_value(&st), CuberStatus::default());
+    }
+
+    #[test]
+    fn per_target_counts_win_over_run_wide_and_label_uses_tree_counts() {
+        let st = json!({"cuber_mode": "auto", "cuber_counts": {"factor_lookahead": 99, "march_cu": 0},
+                        "adaptive_controller": {"targets": {"t": {"cuber_counts": {"factor_lookahead": 2, "march_cu": 1}}}}});
+        let trees = BTreeMap::from([("factor_lookahead".to_string(), 5), ("march_cu".to_string(), 1), (LEGACY_CUBER.to_string(), 9)]);
+        let s = CuberSummary::build(&st, "t", trees);
+        assert_eq!(s.mode.as_deref(), Some("auto"));
+        assert_eq!(s.session.as_ref().unwrap()["factor_lookahead"], 2);
+        assert_eq!(s.label.as_deref(), Some("cuber: auto · FL 5 / MC 1"));
+        assert!(s.detail.unwrap().contains("legacy 9"));
+    }
 }

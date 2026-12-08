@@ -309,3 +309,76 @@ async fn downtime_breaks_lines_and_diff_carries_the_hole() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn tier_kpi(snap: &Value) -> Value {
+    snap["kpis"].as_array().unwrap().iter().find(|k| k["key"] == "tier").unwrap().clone()
+}
+
+#[tokio::test]
+async fn cuber_legacy_run_has_no_readout() {
+    let dir = tmp_dir("cuber-legacy");
+    for k in 0..4 {
+        write_minute(&dir, k); // status + recube lines without any cuber field
+    }
+    write_state(&dir);
+    let st = state_for(&dir, "cuber-legacy", None).await;
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let router = app::server::router(st).await.unwrap();
+    let (snap, _) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+
+    let c = &snap["cuber"];
+    assert!(c["mode"].is_null() && c["session"].is_null() && c["label"].is_null(), "{c}");
+    assert_eq!(c["trees"], serde_json::json!({"legacy": 2}), "untagged splits count as legacy");
+    let tier = tier_kpi(&snap);
+    assert_eq!(tier["sub"], "R² gate off · tail gate off", "legacy subtitle unchanged");
+    assert!(tier.get("title").is_none());
+    assert!(!snap.to_string().contains("undefined"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn cuber_mixed_history_counts_session_and_tree() {
+    let dir = tmp_dir("cuber-mixed");
+    for k in 0..4 {
+        write_minute(&dir, k); // 2 legacy (untagged) splits
+    }
+    write_state(&dir);
+    let t = T0 + 5 * 60;
+    for (i, tag) in ["march_cu", "factor_lookahead", "factor_lookahead", "factor_lookahead"].iter().enumerate() {
+        append(
+            &dir.join(format!("recube_trees_{TID}.jsonl")),
+            &serde_json::json!({"ts": iso(t + i as i64), "branch_id": 1, "rec_level": 2, "next_level": 3,
+                                "reason": "TIMEOUT", "n_cubes": 4, "cuber": tag}),
+        );
+    }
+    // A newer producer session: cuber fields both run-wide and per target.
+    append(
+        &dir.join("status_history.jsonl"),
+        &serde_json::json!({"ts": iso(t + 30), "state": "RUNNING", "active_target": TID, "effective_parallelism": 3.0,
+            "cuber_mode": "auto", "cuber_counts": {"factor_lookahead": 3, "march_cu": 0},
+            "targets": {TID: {"status": "ACTIVE", "pending": 40, "total_verified": 20}},
+            "adaptive_controller": {"targets": {TID: {"tier_status": "2(active)",
+                "cuber_counts": {"factor_lookahead": 3, "march_cu": 0}}}}}),
+    );
+    let st = state_for(&dir, "cuber-mixed", None).await;
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let router = app::server::router(st).await.unwrap();
+    let (snap, _) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+
+    let c = &snap["cuber"];
+    assert_eq!(c["mode"], "auto");
+    assert_eq!(c["session"], serde_json::json!({"factor_lookahead": 3, "march_cu": 0}));
+    assert_eq!(c["trees"], serde_json::json!({"factor_lookahead": 3, "legacy": 2, "march_cu": 1}));
+    assert_eq!(c["label"], "cuber: auto · FL 3 / MC 1");
+    let tier = tier_kpi(&snap);
+    assert_eq!(tier["sub"], "cuber: auto · FL 3 / MC 1 · gates off");
+    let title = tier["title"].as_str().unwrap();
+    assert!(title.contains("session splits: factor_lookahead 3, march_cu 0"), "{title}");
+    assert!(title.contains("legacy 2") && title.contains("tail gate off"), "{title}");
+
+    // The diff carries the same summary, so the KPI stays live.
+    let (generation, rev) = (snap["gen"].as_i64().unwrap(), snap["data_rev"].as_i64().unwrap() - 1);
+    let (d, _) = get_json(&router, &format!("/api/runs/demo/diff?bucket_sec=60&gen={generation}&since_rev={rev}")).await;
+    assert_eq!(d["cuber"], *c);
+    let _ = std::fs::remove_dir_all(&dir);
+}

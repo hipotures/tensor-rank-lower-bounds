@@ -288,7 +288,7 @@
     strip.replaceChildren(...(kpis || []).map((k) => el('div', { class: 'tm-kpi', 'data-tone': k.tone, 'data-key': k.key },
       el('div', { class: 'tm-label', text: k.label }),
       el('div', { class: 'tm-kpi__value' }, el('span', { class: 'tm-mark', 'aria-hidden': 'true' }), k.value),
-      el('div', { class: 'tm-kpi__sub', text: k.sub, title: k.sub }))));
+      el('div', { class: 'tm-kpi__sub', text: k.sub, title: k.title || k.sub }))));
   }
 
   function setStatus(text, isError) {
