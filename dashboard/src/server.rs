@@ -33,13 +33,6 @@ pub async fn serve(settings: Settings) -> Result<()> {
     let pool = db::open(&settings.db).await?;
     // First ingest before accepting requests, so the first page load has data.
     let st = ingest::poll_once(&pool, &settings).await;
-    eprintln!(
-        "frontier-dash: db={} runs={} initial_rows={} listening on http://{}",
-        settings.db.display(),
-        settings.discover_runs().len(),
-        st.rows,
-        settings.bind
-    );
 
     let (stop_tx, stop_rx) = watch::channel(false);
     let poller = tokio::spawn(ingest::run_poller(pool.clone(), settings.clone(), stop_rx));
@@ -48,6 +41,22 @@ pub async fn serve(settings: Settings) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(settings.bind)
         .await
         .with_context(|| format!("binding {}", settings.bind))?;
+    let bound = listener.local_addr()?;
+    eprintln!(
+        "frontier-dash: db={} runs={} initial_rows={} listening on {bound}",
+        settings.db.display(),
+        settings.discover_runs().len(),
+        st.rows,
+    );
+    let lan: Vec<std::net::IpAddr> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !is_virtual_iface(&i.name))
+        .map(|i| i.ip())
+        .collect();
+    for url in open_urls(bound, &lan, settings.auth_token.as_deref()) {
+        eprintln!("  open: {url}");
+    }
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(shutdown_signal())
         .await?;
@@ -57,4 +66,42 @@ pub async fn serve(settings: Settings) -> Result<()> {
     db::checkpoint_and_close(&pool).await;
     eprintln!("frontier-dash: shut down cleanly (WAL checkpointed)");
     Ok(())
+}
+
+/// Container/bridge interfaces are not reachable from a phone on the LAN.
+fn is_virtual_iface(name: &str) -> bool {
+    ["docker", "veth", "br-", "virbr", "lo"].iter().any(|p| name.starts_with(p))
+}
+
+/// Clickable start URLs: loopback first, then every IPv4 address when bound to all interfaces.
+/// With a token, each URL carries `?token=` (it is swapped for an HttpOnly cookie and removed
+/// from the address bar on first load).
+pub fn open_urls(bound: std::net::SocketAddr, lan: &[std::net::IpAddr], token: Option<&str>) -> Vec<String> {
+    use std::net::{IpAddr, Ipv4Addr};
+    let mut hosts: Vec<IpAddr> = Vec::new();
+    if bound.ip().is_unspecified() {
+        hosts.push(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        hosts.extend(lan.iter().copied().filter(|ip| ip.is_ipv4() && !ip.is_loopback()));
+    } else {
+        hosts.push(bound.ip());
+    }
+    let query = token.map(|t| format!("?token={}", crate::http::middleware::auth::percent_encode(t))).unwrap_or_default();
+    hosts
+        .into_iter()
+        .map(|ip| format!("http://{}/{query}", std::net::SocketAddr::new(ip, bound.port())))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_urls_list_lan_addresses_with_encoded_token() {
+        let lan = ["127.0.0.1".parse().unwrap(), "192.0.2.10".parse().unwrap(), "::1".parse().unwrap()];
+        let urls = open_urls("0.0.0.0:8787".parse().unwrap(), &lan, Some("a b+c"));
+        assert_eq!(urls, ["http://127.0.0.1:8787/?token=a%20b%2Bc", "http://192.0.2.10:8787/?token=a%20b%2Bc"]);
+        let urls = open_urls("127.0.0.1:9000".parse().unwrap(), &lan, None);
+        assert_eq!(urls, ["http://127.0.0.1:9000/"]);
+    }
 }

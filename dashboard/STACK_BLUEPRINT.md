@@ -140,6 +140,9 @@ Precedence: **CLI flags > `FRONTIER_DASH_*` env > `--config file.toml`**.
 **Auth.** With a token, every route requires `Authorization: Bearer <token>` or the HttpOnly,
 `SameSite=Strict` cookie set by opening `./?token=<token>` once (it redirects to `./`, removing the token
 from the address bar). Use HTTPS (reverse proxy) when the token crosses a network.
+At startup the server prints ready-to-click `open:` URLs carrying the token (loopback plus every LAN
+IPv4 address when bound to `0.0.0.0`; container bridges are skipped), so a phone on the same network
+needs no typing.
 
 **Reverse proxy.** All frontend URLs are relative, so root and subpath mounts both work:
 
