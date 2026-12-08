@@ -51,3 +51,6 @@ paper/*.blg
 Thumbs.db
 .vscode/
 .idea/
+
+# frontier-dash SQLite cache (rebuilt from JSONL; safe to delete)
+frontier-dash.db*

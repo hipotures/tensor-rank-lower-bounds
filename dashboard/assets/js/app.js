@@ -298,16 +298,38 @@
   }
 
   // ---------- data flow ----------
+  // Empty state: no run is watched yet. Never request `/api/runs/null/...`; the diff timer
+  // keeps calling loadRuns() so the page recovers on its own once a run directory appears.
+  function showNoRuns(watch) {
+    S.run = null; S.target = null; S.gen = null; S.rev = null; S.cursor = null;
+    for (const c of S.charts.values()) TM.dispose(c);
+    S.charts.clear(); S.models.clear(); S.layoutKey = '';
+    for (const id of ['#run', '#baseline', '#target']) fillSelect($(id), [], null);
+    $('#kpis').replaceChildren();
+    const w = watch || {};
+    const lines = ['No runs found yet.'];
+    if (w.runs_root && !w.runs_root_exists) lines.push('--runs-root ' + w.runs_root + ' does not exist. Check the path (relative paths resolve against the directory frontier-dash was started from).');
+    else if (w.runs_root) lines.push('Watching ' + w.runs_root + ' for subdirectories with state.json, status_history.jsonl or verified_*.jsonl.');
+    lines.push('This page checks again every ' + DIFF_EVERY_SEC + ' s.');
+    $('#panels').replaceChildren(el('div', { class: 'tm-state' }, ...lines.map((t) => el('p', { text: t }))));
+    setStatus('no runs', true);
+  }
+
   async function loadRuns() {
     const d = await api('./api/runs');
     S.runs = d.runs;
-    if (!S.runs.length) throw new Error('no runs ingested yet');
+    if (!S.runs.length) { showNoRuns(d.watch); return false; }
     if (!S.runs.find((r) => r.id === S.run)) S.run = S.runs[0].id;
     fillSelect($('#run'), S.runs.map((r) => [r.id, r.label]), S.run);
     fillSelect($('#baseline'), [['', '— none —']].concat(S.runs.filter((r) => r.id !== S.run).map((r) => [r.id, r.label])), S.baseline);
     const run = S.runs.find((r) => r.id === S.run);
     if (!run.targets.includes(S.target)) S.target = run.active_target || run.targets[0] || null;
     fillSelect($('#target'), run.targets.map((t) => [t, t]), S.target);
+    return true;
+  }
+
+  async function loadAll() {
+    if (await loadRuns()) await snapshot();
   }
 
   function fillSelect(sel, opts, value) {
@@ -332,6 +354,7 @@
   }
 
   async function diff() {
+    if (!S.run || S.gen == null) return loadAll(); // no run loaded yet: retry discovery
     const d = await api('./api/runs/' + encodeURIComponent(S.run) + '/diff?' + viewParams({
       gen: S.gen, since_rev: S.rev, since_bucket_ts: S.cursor && S.cursor.last_bucket_ts,
     }));
@@ -394,7 +417,7 @@
     for (const sel of document.querySelectorAll('select.tm-select')) TMSelect.enhance(sel);
     bindSeg('#theme', S.theme, setTheme);
     bindSeg('#bucket', S.bucket, (v) => { S.bucket = parseInt(v, 10); S.bucketPinned = true; guarded(snapshot); });
-    $('#run').addEventListener('change', (e) => { S.run = e.target.value; S.target = null; guarded(async () => { await loadRuns(); await snapshot(); }); });
+    $('#run').addEventListener('change', (e) => { S.run = e.target.value; S.target = null; guarded(loadAll); });
     $('#baseline').addEventListener('change', (e) => { S.baseline = e.target.value; guarded(snapshot); });
     $('#target').addEventListener('change', (e) => { S.target = e.target.value; guarded(snapshot); });
     $('#pause').addEventListener('click', (e) => {
@@ -408,7 +431,7 @@
     dlg.addEventListener('close', closeZoom); // Esc
     dlg.addEventListener('click', (e) => { if (e.target === dlg) closeZoom(); }); // backdrop
     TM.register();
-    await guarded(async () => { await loadRuns(); await snapshot(); });
+    await guarded(loadAll);
     setInterval(tick, 1000);
   }
 

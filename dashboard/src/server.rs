@@ -48,6 +48,19 @@ pub async fn serve(settings: Settings) -> Result<()> {
         settings.discover_runs().len(),
         st.rows,
     );
+    if let Some((root, is_dir)) = settings.runs_root_status() {
+        if !is_dir {
+            eprintln!(
+                "frontier-dash: WARNING: --runs-root {} is not an existing directory; no runs will be discovered until it exists",
+                root.display()
+            );
+        } else if settings.discover_runs().is_empty() {
+            eprintln!(
+                "frontier-dash: WARNING: no run directories (state.json, status_history.jsonl or verified_*.jsonl) under --runs-root {}",
+                root.display()
+            );
+        }
+    }
     let lan: Vec<std::net::IpAddr> = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()

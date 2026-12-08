@@ -75,7 +75,19 @@ async fn runs_inner(state: &AppState) -> anyhow::Result<Value> {
             "targets": targets, "active_target": active, "kpis": kpis,
         }));
     }
-    Ok(json!({ "runs": out }))
+    // What the server watches, so the UI can explain an empty run list.
+    let (runs_root, runs_root_exists) = match state.settings.runs_root_status() {
+        Some((p, ok)) => (Some(p.display().to_string()), ok),
+        None => (None, false),
+    };
+    Ok(json!({
+        "runs": out,
+        "watch": {
+            "runs_root": runs_root,
+            "runs_root_exists": runs_root_exists,
+            "explicit_runs": state.settings.runs.len(),
+        },
+    }))
 }
 
 struct Resolved {

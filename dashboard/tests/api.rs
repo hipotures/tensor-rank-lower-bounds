@@ -218,3 +218,47 @@ async fn legacy_flat_host_keys_still_chart() {
     assert_eq!(find("host_memory", "host mem used GB"), 9);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn empty_or_missing_runs_root_is_reported_and_recovers() {
+    let base = tmp_dir("noruns");
+    let root = base.join("runs");
+    let db = base.join("cache.db");
+    let settings = app::settings::Settings {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        runs: vec![],
+        runs_root: Some(root.clone()),
+        db: db.clone(),
+        poll_ms: 1000,
+        auth_token: None,
+    };
+    let pool = app::services::db::open(&db).await.unwrap();
+    let st = app::services::AppState { pool: pool.clone(), settings: settings.clone() };
+    let router = app::server::router(st).await.unwrap();
+
+    // Missing root: empty list, and the response says why.
+    ingest::poll_once(&pool, &settings).await;
+    let (r, _) = get_json(&router, "/api/runs").await;
+    assert_eq!(r["runs"].as_array().unwrap().len(), 0);
+    assert_eq!(r["watch"]["runs_root_exists"], false);
+    let shown = r["watch"]["runs_root"].as_str().unwrap();
+    assert!(std::path::Path::new(shown).is_absolute(), "{shown}");
+    assert!(shown.ends_with("runs"), "{shown}");
+
+    // Root exists but holds no runs.
+    std::fs::create_dir_all(&root).unwrap();
+    let (r, _) = get_json(&router, "/api/runs").await;
+    assert_eq!(r["runs"].as_array().unwrap().len(), 0);
+    assert_eq!(r["watch"]["runs_root_exists"], true);
+
+    // A run appears: the next poll discovers it without a restart.
+    let run = root.join("r1");
+    std::fs::create_dir_all(&run).unwrap();
+    write_minute(&run, 0);
+    ingest::poll_once(&pool, &settings).await;
+    let (r, _) = get_json(&router, "/api/runs").await;
+    assert_eq!(r["runs"][0]["id"], "r1");
+    assert_eq!(r["runs"][0]["targets"][0], TID);
+
+    let _ = std::fs::remove_dir_all(&base);
+}

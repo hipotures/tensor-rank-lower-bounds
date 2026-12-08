@@ -161,6 +161,16 @@ impl Settings {
         }
         out
     }
+
+    /// `--runs-root` as an absolute path plus whether it is an existing directory
+    /// (`None` when no runs root is configured). Relative roots resolve against the cwd,
+    /// so the absolute form makes a wrong `../runs` obvious.
+    pub fn runs_root_status(&self) -> Option<(PathBuf, bool)> {
+        let root = self.runs_root.as_ref()?;
+        let abs = std::path::absolute(root).unwrap_or_else(|_| root.clone());
+        let is_dir = abs.is_dir();
+        Some((abs, is_dir))
+    }
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
