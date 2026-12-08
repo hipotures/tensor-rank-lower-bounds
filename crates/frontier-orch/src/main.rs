@@ -909,6 +909,20 @@ mod tests {
         assert_eq!(tm.status, "SAT");
         assert!(tm.pending_specs.is_empty());
         assert!(witness_dir.join("witness_tiny_sat_ss2_f2_r6.json").exists());
+        let hist_path = run_dir.join("status_history.jsonl");
+        assert!(hist_path.exists(), "status_history.jsonl must be written");
+        let hist_lines: Vec<serde_json::Value> = fs::read_to_string(&hist_path)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert!(hist_lines.len() >= 2, "expected startup + final status_history snapshots");
+        let last_h = hist_lines.last().unwrap();
+        assert!(last_h["ts"].is_string());
+        assert!(last_h["host"]["host_mem_total_gb"].as_f64().unwrap() > 0.0);
+        assert!(last_h["host"]["tree_rss_mb"].as_f64().unwrap() > 0.0);
+        assert!(last_h["host"]["tree_procs"].as_u64().unwrap() >= 1);
         let leftover: Vec<_> = fs::read_dir(&tmp_dir)
             .unwrap()
             .flatten()
@@ -1696,5 +1710,18 @@ mod tests {
             r_arms["kissat_unsat_noelim"]["demoted"], true,
             "Soundness fallback demotion must remain banned on resume"
         );
+    }
+
+    #[test]
+    fn test_sample_host_metrics() {
+        let h = orchestrator::sample_host_metrics();
+        assert!(h["load_1m"].as_f64().unwrap() >= 0.0);
+        assert!(h["host_mem_total_gb"].as_f64().unwrap() > 0.1);
+        assert!(h["orch_rss_mb"].as_f64().unwrap() > 0.1);
+        assert!(
+            h["tree_rss_mb"].as_f64().unwrap() >= h["orch_rss_mb"].as_f64().unwrap(),
+            "tree_rss_mb must be >= orch_rss_mb"
+        );
+        assert!(h["tree_procs"].as_u64().unwrap() >= 1);
     }
 }

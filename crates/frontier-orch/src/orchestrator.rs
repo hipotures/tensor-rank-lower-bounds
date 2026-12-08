@@ -164,6 +164,111 @@ pub fn dir_size_bytes(path: &Path) -> u64 {
     total
 }
 
+/// Sample lightweight Linux `/proc` host telemetry (load average, host RAM,
+/// and RSS of the orchestrator + all descendant solver/verify subprocesses).
+pub fn sample_host_metrics() -> Value {
+    let (load_1m, load_5m, load_15m) = fs::read_to_string("/proc/loadavg")
+        .ok()
+        .map(|txt| {
+            let mut it = txt.split_whitespace();
+            let l1 = it.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+            let l5 = it.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+            let l15 = it.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+            (l1, l5, l15)
+        })
+        .unwrap_or((0.0, 0.0, 0.0));
+
+    let (mut mem_total_kb, mut mem_avail_kb) = (0u64, 0u64);
+    if let Ok(txt) = fs::read_to_string("/proc/meminfo") {
+        for line in txt.lines() {
+            if let Some(rest) = line.strip_prefix("MemTotal:") {
+                mem_total_kb = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+            } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                mem_avail_kb = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+            }
+            if mem_total_kb > 0 && mem_avail_kb > 0 {
+                break;
+            }
+        }
+    }
+    let kb_to_gb = |kb: u64| ((kb as f64 / (1024.0 * 1024.0)) * 1000.0).round() / 1000.0;
+    let host_mem_total_gb = kb_to_gb(mem_total_kb);
+    let host_mem_available_gb = kb_to_gb(mem_avail_kb);
+    let host_mem_used_gb = kb_to_gb(mem_total_kb.saturating_sub(mem_avail_kb));
+
+    // Walk /proc/<pid>/stat once to compute orchestrator RSS and descendant process-tree RSS
+    let self_pid = std::process::id();
+    let page_bytes = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut rss_by_pid: HashMap<u32, u64> = HashMap::new();
+    if let Ok(rd) = fs::read_dir("/proc") {
+        for ent in rd.flatten() {
+            let Some(name) = ent.file_name().to_str().map(|s| s.to_string()) else {
+                continue;
+            };
+            let Ok(pid) = name.parse::<u32>() else {
+                continue;
+            };
+            let Ok(stat) = fs::read_to_string(ent.path().join("stat")) else {
+                continue;
+            };
+            let Some(rparen) = stat.rfind(')') else {
+                continue;
+            };
+            let parts: Vec<&str> = stat[rparen + 1..].split_whitespace().collect();
+            if parts.len() > 21 {
+                if let Ok(ppid) = parts[1].parse::<u32>() {
+                    children.entry(ppid).or_default().push(pid);
+                }
+                if let Ok(rss_pages) = parts[21].parse::<i64>() {
+                    if rss_pages > 0 {
+                        rss_by_pid.insert(pid, (rss_pages as u64) * page_bytes);
+                    }
+                }
+            }
+        }
+    }
+
+    let orch_rss_bytes = rss_by_pid.get(&self_pid).copied().unwrap_or(0);
+    let mut tree_rss_bytes = 0u64;
+    let mut tree_procs = 0usize;
+    let mut stack = vec![self_pid];
+    let mut seen = HashSet::new();
+    while let Some(p) = stack.pop() {
+        if !seen.insert(p) {
+            continue;
+        }
+        tree_procs += 1;
+        tree_rss_bytes += rss_by_pid.get(&p).copied().unwrap_or(0);
+        if let Some(ch) = children.get(&p) {
+            for &cpid in ch {
+                stack.push(cpid);
+            }
+        }
+    }
+
+    let bytes_to_mb = |b: u64| ((b as f64 / (1024.0 * 1024.0)) * 100.0).round() / 100.0;
+    json!({
+        "load_1m": (load_1m * 100.0).round() / 100.0,
+        "load_5m": (load_5m * 100.0).round() / 100.0,
+        "load_15m": (load_15m * 100.0).round() / 100.0,
+        "host_mem_total_gb": host_mem_total_gb,
+        "host_mem_used_gb": host_mem_used_gb,
+        "host_mem_available_gb": host_mem_available_gb,
+        "orch_rss_mb": bytes_to_mb(orch_rss_bytes),
+        "tree_rss_mb": bytes_to_mb(tree_rss_bytes),
+        "tree_procs": tree_procs,
+    })
+}
+
 fn enforce_lrat_archive_budget(
     repo_root: &Path,
     lrat_dir: &Path,
@@ -1414,6 +1519,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
 
     let state_path = cfg.run_dir.join("state.json");
     let status_path = cfg.run_dir.join("status.json");
+    let status_history_path = cfg.run_dir.join("status_history.jsonl");
     let ctrl_events_path = if cfg.controller_mode == ControllerMode::Off {
         None
     } else {
@@ -1756,8 +1862,10 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 t_sum.insert(tid.clone(), json!({"status": "QUEUED"}));
             }
         }
+        let ts_now = utc_now_iso();
         let payload = json!({
-            "timestamp_utc": utc_now_iso(),
+            "ts": ts_now,
+            "timestamp_utc": ts_now,
             "pid": std::process::id(),
             "engine": "rust-frontier-orch",
             "state": label,
@@ -1785,10 +1893,12 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             "session_conflicts": session_conflicts,
             "session_cpu_sec": (session_cpu * 10.0).round() / 10.0,
             "effective_parallelism": ((session_cpu / elapsed) * 100.0).round() / 100.0,
+            "host": sample_host_metrics(),
             "adaptive_controller": controller.telemetry_json(),
             "targets": Value::Object(t_sum),
         });
         let _ = atomic_write_json(&status_path, &payload, false);
+        let _ = append_jsonl(&status_history_path, &payload);
     };
 
     write_status(
