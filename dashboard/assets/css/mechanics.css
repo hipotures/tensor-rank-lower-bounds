@@ -206,4 +206,14 @@ main { padding: var(--tm-space-3) var(--tm-space-4) var(--tm-space-4); max-width
 .tm-state--error { color: var(--tm-danger); }
 
 @media (max-width: 1100px) { .tm-panels { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) { .tm-panel__body { grid-template-columns: minmax(0, 1fr); } }
+/* Phones: the toolbar scrolls away with the page instead of covering a third of the screen,
+   and keeps only run/target/bucket and the actions; KPIs become a dense 2-column grid. */
+@media (max-width: 760px) {
+  .tm-panel__body { grid-template-columns: minmax(0, 1fr); }
+  .tm-topbar { position: static; gap: var(--tm-space-1) var(--tm-space-2); padding: var(--tm-space-1) var(--tm-space-2); }
+  .tm-brand, .tm-field:has(#baseline), .tm-field:has(#theme), #status, .tm-spacer { display: none; }
+  .tm-field .tm-label { display: none; }
+  .tm-dd__btn { min-width: 0; max-width: 42vw; }
+  #countdown { margin-left: auto; }
+  .tm-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
