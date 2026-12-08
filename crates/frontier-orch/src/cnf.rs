@@ -654,7 +654,183 @@ impl Bcp0Engine {
             None
         }
     }
+
+    /// v1 lookahead score of a variable from its two 1-ply probes (failed literals dominate).
+    fn lookahead_score(cp: bool, pp: usize, cn: bool, pn: usize) -> f64 {
+        ((pp + 1) as f64) * ((pn + 1) as f64)
+            + if cp || cn { 500.0 } else { 0.0 }
+            + if cp && cn { 1000.0 } else { 0.0 }
+    }
+
+    /// Probe both signs of every unassigned var of `cands` from (`assign`, `rem_len`).
+    /// Returns `(var, conflict_pos, props_pos, conflict_neg, props_neg)` per var.
+    #[allow(clippy::type_complexity)]
+    fn probe_both_signs(
+        &self,
+        assign: &[u8],
+        rem_len: &[u16],
+        cands: &[usize],
+        tmp_assign: &mut [u8],
+        tmp_rem_len: &mut [u16],
+        queue: &mut Vec<i32>,
+    ) -> Vec<(usize, bool, usize, bool, usize)> {
+        let mut out = Vec::with_capacity(cands.len());
+        for &v in cands {
+            if v == 0 || v > self.n_vars || assign[v] != 0 {
+                continue;
+            }
+            let vi = v as i32;
+            tmp_assign.copy_from_slice(assign);
+            tmp_rem_len.copy_from_slice(rem_len);
+            let (cp, pp) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue);
+            tmp_assign.copy_from_slice(assign);
+            tmp_rem_len.copy_from_slice(rem_len);
+            let (cn, pn) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue);
+            out.push((v, cp, pp, cn, pn));
+        }
+        out
+    }
+
+    /// Two-ply native CSR lookahead cuber over primary factor variables (A, B, C) only.
+    ///
+    /// 1. Rank unassigned factor variables by their 1-ply score `(props(x)+1) * (props(-x)+1)`
+    ///    (failed literals dominate, ties broken by the propagation sum, then the lower var id)
+    ///    and keep the top [`FL2_ROOT_CANDIDATES`] as root candidates.
+    /// 2. For each root candidate `v`, probe `v = 0` and `v = 1`. A failed branch becomes a
+    ///    closed one-literal cube (failed-literal pruning, as in v1). In each surviving branch
+    ///    pick the best second-ply variable `u` among the top [`FL2_SECOND_CANDIDATES`] root-ranked
+    ///    variables still unassigned there (1-ply score from the branch state), giving cubes
+    ///    `[lit, -u]` and `[lit, u]`; a sign of `u` that fails is kept as a closed cube.
+    /// 3. Score each candidate split by its leaves' propagation reduction from the parent state
+    ///    (closed leaves count as fully reduced): maximize the minimum leaf reduction, then the
+    ///    geometric mean, so a skewed split cannot leave one unreduced blow-up leaf.
+    ///
+    /// The cubes always partition the parent (every branch is either one literal or both signs
+    /// of a second literal), so the refutation CNF `parent AND NOT(cube_1) AND ...` is a
+    /// tautology refutation exactly like v1.
+    ///
+    /// Returns `None` (caller falls back to `march_cu`) on a base or parent BCP-0 conflict,
+    /// fewer than `depth.max(2)` unassigned factor variables, no non-trivial propagation,
+    /// or fewer than 2 cubes.
+    pub fn factor_lookahead_2ply_cubes(
+        &self,
+        parent_lits: &[i32],
+        factor_vars: &[usize],
+        depth: usize,
+    ) -> Option<Vec<Vec<i32>>> {
+        if self.base_conflict || factor_vars.is_empty() {
+            return None;
+        }
+        let mut assign = self.base_assign.clone();
+        let mut rem_len = self.base_lens.clone();
+        let mut queue: Vec<i32> = Vec::with_capacity(128);
+        let (conf0, _) = self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue);
+        if conf0 {
+            return None;
+        }
+        let free: Vec<usize> = factor_vars
+            .iter()
+            .copied()
+            .filter(|&v| v > 0 && v <= self.n_vars && assign[v] == 0)
+            .collect();
+        if free.len() < depth.clamp(1, 4).max(2) {
+            return None;
+        }
+        // A closed (BCP-refuted) leaf counts as reducing every still-unassigned variable.
+        let closed_reduction = assign[1..].iter().filter(|&&a| a == 0).count() as f64;
+
+        let mut tmp_assign = vec![0u8; self.n_vars + 1];
+        let mut tmp_rem_len = vec![0u16; self.n_base_clauses];
+
+        // Ply 1: rank root candidates.
+        let mut ranked =
+            self.probe_both_signs(&assign, &rem_len, &free, &mut tmp_assign, &mut tmp_rem_len, &mut queue);
+        if let Some(&(v, ..)) = ranked.iter().find(|r| r.1 && r.3) {
+            // Both signs fail: the parent itself is refuted by a failed literal (v1 does the same).
+            let vi = v as i32;
+            return Some(vec![vec![-vi], vec![vi]]);
+        }
+        let key1 = |r: &(usize, bool, usize, bool, usize)| {
+            (Self::lookahead_score(r.1, r.2, r.3, r.4), (r.2 + r.4) as f64)
+        };
+        ranked.sort_by(|a, b| {
+            let (sa, ta) = key1(a);
+            let (sb, tb) = key1(b);
+            sb.total_cmp(&sa).then(tb.total_cmp(&ta)).then(a.0.cmp(&b.0))
+        });
+        let second_pool: Vec<usize> = ranked.iter().take(FL2_SECOND_CANDIDATES).map(|r| r.0).collect();
+
+        let mut child_assign = vec![0u8; self.n_vars + 1];
+        let mut child_rem = vec![0u16; self.n_base_clauses];
+        // (min leaf reduction, mean log leaf reduction, cubes, nontrivial)
+        let mut best: Option<(f64, f64, Vec<Vec<i32>>, bool)> = None;
+
+        for &(v, cp, pp, cn, pn) in ranked.iter().take(FL2_ROOT_CANDIDATES) {
+            let vi = v as i32;
+            let mut nontrivial = cp || cn || pp > 1 || pn > 1;
+            let mut cubes: Vec<Vec<i32>> = Vec::with_capacity(4);
+            let mut reductions: Vec<f64> = Vec::with_capacity(4);
+            for (lit, conf, props) in [(-vi, cn, pn), (vi, cp, pp)] {
+                if conf {
+                    cubes.push(vec![lit]);
+                    reductions.push(closed_reduction);
+                    continue;
+                }
+                child_assign.copy_from_slice(&assign);
+                child_rem.copy_from_slice(&rem_len);
+                let _ = self.propagate_inplace(&mut child_assign, &mut child_rem, &[lit], &mut queue);
+                let second = self.probe_both_signs(
+                    &child_assign,
+                    &child_rem,
+                    &second_pool,
+                    &mut tmp_assign,
+                    &mut tmp_rem_len,
+                    &mut queue,
+                );
+                let best_u = second.iter().copied().max_by(|a, b| {
+                    let (sa, ta) = key1(a);
+                    let (sb, tb) = key1(b);
+                    sa.total_cmp(&sb).then(ta.total_cmp(&tb)).then(b.0.cmp(&a.0))
+                });
+                match best_u {
+                    None => {
+                        cubes.push(vec![lit]);
+                        reductions.push(props as f64);
+                    }
+                    Some((u, cup, pup, cun, pun)) => {
+                        if cup || cun || pup > 1 || pun > 1 {
+                            nontrivial = true;
+                        }
+                        let ui = u as i32;
+                        for (ulit, uconf, uprops) in [(-ui, cun, pun), (ui, cup, pup)] {
+                            cubes.push(vec![lit, ulit]);
+                            reductions.push(if uconf { closed_reduction } else { (props + uprops) as f64 });
+                        }
+                    }
+                }
+            }
+            let min_red = reductions.iter().copied().fold(f64::INFINITY, f64::min);
+            let geo = reductions.iter().map(|r| (1.0 + r).ln()).sum::<f64>() / reductions.len() as f64;
+            let better = match &best {
+                None => true,
+                Some((bm, bg, ..)) => min_red > *bm || (min_red == *bm && geo > *bg),
+            };
+            if better {
+                best = Some((min_red, geo, cubes, nontrivial));
+            }
+        }
+
+        match best {
+            Some((_, _, cubes, true)) if cubes.len() >= 2 => Some(cubes),
+            _ => None,
+        }
+    }
 }
+
+/// Root candidates evaluated by the two-ply factor cuber (`--cuber factor-lookahead-2ply`).
+pub const FL2_ROOT_CANDIDATES: usize = 12;
+/// Second-ply variables considered in each branch: the top root-ranked factor variables.
+pub const FL2_SECOND_CANDIDATES: usize = 24;
 
 pub struct BaseBranchData {
     pub meta: BaseBranchMeta,

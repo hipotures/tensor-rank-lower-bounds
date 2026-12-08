@@ -30,6 +30,145 @@ pub const F2_CADICAL_R2_MIN: f64 = 0.15;
 pub const F2_CADICAL_MAX_PRED_CPU: f64 = 3.0;
 pub const F2_SPECIALIST_CAP_MIN: f64 = 15.0;
 pub const F2_SPECIALIST_CAP_MAX: f64 = 25.0;
+/// Minimum timeouts AND non-timeouts in the chronological validation slice before a refit
+/// may change the tail-model gate decision; smaller slices hold the previous valid decision.
+pub const MIN_VAL_CLASS_SAMPLES: usize = 5;
+/// Exp N (shadow only): dispatch-time `p_timeout` at or above which a leaf would be aborted.
+pub const EXP_N_SHADOW_THR: f64 = 0.80;
+/// Exp N (shadow only): a leaf "survives" when it is still running after this much solve CPU.
+pub const EXP_N_SURVIVE_SEC: f64 = 10.0;
+/// Exp N go-live criterion (evaluated on factor-lookahead survivors).
+pub const EXP_N_GOLIVE_MIN_SURVIVORS: u64 = 30;
+pub const EXP_N_GOLIVE_MIN_TIMEOUTS: u64 = 10;
+pub const EXP_N_GOLIVE_MIN_AUC: f64 = 0.90;
+pub const EXP_N_GOLIVE_MIN_PRECISION: f64 = 0.90;
+const EXP_N_SCORE_WINDOW: usize = 1000;
+
+/// 64-bit FNV-1a: stable across processes and builds (unlike `RandomState`).
+pub fn stable_hash_fnv1a(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// Deterministic 10% audit bucket for Exp N: audit leaves would never be aborted once Exp N
+/// goes live, so they keep providing unbiased timeout labels.
+pub fn exp_n_shadow_audit(branch_tag: &str) -> bool {
+    stable_hash_fnv1a(branch_tag) % 10 == 0
+}
+
+/// True for leaves whose parent split came from a primary-factor lookahead cuber.
+pub fn is_factor_lookahead_cuber(cuber: &str) -> bool {
+    cuber == "factor_lookahead" || cuber == "factor_lookahead_2ply"
+}
+
+/// Tail-gate decision for one refit. `fresh` is the validation AUC when the slice was
+/// non-degenerate. Returns `(auc_to_use, held)`: a degenerate slice keeps the previous valid
+/// AUC (and so the previous gate state); before any valid decision the gate stays closed (0.5).
+pub fn hold_tail_auc(prev_auc: f64, prev_valid: bool, fresh: Option<f64>) -> (f64, bool) {
+    match fresh {
+        Some(a) => (a, false),
+        None if prev_valid => (prev_auc, true),
+        None => (0.5, false),
+    }
+}
+
+/// Shadow-only Exp N telemetry over factor-lookahead leaves (no dispatch or abort effect).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ExpNShadowStats {
+    /// Factor-lookahead leaves still running after `EXP_N_SURVIVE_SEC` (or timed out).
+    pub fl_surv: u64,
+    /// Survivors that ended in a timeout (recube).
+    pub fl_to: u64,
+    /// Survivors flagged at dispatch (`p_timeout >= EXP_N_SHADOW_THR`).
+    pub flagged: u64,
+    /// Flagged survivors that did time out (true positives).
+    pub flagged_to: u64,
+    /// Survivors in the deterministic 10% audit bucket.
+    pub audit: u64,
+    /// Rolling `(p_timeout, timed_out)` pairs of survivors, for the AUC.
+    pub scores: VecDeque<(f64, bool)>,
+}
+
+impl ExpNShadowStats {
+    /// Record one finished exploit leaf. Returns `(survivor, flagged)` for the event log.
+    pub fn record(&mut self, parent_cuber: &str, p_timeout: f64, solve_cpu_sec: f64, timed_out: bool, audit: bool) -> (bool, bool) {
+        if !is_factor_lookahead_cuber(parent_cuber) {
+            return (false, false);
+        }
+        let survivor = timed_out || solve_cpu_sec > EXP_N_SURVIVE_SEC;
+        if !survivor {
+            return (false, false);
+        }
+        let flagged = p_timeout >= EXP_N_SHADOW_THR;
+        self.fl_surv += 1;
+        self.fl_to += timed_out as u64;
+        self.flagged += flagged as u64;
+        self.flagged_to += (flagged && timed_out) as u64;
+        self.audit += audit as u64;
+        if self.scores.len() >= EXP_N_SCORE_WINDOW {
+            self.scores.pop_front();
+        }
+        self.scores.push_back((p_timeout, timed_out));
+        (true, flagged)
+    }
+
+    pub fn precision(&self) -> Option<f64> {
+        (self.flagged > 0).then(|| self.flagged_to as f64 / self.flagged as f64)
+    }
+
+    pub fn auc(&self) -> Option<f64> {
+        let pos = self.scores.iter().filter(|s| s.1).count();
+        if pos == 0 || pos == self.scores.len() {
+            return None;
+        }
+        let y: Vec<f64> = self.scores.iter().map(|s| if s.1 { 1.0 } else { 0.0 }).collect();
+        let p: Vec<f64> = self.scores.iter().map(|s| s.0).collect();
+        Some(roc_auc_score(&y, &p))
+    }
+
+    pub fn go_live_ready(&self) -> bool {
+        self.fl_surv >= EXP_N_GOLIVE_MIN_SURVIVORS
+            && self.fl_to >= EXP_N_GOLIVE_MIN_TIMEOUTS
+            && self.auc().is_some_and(|a| a >= EXP_N_GOLIVE_MIN_AUC)
+            && self.precision().is_some_and(|p| p >= EXP_N_GOLIVE_MIN_PRECISION)
+    }
+
+    /// Compact `[CTRL]` fragment, e.g. `expN={fl_surv:31,fl_to:12,flag:9,prec:0.89,auc:0.93,ready:no}`.
+    pub fn summary(&self) -> String {
+        let f = |v: Option<f64>| v.map(|x| format!("{:.2}", x)).unwrap_or_else(|| "-".into());
+        format!(
+            "expN={{fl_surv:{},fl_to:{},flag:{},prec:{},auc:{},ready:{}}}",
+            self.fl_surv,
+            self.fl_to,
+            self.flagged,
+            f(self.precision()),
+            f(self.auc()),
+            if self.go_live_ready() { "yes" } else { "no" },
+        )
+    }
+
+    pub fn telemetry(&self) -> Value {
+        let r = |v: Option<f64>| v.map(|x| (x * 10000.0).round() / 10000.0);
+        json!({
+            "mode": "shadow",
+            "thr": EXP_N_SHADOW_THR,
+            "survive_sec": EXP_N_SURVIVE_SEC,
+            "fl_surv": self.fl_surv,
+            "fl_to": self.fl_to,
+            "flagged": self.flagged,
+            "flagged_to": self.flagged_to,
+            "audit": self.audit,
+            "precision": r(self.precision()),
+            "auc": r(self.auc()),
+            "go_live_ready": self.go_live_ready(),
+        })
+    }
+}
 
 /// Complete catalog of verified arms (excluding unstable `cadical_unsat_factor`).
 pub fn known_arm_catalog() -> Vec<ArmConfig> {
@@ -444,7 +583,17 @@ struct TargetControllerState {
     explore_cpu_sec: f64,
     guardrails_triggered: u64,
     cuber_factor_lookahead: u64,
+    cuber_factor_lookahead_2ply: u64,
     cuber_march_cu: u64,
+    /// At least one refit produced a valid (non-degenerate) tail AUC.
+    tail_auc_valid: bool,
+    /// The last refit held the previous tail decision (degenerate validation slice).
+    tail_auc_held: bool,
+    last_val_pos: usize,
+    last_val_neg: usize,
+    /// Cuber that produced each child tag (from recube tree edges); absent = legacy.
+    child_cuber: HashMap<String, String>,
+    exp_n: ExpNShadowStats,
 }
 
 impl TargetControllerState {
@@ -481,7 +630,14 @@ impl TargetControllerState {
             explore_cpu_sec: 0.0,
             guardrails_triggered: 0,
             cuber_factor_lookahead: 0,
+            cuber_factor_lookahead_2ply: 0,
             cuber_march_cu: 0,
+            tail_auc_valid: false,
+            tail_auc_held: false,
+            last_val_pos: 0,
+            last_val_neg: 0,
+            child_cuber: HashMap::new(),
+            exp_n: ExpNShadowStats::default(),
         }
     }
 
@@ -818,10 +974,15 @@ impl TargetControllerState {
         };
 
         let clf_split = ((clf_n as f64 * 0.80) as usize).clamp(20, clf_n.saturating_sub(10));
-        let val_tail_auc = if clf_split < clf_n && clf_n >= 30 {
+        // A validation slice with too few timeouts (or too few non-timeouts) yields a noisy AUC
+        // (e.g. 0.44 with a single timeout) that would wrongly close the tail gate: such a refit
+        // holds the previous valid decision instead.
+        let (mut val_pos, mut val_neg) = (0usize, 0usize);
+        let fresh_tail_auc = if clf_split < clf_n && clf_n >= 30 {
             let pos_tr = z_tail[..clf_split].iter().filter(|&&v| v > 0.5).count();
-            let pos_te = z_tail[clf_split..].iter().filter(|&&v| v > 0.5).count();
-            if pos_tr >= 5 && pos_te >= 2 && pos_te < (clf_n - clf_split) {
+            val_pos = z_tail[clf_split..].iter().filter(|&&v| v > 0.5).count();
+            val_neg = (clf_n - clf_split) - val_pos;
+            if pos_tr >= 5 && val_pos >= MIN_VAL_CLASS_SAMPLES && val_neg >= MIN_VAL_CLASS_SAMPLES {
                 let v_clf = FastGbdt::fit_weighted(
                     &clf_x[..clf_split],
                     &z_tail[..clf_split],
@@ -829,13 +990,15 @@ impl TargetControllerState {
                     clf_params,
                 );
                 let cp = v_clf.predict_batch(&clf_x[clf_split..]);
-                roc_auc_score(&z_tail[clf_split..], &cp)
+                Some(roc_auc_score(&z_tail[clf_split..], &cp))
             } else {
-                0.5
+                None
             }
         } else {
-            0.5
+            None
         };
+        let (val_tail_auc, tail_auc_held) =
+            hold_tail_auc(self.last_tail_auc, self.tail_auc_valid, fresh_tail_auc);
 
         // Full weighted model fit on the clean recent window
         let base_reg = FastGbdt::fit_weighted(&reg_x, &reg_y, Some(&reg_w), reg_params);
@@ -925,6 +1088,10 @@ impl TargetControllerState {
         self.last_reg_r2 = val_r2;
         self.last_reg_mae = val_mae;
         self.last_tail_auc = val_tail_auc;
+        self.tail_auc_valid |= fresh_tail_auc.is_some();
+        self.tail_auc_held = tail_auc_held;
+        self.last_val_pos = val_pos;
+        self.last_val_neg = val_neg;
         self.last_top_feats = top_feats.clone();
         self.leaves_since_refit = 0;
 
@@ -932,7 +1099,7 @@ impl TargetControllerState {
         let tail_gated = val_tail_auc < TIER2_TAIL_AUC_GATE;
         let tier_label = self.tier_status_label(min_leaves);
         outln!(
-            "[REFIT] {} tier={} n={} fit_ms={:.1} reg_r2={:.3} reg_mae={:.3} tail_auc={:.3} tail_gate={} top_feats=({})",
+            "[REFIT] {} tier={} n={} fit_ms={:.1} reg_r2={:.3} reg_mae={:.3} tail_auc={:.3} tail_gate={}{} top_feats=({})",
             tid,
             tier_label,
             reg_n,
@@ -941,6 +1108,11 @@ impl TargetControllerState {
             val_mae,
             val_tail_auc,
             if tail_gated { "gated" } else { "open" },
+            if tail_auc_held {
+                format!(" tail_auc_held=true(val_pos={},val_neg={})", val_pos, val_neg)
+            } else {
+                String::new()
+            },
             top_feats.join(","),
         );
 
@@ -959,6 +1131,9 @@ impl TargetControllerState {
             "val_reg_r2": (val_r2 * 10000.0).round() / 10000.0,
             "val_reg_mae": (val_mae * 10000.0).round() / 10000.0,
             "val_tail_auc": (val_tail_auc * 10000.0).round() / 10000.0,
+            "tail_auc_held": tail_auc_held,
+            "val_pos": val_pos,
+            "val_neg": val_neg,
             "top_features": top_feats_with_gain,
             "n_zero_gain_features": n_zero_gain_features,
             "n_arm_delta_models": self.arm_delta_models.len(),
@@ -966,6 +1141,15 @@ impl TargetControllerState {
             "has_recube_clf": self.recube_clf.is_some(),
         }))
     }
+}
+
+/// Split counts per cuber; the opt-in two-ply key appears only once it was used.
+pub fn cuber_counts_json(factor: u64, factor_2ply: u64, march: u64) -> Value {
+    let mut m = json!({ "factor_lookahead": factor, "march_cu": march });
+    if factor_2ply > 0 {
+        m["factor_lookahead_2ply"] = json!(factor_2ply);
+    }
+    m
 }
 
 pub struct AdaptiveController {
@@ -1184,9 +1368,14 @@ impl AdaptiveController {
             let ts = self.ensure_target(&tid, q);
             let anchor_id = ts.anchor_id();
 
-            // Rehydrate parent_info for pending children from recube_trees
+            // Rehydrate parent_info (and cuber provenance) for pending children from recube_trees
             for e in &edge_rows {
                 let reason = e.reason.as_deref().unwrap_or("");
+                if let Some(c) = e.cuber.as_deref() {
+                    for ct in &e.child_tags {
+                        ts.child_cuber.entry(ct.clone()).or_insert_with(|| c.to_string());
+                    }
+                }
                 for (ct, cl) in e.child_tags.iter().zip(e.cubes.iter()) {
                     ts.parent_info.entry(ct.clone()).or_insert_with(|| ParentContext {
                         parent_tag: e.parent_tag.clone(),
@@ -1792,6 +1981,8 @@ impl AdaptiveController {
         };
         let c_eff = measured_cpu + recube_penalty;
         let log_c_eff = (1.0 + c_eff.max(0.0)).ln();
+        // Exp N shadow fields of an exploit leaf: (parent_cuber, survivor, flagged, audit).
+        let mut exp_n_fields: Option<(String, bool, bool, bool)> = None;
 
         if let Some(st) = ts.arm_stats.get_mut(&decision.arm_id) {
             st.total_runs += 1;
@@ -1865,6 +2056,20 @@ impl AdaptiveController {
                 );
             }
         } else {
+            let parent_cuber = ts
+                .child_cuber
+                .get(&spec.branch_tag)
+                .cloned()
+                .unwrap_or_else(|| "legacy".to_string());
+            let audit = exp_n_shadow_audit(&spec.branch_tag);
+            let (survivor, flagged) = ts.exp_n.record(
+                &parent_cuber,
+                decision.p_timeout,
+                outcome.solve_cpu_sec,
+                outcome.recubed,
+                audit,
+            );
+            exp_n_fields = Some((parent_cuber, survivor, flagged, audit));
             ts.exploit_leaves_done += 1;
             ts.leaves_since_refit += 1;
             if outcome.recubed {
@@ -1961,9 +2166,7 @@ impl AdaptiveController {
         }
 
         if let Some(ref lp) = self.opts.events_log_path {
-            let _ = append_jsonl(
-                lp,
-                &json!({
+            let mut ev = json!({
                     "event": if decision.is_explore { "explore_outcome" } else { "exploit_outcome" },
                     "ts": utc_now_iso(),
                     "target_id": tid,
@@ -1982,8 +2185,14 @@ impl AdaptiveController {
                     "fallback": outcome.fallback_triggered,
                     "paired_base_cpu": paired_base_cpu,
                     "paired_base_arm": paired_base_arm,
-                }),
-            );
+            });
+            if let Some((parent_cuber, survivor, flagged, audit)) = exp_n_fields {
+                ev["parent_cuber"] = json!(parent_cuber);
+                ev["exp_n_survivor"] = json!(survivor);
+                ev["exp_n_flag"] = json!(flagged);
+                ev["shadow_audit"] = json!(audit);
+            }
+            let _ = append_jsonl(lp, &ev);
         }
     }
 
@@ -2085,21 +2294,32 @@ impl AdaptiveController {
     /// Print dedicated live `[CTRL]` telemetry lines (called on every status interval).
     pub fn record_cuber(&mut self, tid: &str, q: u32, cuber_used: &str) {
         let ts = self.ensure_target(tid, q);
-        if cuber_used == "factor_lookahead" {
-            ts.cuber_factor_lookahead += 1;
-        } else {
-            ts.cuber_march_cu += 1;
+        match cuber_used {
+            "factor_lookahead" => ts.cuber_factor_lookahead += 1,
+            "factor_lookahead_2ply" => ts.cuber_factor_lookahead_2ply += 1,
+            _ => ts.cuber_march_cu += 1,
         }
     }
 
-    pub fn cuber_totals(&self) -> (u64, u64) {
+    /// Record which cuber produced a split's children (Exp N provenance).
+    pub fn register_child_cuber(&mut self, tid: &str, q: u32, child_tags: &[String], cuber_used: &str) {
+        let ts = self.ensure_target(tid, q);
+        for ct in child_tags {
+            ts.child_cuber.insert(ct.clone(), cuber_used.to_string());
+        }
+    }
+
+    /// Session split counts over all targets: `(factor_lookahead, factor_lookahead_2ply, march_cu)`.
+    pub fn cuber_totals(&self) -> (u64, u64, u64) {
         let mut f = 0u64;
+        let mut f2 = 0u64;
         let mut m = 0u64;
         for ts in self.targets.values() {
             f += ts.cuber_factor_lookahead;
+            f2 += ts.cuber_factor_lookahead_2ply;
             m += ts.cuber_march_cu;
         }
-        (f, m)
+        (f, f2, m)
     }
 
     pub fn print_status_lines(&self, target_order: &[String]) {
@@ -2136,17 +2356,30 @@ impl AdaptiveController {
             } else {
                 "warming".to_string()
             };
+            let factor2 = if ts.cuber_factor_lookahead_2ply > 0 {
+                format!(",factor2:{}", ts.cuber_factor_lookahead_2ply)
+            } else {
+                String::new()
+            };
+            let held = if ts.tail_auc_held {
+                format!(" tail_auc_held=true(val_pos={},val_neg={})", ts.last_val_pos, ts.last_val_neg)
+            } else {
+                String::new()
+            };
             outln!(
-                "[CTRL] {} tier={} arms={{{}}} cubers={{factor:{},march:{}}} explore={}({:.1}s) refits={} guardrails={}",
+                "[CTRL] {} tier={} arms={{{}}} cubers={{factor:{}{},march:{}}} explore={}({:.1}s) refits={} guardrails={}{} {}",
                 tid,
                 tier_label,
                 arms_str,
                 ts.cuber_factor_lookahead,
+                factor2,
                 ts.cuber_march_cu,
                 ts.explore_done,
                 ts.explore_cpu_sec,
                 ts.refit_count,
                 ts.guardrails_triggered,
+                held,
+                ts.exp_n.summary(),
             );
         }
     }
@@ -2196,10 +2429,15 @@ impl AdaptiveController {
                     "last_val_tail_auc": (ts.last_tail_auc * 10000.0).round() / 10000.0,
                     "last_top_feats": ts.last_top_feats,
                     "effective_branching_factor": (ts.effective_branching_factor() * 1000.0).round() / 1000.0,
-                    "cuber_counts": {
-                        "factor_lookahead": ts.cuber_factor_lookahead,
-                        "march_cu": ts.cuber_march_cu,
-                    },
+                    "cuber_counts": cuber_counts_json(
+                        ts.cuber_factor_lookahead,
+                        ts.cuber_factor_lookahead_2ply,
+                        ts.cuber_march_cu,
+                    ),
+                    "tail_auc_held": ts.tail_auc_held,
+                    "last_val_pos": ts.last_val_pos,
+                    "last_val_neg": ts.last_val_neg,
+                    "exp_n_shadow": ts.exp_n.telemetry(),
                     "arms": Value::Object(arms_j),
                 }),
             );
@@ -2231,7 +2469,9 @@ impl AdaptiveController {
                     "explore_cpu_sec": ts.explore_cpu_sec,
                     "guardrails_triggered": ts.guardrails_triggered,
                     "cuber_factor_lookahead": ts.cuber_factor_lookahead,
+                    "cuber_factor_lookahead_2ply": ts.cuber_factor_lookahead_2ply,
                     "cuber_march_cu": ts.cuber_march_cu,
+                    "exp_n_shadow": ts.exp_n,
                     "arm_stats": ts.arm_stats,
                 }),
             );
@@ -2290,6 +2530,15 @@ impl AdaptiveController {
                     .get("cuber_march_cu")
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0);
+                ts.cuber_factor_lookahead_2ply = tv
+                    .get("cuber_factor_lookahead_2ply")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                // Absent in older state files: start from empty shadow stats.
+                ts.exp_n = tv
+                    .get("exp_n_shadow")
+                    .and_then(|v| serde_json::from_value::<ExpNShadowStats>(v.clone()).ok())
+                    .unwrap_or_default();
                 if let Some(ast) = tv.get("arm_stats") {
                     if let Ok(parsed) =
                         serde_json::from_value::<HashMap<String, ArmStats>>(ast.clone())
@@ -2343,5 +2592,164 @@ impl AdaptiveController {
             ts.last_reg_r2 = reg_r2;
             ts.last_tail_auc = tail_auc;
         }
+    }
+}
+
+#[cfg(test)]
+mod hold_and_shadow_tests {
+    use super::*;
+
+    const ANCHOR: &str = "kissat_unsat_smallproof";
+
+    /// Push `n` anchor samples; `tail(i)` marks timeouts, which also get a separating feature.
+    fn push_samples(ts: &mut TargetControllerState, n: usize, tail: impl Fn(usize) -> bool, separable: bool) {
+        for i in 0..n {
+            let is_tail = tail(i);
+            let mut features = [0.0; N_TOTAL_FEATURES];
+            if separable {
+                features[0] = if is_tail { 1.0 } else { 0.0 };
+                features[1] = (i % 7) as f64;
+            }
+            ts.train_buf.push_back(TrainSample {
+                features,
+                arm_id: ANCHOR.to_string(),
+                rec_level: 4,
+                log_c_eff: if is_tail { 5.0 } else { 1.0 + (i % 5) as f64 * 0.1 },
+                is_tail: if is_tail { 1.0 } else { 0.0 },
+                is_recubed: if is_tail { 1.0 } else { 0.0 },
+            });
+        }
+    }
+
+    #[test]
+    fn degenerate_validation_slice_holds_previous_open_gate() {
+        let mut ts = TargetControllerState::new(2, None);
+        // Non-degenerate: every 5th leaf times out (8 timeouts / 32 non-timeouts in validation).
+        push_samples(&mut ts, 200, |i| i % 5 == 0, true);
+        ts.refit("t", 150).unwrap();
+        assert!(!ts.tail_auc_held);
+        assert!(ts.tail_auc_valid);
+        assert!(ts.last_val_pos >= MIN_VAL_CLASS_SAMPLES && ts.last_val_neg >= MIN_VAL_CLASS_SAMPLES);
+        let open_auc = ts.last_tail_auc;
+        assert!(open_auc >= TIER2_TAIL_AUC_GATE, "separable data opens the gate, got {open_auc}");
+        assert!(ts.is_tail_model_calibrated(150));
+
+        // Degenerate: the newest leaves (whole validation slice) have no timeouts at all.
+        push_samples(&mut ts, 200, |_| false, true);
+        let rec = ts.refit("t", 150).unwrap();
+        assert!(ts.tail_auc_held, "degenerate slice must hold");
+        assert_eq!(ts.last_val_pos, 0);
+        assert_eq!(ts.last_tail_auc, open_auc, "previous valid AUC is kept");
+        assert!(ts.is_tail_model_calibrated(150), "gate stays open");
+        assert_eq!(rec["tail_auc_held"], true);
+        assert_eq!(rec["tail_gated"], false);
+        assert_eq!(rec["val_pos"], 0);
+
+        // Non-degenerate again but uninformative features: updates normally and closes the gate.
+        push_samples(&mut ts, 400, |i| i % 4 == 0, false);
+        ts.refit("t", 150).unwrap();
+        assert!(!ts.tail_auc_held);
+        assert!(ts.last_tail_auc < TIER2_TAIL_AUC_GATE, "got {}", ts.last_tail_auc);
+        assert!(!ts.is_tail_model_calibrated(150));
+    }
+
+    #[test]
+    fn degenerate_slice_before_any_valid_refit_keeps_gate_closed() {
+        let mut ts = TargetControllerState::new(2, None);
+        // Only 3 timeouts in the validation slice: below MIN_VAL_CLASS_SAMPLES.
+        push_samples(&mut ts, 200, |i| i % 5 == 0 && (i < 160 || i >= 197), true);
+        ts.refit("t", 150).unwrap();
+        assert!(ts.last_val_pos < MIN_VAL_CLASS_SAMPLES);
+        assert!(!ts.tail_auc_held && !ts.tail_auc_valid);
+        assert_eq!(ts.last_tail_auc, 0.5);
+        assert!(!ts.is_tail_model_calibrated(150));
+    }
+
+    #[test]
+    fn hold_tail_auc_rules() {
+        assert_eq!(hold_tail_auc(0.95, true, Some(0.7)), (0.7, false));
+        assert_eq!(hold_tail_auc(0.95, true, None), (0.95, true));
+        assert_eq!(hold_tail_auc(0.95, false, None), (0.5, false));
+    }
+
+    #[test]
+    fn exp_n_audit_bucket_is_deterministic_fnv1a() {
+        // FNV-1a 64 reference values.
+        assert_eq!(stable_hash_fnv1a(""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(stable_hash_fnv1a("a"), 0xaf63_dc4c_8601_ec8c);
+        let tags: Vec<String> = (0..5000).map(|i| format!("kt4_d1_f2_r11_b{:03}_R1_c{:03}", i % 76, i)).collect();
+        let first: Vec<bool> = tags.iter().map(|t| exp_n_shadow_audit(t)).collect();
+        let again: Vec<bool> = tags.iter().map(|t| exp_n_shadow_audit(t)).collect();
+        assert_eq!(first, again);
+        let share = first.iter().filter(|&&b| b).count() as f64 / tags.len() as f64;
+        assert!((0.08..=0.12).contains(&share), "audit share {share}");
+    }
+
+    #[test]
+    fn exp_n_shadow_counts_only_factor_lookahead_survivors() {
+        let mut st = ExpNShadowStats::default();
+        assert_eq!(st.record("legacy", 0.99, 300.0, true, false), (false, false));
+        assert_eq!(st.record("march_cu", 0.99, 300.0, true, false), (false, false));
+        assert_eq!(st.record("factor_lookahead", 0.99, 2.0, false, false), (false, false), "fast leaf: not a survivor");
+        assert_eq!(st.record("factor_lookahead", 0.95, 360.0, true, true), (true, true));
+        assert_eq!(st.record("factor_lookahead_2ply", 0.85, 40.0, false, false), (true, true));
+        assert_eq!(st.record("factor_lookahead", 0.20, 30.0, false, false), (true, false));
+        assert_eq!((st.fl_surv, st.fl_to, st.flagged, st.flagged_to, st.audit), (3, 1, 2, 1, 1));
+        assert_eq!(st.precision(), Some(0.5));
+        assert_eq!(st.auc(), Some(1.0));
+        assert!(!st.go_live_ready());
+        assert!(st.summary().starts_with("expN={fl_surv:3,fl_to:1,flag:2,prec:0.50,auc:1.00,ready:no}"));
+
+        // Go-live criterion: >= 30 survivors, >= 10 timeouts, AUC >= 0.90, precision >= 0.90.
+        let mut g = ExpNShadowStats::default();
+        for i in 0..40 {
+            let to = i < 12;
+            g.record("factor_lookahead", if to { 0.9 } else { 0.1 }, 50.0, to, false);
+        }
+        assert!(g.go_live_ready(), "{}", g.summary());
+    }
+
+    #[test]
+    fn controller_state_without_shadow_fields_loads_and_round_trips() {
+        let mut opts_ctl = AdaptiveController::new(ControllerOptions {
+            mode: ControllerMode::Active,
+            tier2_min_leaves: 150,
+            refit_every_leaves: 100,
+            refit_interval_sec: 180.0,
+            explore_workers: 1,
+            default_ss3_timeout: 420.0,
+            default_hard_timeout: 360.0,
+            recube_depth_policy: RecubeDepthPolicy::Auto,
+            max_rec_level: 12,
+            allowed_arms: None,
+            log_decisions: false,
+            events_log_path: None,
+            refits_log_path: None,
+        });
+        // A state.json `adaptive_controller` block written before this change.
+        let legacy = json!({"version": 1, "total_explore_jobs": 3, "targets": {"t": {
+            "q": 2, "exploit_leaves_done": 10, "cuber_factor_lookahead": 4, "cuber_march_cu": 1}}});
+        opts_ctl.load_state_json(&legacy);
+        assert_eq!(opts_ctl.cuber_totals(), (4, 0, 1));
+        let ts = opts_ctl.targets.get("t").unwrap();
+        assert_eq!(ts.exp_n, ExpNShadowStats::default());
+        // Without a 2-ply split, cuber_counts keep exactly the v1 keys.
+        let tel = opts_ctl.telemetry_json();
+        assert_eq!(tel["targets"]["t"]["cuber_counts"], json!({"factor_lookahead": 4, "march_cu": 1}));
+
+        // New fields round-trip; a partial exp_n_shadow object fills defaults.
+        opts_ctl.record_cuber("t", 2, "factor_lookahead_2ply");
+        opts_ctl.targets.get_mut("t").unwrap().exp_n.record("factor_lookahead", 0.9, 60.0, true, false);
+        let saved = opts_ctl.state_json();
+        let mut reloaded = AdaptiveController::new(opts_ctl.opts.clone());
+        reloaded.load_state_json(&saved);
+        assert_eq!(reloaded.cuber_totals(), (4, 1, 1));
+        assert_eq!(reloaded.targets["t"].exp_n.fl_to, 1);
+        let partial: ExpNShadowStats = serde_json::from_value(json!({"fl_surv": 2})).unwrap();
+        assert_eq!((partial.fl_surv, partial.fl_to, partial.scores.len()), (2, 0, 0));
+        assert_eq!(
+            reloaded.telemetry_json()["targets"]["t"]["cuber_counts"]["factor_lookahead_2ply"],
+            1
+        );
     }
 }

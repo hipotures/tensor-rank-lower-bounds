@@ -307,6 +307,8 @@ pub enum ControllerMode {
 pub enum CuberMode {
     Auto,
     FactorLookahead,
+    /// Opt-in two-ply primary-factor lookahead (never selected by `Auto`).
+    FactorLookahead2Ply,
     MarchCu,
 }
 
@@ -315,6 +317,7 @@ impl CuberMode {
         match self {
             CuberMode::Auto => "auto",
             CuberMode::FactorLookahead => "factor-lookahead",
+            CuberMode::FactorLookahead2Ply => "factor-lookahead-2ply",
             CuberMode::MarchCu => "march-cu",
         }
     }

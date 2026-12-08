@@ -108,6 +108,7 @@ impl CuberStatus {
 /// Splits without a `cuber` tag (producers before the cuber was recorded).
 pub const LEGACY_CUBER: &str = "legacy";
 const FACTOR_LOOKAHEAD: &str = "factor_lookahead";
+const FACTOR_LOOKAHEAD_2PLY: &str = "factor_lookahead_2ply";
 const MARCH_CU: &str = "march_cu";
 
 /// Which cuber produced the splits of one target.
@@ -143,10 +144,15 @@ impl CuberSummary {
             return out; // legacy run: nothing to show
         }
         let n = |m: &BTreeMap<String, u64>, k: &str| m.get(k).copied().unwrap_or(0);
+        // The opt-in two-ply cuber shows up only once it produced a split.
+        let fl2_trees = n(&out.trees, FACTOR_LOOKAHEAD_2PLY);
+        let fl2_used = fl2_trees > 0 || out.session.as_ref().is_some_and(|s| n(s, FACTOR_LOOKAHEAD_2PLY) > 0);
+        let fl2 = if fl2_used { format!(" / FL2 {fl2_trees}") } else { String::new() };
         out.label = Some(format!(
-            "cuber: {} · FL {} / MC {}",
+            "cuber: {} · FL {}{} / MC {}",
             out.mode.as_deref().unwrap_or("—"),
             n(&out.trees, FACTOR_LOOKAHEAD),
+            fl2,
             n(&out.trees, MARCH_CU)
         ));
         let list = |m: &BTreeMap<String, u64>| m.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ");
@@ -405,5 +411,19 @@ mod cuber_tests {
         assert_eq!(s.session.as_ref().unwrap()["factor_lookahead"], 2);
         assert_eq!(s.label.as_deref(), Some("cuber: auto · FL 5 / MC 1"));
         assert!(s.detail.unwrap().contains("legacy 9"));
+    }
+
+    #[test]
+    fn two_ply_cuber_tag_is_counted_and_labelled() {
+        let st = json!({"cuber_mode": "factor-lookahead-2ply",
+                        "cuber_counts": {"factor_lookahead": 0, "march_cu": 1, "factor_lookahead_2ply": 6}});
+        let trees = BTreeMap::from([
+            ("factor_lookahead_2ply".to_string(), 6),
+            ("march_cu".to_string(), 1),
+            (LEGACY_CUBER.to_string(), 3),
+        ]);
+        let s = CuberSummary::build(&st, "t", trees);
+        assert_eq!(s.label.as_deref(), Some("cuber: factor-lookahead-2ply · FL 0 / FL2 6 / MC 1"));
+        assert!(s.detail.unwrap().contains("factor_lookahead_2ply 6"));
     }
 }

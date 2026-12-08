@@ -52,6 +52,8 @@ impl From<CliControllerMode> for ControllerMode {
 enum CliCuberMode {
     Auto,
     FactorLookahead,
+    #[value(name = "factor-lookahead-2ply")]
+    FactorLookahead2Ply,
     MarchCu,
 }
 
@@ -60,6 +62,7 @@ impl From<CliCuberMode> for CuberMode {
         match m {
             CliCuberMode::Auto => CuberMode::Auto,
             CliCuberMode::FactorLookahead => CuberMode::FactorLookahead,
+            CliCuberMode::FactorLookahead2Ply => CuberMode::FactorLookahead2Ply,
             CliCuberMode::MarchCu => CuberMode::MarchCu,
         }
     }
@@ -183,7 +186,7 @@ enum Commands {
         /// Baseline solver backend: auto (kissat-unsat-smallproof on F2, cadical-unsat on F3), cadical, cadical-unsat, or kissat-unsat
         #[arg(long, default_value = "auto")]
         solver: String,
-        /// Recube cuber backend: auto (native CSR factor-lookahead on F2, march_cu on F3/fallback), factor-lookahead, or march-cu
+        /// Recube cuber backend: auto (native CSR factor-lookahead on F2, march_cu on F3/fallback), factor-lookahead, factor-lookahead-2ply (opt-in two-ply lookahead), or march-cu
         #[arg(long, value_enum, default_value_t = CliCuberMode::Auto)]
         cuber: CliCuberMode,
         /// Adaptive ML meta-controller mode: off, shadow, or active
@@ -2026,6 +2029,143 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
             &cubes_p,
         );
         assert_eq!(label_mc, "march_cu");
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    /// Every assignment of the cube variables satisfies exactly one cube (a partition).
+    fn assert_cube_partition(cubes: &[Vec<i32>]) {
+        let mut vars: Vec<i32> = cubes.iter().flatten().map(|l| l.abs()).collect();
+        vars.sort_unstable();
+        vars.dedup();
+        assert!(vars.len() <= 16);
+        for mask in 0u32..(1u32 << vars.len()) {
+            let val = |v: i32| mask >> vars.iter().position(|&x| x == v).unwrap() & 1 == 1;
+            let hits = cubes
+                .iter()
+                .filter(|c| c.iter().all(|&l| val(l.abs()) == (l > 0)))
+                .count();
+            assert_eq!(hits, 1, "cubes {:?} are not a partition (mask {:b})", cubes, mask);
+        }
+    }
+
+    #[test]
+    fn test_factor_lookahead_2ply_cuber_pruning_fallbacks_and_lrat() {
+        // 1) Same synthetic CNF as the v1 test: a valid d=2 partition over factor vars only.
+        let body = b"-1 4 0\n-1 5 0\n1 -4 0\n1 -6 0\n-2 5 0\n-2 6 0\n2 -5 0\n-3 4 0\n3 6 0\n";
+        let eng = Bcp0Engine::from_dimacs_body(6, body);
+        let fvars = vec![1usize, 2, 3];
+        let cubes = eng
+            .factor_lookahead_2ply_cubes(&[], &fvars, 2)
+            .expect("expected a 2-ply split");
+        assert!(cubes.len() >= 2 && cubes.len() <= 4, "{:?}", cubes);
+        assert!(cubes.iter().all(|c| !c.is_empty() && c.len() <= 2));
+        assert!(cubes.iter().flatten().all(|l| fvars.contains(&(l.unsigned_abs() as usize))));
+        assert_cube_partition(&cubes);
+        let again = eng.factor_lookahead_2ply_cubes(&[], &fvars, 2).unwrap();
+        assert_eq!(cubes, again, "deterministic");
+
+        // 2) Failed-literal pruning: (1 AND 2) is refuted by BCP (second ply), 3 = true fails at
+        //    the first ply. Refuted cubes are kept (closed), so the split still partitions.
+        let body_fl = b"-1 -2 5 0\n-1 -2 -5 0\n-1 6 0\n-1 7 0\n1 8 0\n-2 9 0\n2 6 0\n-3 10 0\n-3 -10 0\n4 7 0\n";
+        let eng_fl = Bcp0Engine::from_dimacs_body(10, body_fl);
+        let fv = vec![1usize, 2, 3, 4];
+        let cubes_fl = eng_fl.factor_lookahead_2ply_cubes(&[], &fv, 2).unwrap();
+        assert_cube_partition(&cubes_fl);
+        let closed: Vec<&Vec<i32>> = cubes_fl.iter().filter(|c| eng_fl.probe(c).conflict > 0.5).collect();
+        assert!(!closed.is_empty(), "a failed literal must yield a closed cube: {:?}", cubes_fl);
+        //    Both signs of 4 fail under parent: the parent itself is refuted (same as v1).
+        let body_both = b"-4 11 0\n-4 -11 0\n4 12 0\n4 -12 0\n-1 2 0\n";
+        let eng_both = Bcp0Engine::from_dimacs_body(12, body_both);
+        let c_both = eng_both.factor_lookahead_2ply_cubes(&[], &[1, 2, 4], 2).unwrap();
+        assert_eq!(c_both, vec![vec![-4], vec![4]]);
+
+        // 3) march_cu fallbacks (None): too few free factor vars, trivial propagation, parent conflict.
+        assert!(eng.factor_lookahead_2ply_cubes(&[1, 2], &fvars, 2).is_none());
+        let trivial = Bcp0Engine::from_dimacs_body(4, b"1 2 3 4 0\n-1 -2 -3 -4 0\n");
+        assert!(trivial.factor_lookahead_2ply_cubes(&[], &[1, 2, 3], 2).is_none());
+        assert!(eng_fl.factor_lookahead_2ply_cubes(&[1, 2], &fv, 2).is_none());
+        assert!(eng.factor_lookahead_2ply_cubes(&[], &[], 2).is_none());
+
+        // 4) Real kt4_d1_f2_r11 branch: opt-in mode labels its splits, Auto stays on v1, the
+        //    split partitions the parent, and the refutation tautology passes lrat-check.
+        let root = repo_root();
+        let specs_cache = root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
+        let tmp_dir = std::env::temp_dir().join(format!("frontier_orch_fl2_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let cache = BaseCnfCache::new(root.clone(), specs_cache, tmp_dir.join("base"));
+        let bd = cache.get("kt4_d1_f2_r11", 0, true).unwrap();
+        let tools = ToolPaths::from_repo_root(&root);
+        let cnf_p = tmp_dir.join("leaf.cnf");
+        let cubes_p = tmp_dir.join("leaf.cubes");
+        bd.write_leaf_cnf(&cnf_p, &[], &[]).unwrap();
+
+        let (c_auto, l_auto, _, _) = orchestrator::select_recube_cubes(
+            &tools, &bd, CuberMode::Auto, 2, &[], 2, &cnf_p, &cubes_p,
+        );
+        assert_eq!(l_auto, "factor_lookahead", "Auto must keep v1");
+        let (c2, l2, fb2, sec2) = orchestrator::select_recube_cubes(
+            &tools, &bd, CuberMode::FactorLookahead2Ply, 2, &[], 2, &cnf_p, &cubes_p,
+        );
+        assert_eq!(l2, "factor_lookahead_2ply");
+        assert!(!fb2);
+        assert!(c2.len() >= 2 && c2.len() <= 4, "{:?}", c2);
+        let fset: std::collections::HashSet<usize> = bd.primary_factor_vars.iter().copied().collect();
+        assert!(c2.iter().flatten().all(|l| fset.contains(&(l.unsigned_abs() as usize))));
+        assert_cube_partition(&c2);
+
+        assert!(!c_auto.is_empty());
+        // Timing down a path of open (not BCP-refuted) cubes, like a real recube chain.
+        let mut parent: Vec<i32> = Vec::new();
+        let mut timings = vec![format!("L0={:.2}ms", sec2 * 1000.0)];
+        for lvl in 1..=6 {
+            let split = bd.bcp0.factor_lookahead_2ply_cubes(&parent, &bd.primary_factor_vars, 2);
+            let Some(cs) = split else { break };
+            let Some(open) = cs.iter().find(|c| {
+                let mut lits = parent.clone();
+                lits.extend_from_slice(c);
+                bd.bcp0.probe(&lits).conflict < 0.5
+            }) else {
+                break;
+            };
+            parent.extend_from_slice(open);
+            let t = Instant::now();
+            let next = bd.bcp0.factor_lookahead_2ply_cubes(&parent, &bd.primary_factor_vars, 2);
+            timings.push(format!("L{}={:.2}ms", lvl, t.elapsed().as_secs_f64() * 1000.0));
+            if let Some(n) = &next {
+                assert_cube_partition(n);
+            }
+        }
+        outln!(
+            "[FL2] kt4 b0: factor_vars={} root_cubes={:?} depth_timings=[{}]",
+            bd.primary_factor_vars.len(),
+            c2,
+            timings.join(" ")
+        );
+
+        let ref_cnf = tmp_dir.join("ref.cnf");
+        let ref_lrat = tmp_dir.join("ref.lrat");
+        let ref_extra: Vec<Vec<i32>> = c2.iter().map(|c| c.iter().map(|&l| -l).collect()).collect();
+        let (nv_ref, _) = bd.write_leaf_cnf(&ref_cnf, &[], &ref_extra).unwrap();
+        let dummy = AtomicBool::new(false);
+        let dl = Instant::now() + Duration::from_secs(30);
+        let raw = run_solver_monitored(
+            &tools,
+            SolverKind::Cadical,
+            &["--unsat".to_string()],
+            &ref_cnf,
+            &ref_lrat,
+            nv_ref,
+            20.0,
+            dl,
+            &dummy,
+            &dummy,
+            0,
+        );
+        assert_eq!(raw.status, SolveStatus::Unsat, "2-ply refutation tautology must be UNSAT");
+        let ver = verify_and_compress_lrat(&tools, &ref_cnf, &ref_lrat, None, false, 20.0, dl, &dummy, &dummy);
+        assert!(ver.ok, "2-ply refutation LRAT must pass lrat-check");
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

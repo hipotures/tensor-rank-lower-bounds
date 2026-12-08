@@ -584,11 +584,22 @@ fn solver_label_for(decision: &ArmDecision, fell_back: bool) -> String {
     }
 }
 
+/// `factor:F/march:M` (plus `/factor2:N` once the opt-in two-ply cuber was used).
+fn cubers_log_fragment((f, f2, m): (u64, u64, u64)) -> String {
+    if f2 > 0 {
+        format!("factor:{}/factor2:{}/march:{}", f, f2, m)
+    } else {
+        format!("factor:{}/march:{}", f, m)
+    }
+}
+
 /// Select recube cubes according to `cuber_mode` and field `q`:
 /// - `CuberMode::Auto`: uses native CSR primary-factor lookahead (`factor_lookahead`) on F_2 (`q == 2`)
 ///   whenever exact factor variables are available and lookahead yields >= 2 cubes with non-trivial
 ///   propagation; seamlessly falls back to `march_cu` otherwise (and always uses `march_cu` on F_3).
 /// - `CuberMode::FactorLookahead`: attempts `factor_lookahead` first, falling back to `march_cu` if `None`.
+/// - `CuberMode::FactorLookahead2Ply` (opt-in only): attempts the two-ply `factor_lookahead_2ply`
+///   split first, falling back to `march_cu` if `None`.
 /// - `CuberMode::MarchCu`: always uses `march_cu`.
 ///
 /// Returns `(cubes, cuber_label, used_fallback_tautology, cuber_cpu_sec)`.
@@ -605,19 +616,29 @@ pub(crate) fn select_recube_cubes(
 ) -> (Vec<Vec<i32>>, &'static str, bool, f64) {
     let try_factor = match cuber_mode {
         CuberMode::Auto => q == 2 && !bd.primary_factor_vars.is_empty(),
-        CuberMode::FactorLookahead => !bd.primary_factor_vars.is_empty(),
+        CuberMode::FactorLookahead | CuberMode::FactorLookahead2Ply => !bd.primary_factor_vars.is_empty(),
         CuberMode::MarchCu => false,
     };
 
     let mut cuber_sec = 0.0;
     if try_factor {
         let t_fc = Instant::now();
-        let fc_opt = bd
-            .bcp0
-            .factor_lookahead_cubes(cube_lits, &bd.primary_factor_vars, depth);
+        let (fc_opt, label) = if cuber_mode == CuberMode::FactorLookahead2Ply {
+            (
+                bd.bcp0
+                    .factor_lookahead_2ply_cubes(cube_lits, &bd.primary_factor_vars, depth),
+                "factor_lookahead_2ply",
+            )
+        } else {
+            (
+                bd.bcp0
+                    .factor_lookahead_cubes(cube_lits, &bd.primary_factor_vars, depth),
+                "factor_lookahead",
+            )
+        };
         cuber_sec += t_fc.elapsed().as_secs_f64();
         if let Some(fc_cubes) = fc_opt {
-            return (fc_cubes, "factor_lookahead", false, cuber_sec);
+            return (fc_cubes, label, false, cuber_sec);
         }
     }
 
@@ -1997,7 +2018,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 t_sum.insert(tid.clone(), json!({"status": "QUEUED"}));
             }
         }
-        let (cuber_factor_tot, cuber_march_tot) = controller.cuber_totals();
+        let (cuber_factor_tot, cuber_factor2_tot, cuber_march_tot) = controller.cuber_totals();
         let ts_now = utc_now_iso();
         let mut payload = json!({
             "ts": ts_now,
@@ -2007,10 +2028,11 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             "state": label,
             "solver_mode": cfg.solver,
             "cuber_mode": cfg.cuber_mode.as_str(),
-            "cuber_counts": {
-                "factor_lookahead": cuber_factor_tot,
-                "march_cu": cuber_march_tot,
-            },
+            "cuber_counts": crate::controller::cuber_counts_json(
+                cuber_factor_tot,
+                cuber_factor2_tot,
+                cuber_march_tot,
+            ),
             "controller_mode": format!("{:?}", cfg.controller_mode).to_lowercase(),
             "max_cpu_slots": cfg.max_cpu_slots,
             "max_verify_concurrent": cfg.max_verify_concurrent,
@@ -2544,6 +2566,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 } => {
                     in_flight_exploit.remove(&job_id);
                     controller.record_cuber(&spec.target_id, q, &cuber_used);
+                    controller.register_child_cuber(&spec.target_id, q, &child_tags, &cuber_used);
                     let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
                     let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
                     session_cpu += total_cpu_sec + extra_ho_cpu;
@@ -2762,9 +2785,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             );
             let el = t_start.elapsed().as_secs_f64().max(0.001);
             let (s_tok, v_tok) = cpu_pool.snapshot();
-            let (cf_tot, cm_tot) = controller.cuber_totals();
+            let cubers = cubers_log_fragment(controller.cuber_totals());
             outln!(
-                "[{}] [t={:6.1}s/{:.0}s eff={:5.2}/{} tokens=S:{}+V:{}/{} solved={} ({:.0}/hr) cubers=factor:{}/march:{} fallbacks={}]",
+                "[{}] [t={:6.1}s/{:.0}s eff={:5.2}/{} tokens=S:{}+V:{}/{} solved={} ({:.0}/hr) cubers={} fallbacks={}]",
                 utc_now_iso(),
                 el,
                 cfg.wall_budget_sec,
@@ -2775,8 +2798,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 cfg.max_cpu_slots,
                 session_solved,
                 session_solved as f64 * 3600.0 / el,
-                cf_tot,
-                cm_tot,
+                cubers,
                 session_fallbacks,
             );
             controller.print_status_lines(&cfg.targets);
@@ -2837,9 +2859,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
 
     let el = t_start.elapsed().as_secs_f64().max(0.001);
     controller.print_status_lines(&cfg.targets);
-    let (cf_tot, cm_tot) = controller.cuber_totals();
+    let cubers = cubers_log_fragment(controller.cuber_totals());
     outln!(
-        "[{}] Rust Orchestrator exited cleanly | state={} | wall={:.2}s | cpu={:.1}s | eff_par={:.2}/{} | solved={} | cubers=factor:{}/march:{} | fallbacks={} | explore_jobs={} ({:.1}s)",
+        "[{}] Rust Orchestrator exited cleanly | state={} | wall={:.2}s | cpu={:.1}s | eff_par={:.2}/{} | solved={} | cubers={} | fallbacks={} | explore_jobs={} ({:.1}s)",
         utc_now_iso(),
         campaign_state,
         el,
@@ -2847,8 +2869,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         session_cpu / el,
         cfg.max_cpu_slots,
         session_solved,
-        cf_tot,
-        cm_tot,
+        cubers,
         session_fallbacks,
         controller.total_explore_jobs,
         controller.total_explore_cpu_sec,
