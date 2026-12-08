@@ -32,10 +32,14 @@ Features:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
+import fcntl
 import hashlib
 import json
 import os
+import random
+import re
 import shutil
 import signal
 import subprocess
@@ -43,7 +47,7 @@ import sys
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "code"))
@@ -76,6 +80,11 @@ from structured_tensors import (
 )
 
 ZSTD_BIN = shutil.which("zstd") or "/usr/bin/zstd"
+DRAT_TRIM_BIN = (
+    str(REPO_ROOT / "work/bin/drat-trim")
+    if (REPO_ROOT / "work/bin/drat-trim").exists()
+    else (shutil.which("drat-trim") or "")
+)
 LRAT_TRIM_BIN = shutil.which("lrat-trim") or (
     str(REPO_ROOT / "work/bin/lrat-trim")
     if (REPO_ROOT / "work/bin/lrat-trim").exists()
@@ -116,11 +125,14 @@ def utc_now_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def atomic_write_json(path: Path, data: Any) -> None:
+def atomic_write_json(path: Path, data: Any, compact: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+        if compact:
+            json.dump(data, f, separators=(",", ":"))
+        else:
+            json.dump(data, f, indent=2)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
@@ -166,21 +178,26 @@ def enforce_lrat_archive_budget(
     lrat_dir: Path,
     max_archive_gb: float,
     run_dir: Path,
+    protected_targets: Optional[Set[str]] = None,
 ) -> Tuple[int, float]:
     """
     Keep total `.lrat.zst` footprint under `max_archive_gb` by pruning the largest
     already-verified non-refutation `.lrat.zst` files (whose `lrat-check` PASS and
     `raw_lrat_sha256` are already persisted in `verified_<tid>.jsonl`).
+    Files under `protected_targets` (e.g. already-closed `ss3_f2_r10`) are never pruned.
     Returns (n_pruned, freed_gb).
     """
     if max_archive_gb <= 0 or not lrat_dir.exists():
         return 0, 0.0
+    protected = protected_targets or set()
     max_bytes = int(max_archive_gb * (1024 ** 3))
-    target_bytes = int(max_bytes * 0.80)
+    target_bytes = int(max_bytes * 0.85)
 
-    entries: List[Tuple[int, bool, Path]] = []
+    entries: List[Tuple[int, bool, bool, Path]] = []
     total = 0
     for root, _, files in os.walk(lrat_dir):
+        rel_parts = Path(root).relative_to(lrat_dir).parts
+        is_protected = bool(rel_parts and rel_parts[0] in protected)
         for fn in files:
             if not fn.endswith(".lrat.zst"):
                 continue
@@ -191,20 +208,20 @@ def enforce_lrat_archive_budget(
                 continue
             total += sz
             is_ref = fn.endswith("_ref.lrat.zst")
-            entries.append((sz, is_ref, p))
+            entries.append((sz, is_ref, is_protected, p))
 
     if total <= max_bytes:
         return 0, 0.0
 
-    # Prune largest non-refutation files first (refutations are tiny and kept!)
-    entries.sort(key=lambda x: (1 if x[1] else 0, -x[0]))
+    # Prune largest non-refutation, non-protected files first (refutations & closed targets kept!)
+    entries.sort(key=lambda x: (1 if (x[1] or x[2]) else 0, -x[0]))
     pruned = 0
     freed = 0
     prune_log = run_dir / "pruned_lrat_archives.jsonl"
-    for sz, is_ref, p in entries:
+    for sz, is_ref, is_protected, p in entries:
         if total <= target_bytes:
             break
-        if is_ref:
+        if is_ref or is_protected:
             continue
         try:
             p.unlink()
@@ -280,11 +297,12 @@ def _run_cadical_monitored(
     cancel_flag_path: Path,
     global_stop_path: Path,
     max_raw_lrat_bytes: int,
+    unsat_profile: bool = False,
 ) -> Dict[str, Any]:
     """
-    Run CaDiCaL 3.1.0 with `--modelalllits=true --lrat --binary=false`.
-    Polls every 0.5s for soft timeout, global deadline, target cancel flag,
-    and raw LRAT size safety cap.
+    Run CaDiCaL 3.1.0 with `--modelalllits=true --lrat --binary=false` (optionally `--unsat`).
+    Wakes immediately on process exit via `proc.wait(timeout=0.25)` while monitoring
+    soft timeout, global deadline, target cancel flag, and raw LRAT size safety cap.
     """
     t0 = time.time()
     rem_wall = max(1.0, deadline_epoch - t0)
@@ -292,8 +310,10 @@ def _run_cadical_monitored(
     if eff_timeout <= 1.0:
         return {"status": "BUDGET_STOP", "wall_sec": 0.0}
 
-    cmd = [
-        str(CADICAL_BIN),
+    cmd = [str(CADICAL_BIN)]
+    if unsat_profile:
+        cmd.append("--unsat")
+    cmd += [
         "--modelalllits=true",
         "--lrat",
         "--binary=false",
@@ -316,9 +336,11 @@ def _run_cadical_monitored(
         )
         try:
             while True:
-                rc = proc.poll()
-                if rc is not None:
+                try:
+                    proc.wait(timeout=0.25)
                     break
+                except subprocess.TimeoutExpired:
+                    pass
                 now = time.time()
                 if cancel_flag_path.exists():
                     stop_reason = "CANCELLED_SAT"
@@ -340,7 +362,6 @@ def _run_cadical_monitored(
                             break
                     except OSError:
                         pass
-                time.sleep(0.5)
         except Exception:
             _kill_proc_group(proc)
             raise
@@ -461,7 +482,7 @@ def _verify_and_compress_lrat(
         tmp_zst = dest_zst_path.with_suffix(".lrat.zst.tmp")
         t_z = time.time()
         subprocess.run(
-            [ZSTD_BIN, "-9", "-f", "-q", str(active_lrat), "-o", str(tmp_zst)],
+            [ZSTD_BIN, "-3", "-f", "-q", str(active_lrat), "-o", str(tmp_zst)],
             check=True,
             timeout=max(120.0, timeout_sec),
         )
@@ -488,6 +509,507 @@ def _verify_and_compress_lrat(
         "lrat_zst_sha256": zst_sha,
         "lrat_zst_path": zst_rel,
     }
+
+
+def _parse_kissat_stats(stdout: str) -> Dict[str, Any]:
+    stats: Dict[str, Any] = {}
+    m = re.search(r"c\s+conflicts:\s+(\d+)", stdout)
+    if m:
+        stats["conflicts"] = int(m.group(1))
+    m = re.search(r"c\s+decisions:\s+(\d+)", stdout)
+    if m:
+        stats["decisions"] = int(m.group(1))
+    m = re.search(r"c\s+process-time:\s+([0-9.]+)\s+seconds", stdout)
+    if m:
+        stats["solver_sec"] = float(m.group(1))
+    return stats
+
+
+@contextlib.contextmanager
+def _acquire_drat_trim_slot(
+    tmp_dir: Path,
+    max_concurrent: int,
+    cancel_flag_path: Path,
+    global_stop_path: Path,
+    deadline_epoch: float,
+) -> Iterator[Optional[str]]:
+    """
+    Cross-process concurrency cap for `drat-trim -L` using POSIX fcntl.flock slot files.
+    Yields None on slot acquisition, or a stop reason ('CANCELLED_SAT' / 'BUDGET_STOP')
+    if interrupted while waiting.
+    """
+    n_slots = max(1, int(max_concurrent))
+    slot_dir = tmp_dir / "drat_trim_slots"
+    slot_dir.mkdir(parents=True, exist_ok=True)
+    order = list(range(n_slots))
+    random.shuffle(order)
+
+    fd: Optional[int] = None
+    try:
+        while fd is None:
+            if cancel_flag_path.exists():
+                yield "CANCELLED_SAT"
+                return
+            if global_stop_path.exists() or time.time() >= deadline_epoch:
+                yield "BUDGET_STOP"
+                return
+            for idx in order:
+                lock_path = slot_dir / f"slot_{idx:02d}.lock"
+                cand_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o666)
+                try:
+                    fcntl.flock(cand_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fd = cand_fd
+                    break
+                except BlockingIOError:
+                    os.close(cand_fd)
+                except OSError:
+                    os.close(cand_fd)
+            if fd is None:
+                time.sleep(0.1)
+        yield None
+    finally:
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _run_kissat_monitored(
+    cnf_path: Path,
+    drat_path: Path,
+    timeout_sec: float,
+    deadline_epoch: float,
+    cancel_flag_path: Path,
+    global_stop_path: Path,
+    max_raw_proof_bytes: int,
+) -> Dict[str, Any]:
+    """
+    Run Kissat 4.0.4 with `--unsat` emitting binary DRAT to `drat_path`.
+    Polls every 0.25s for soft timeout, global deadline, target cancel flag,
+    and raw proof size safety cap.
+    """
+    t0 = time.time()
+    rem_wall = max(1.0, deadline_epoch - t0)
+    eff_timeout = min(timeout_sec, rem_wall)
+    if eff_timeout <= 1.0:
+        return {"status": "BUDGET_STOP", "wall_sec": 0.0}
+
+    cmd = [
+        str(KISSAT_BIN),
+        "--unsat",
+        f"--time={int(max(1, round(eff_timeout)))}",
+        str(cnf_path),
+        str(drat_path),
+    ]
+
+    stdout_path = cnf_path.with_suffix(".kout")
+    stderr_path = cnf_path.with_suffix(".kerr")
+    stop_reason: Optional[str] = None
+
+    with open(stdout_path, "wb") as fout, open(stderr_path, "wb") as ferr:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=fout,
+            stderr=ferr,
+            start_new_session=True,
+        )
+        try:
+            while True:
+                try:
+                    proc.wait(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                now = time.time()
+                if cancel_flag_path.exists():
+                    stop_reason = "CANCELLED_SAT"
+                    _kill_proc_group(proc)
+                    break
+                if global_stop_path.exists() or now >= deadline_epoch:
+                    stop_reason = "BUDGET_STOP"
+                    _kill_proc_group(proc)
+                    break
+                if (now - t0) >= timeout_sec + 10.0:
+                    stop_reason = "TIMEOUT"
+                    _kill_proc_group(proc)
+                    break
+                if max_raw_proof_bytes > 0 and drat_path.exists():
+                    try:
+                        if drat_path.stat().st_size > max_raw_proof_bytes:
+                            stop_reason = "LRAT_SIZE_CAP"
+                            _kill_proc_group(proc)
+                            break
+                    except OSError:
+                        pass
+        except Exception:
+            _kill_proc_group(proc)
+            raise
+
+    wall = round(time.time() - t0, 3)
+    stdout_txt = ""
+    try:
+        stdout_txt = stdout_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        pass
+    stdout_path.unlink(missing_ok=True)
+    stderr_path.unlink(missing_ok=True)
+    stats = _parse_kissat_stats(stdout_txt)
+
+    if stop_reason is not None:
+        return {"status": stop_reason, "wall_sec": wall, **stats}
+
+    rc = proc.returncode
+    if rc == 10:
+        model = parse_sat_model(stdout_txt)
+        expected_vars = 0
+        with open(cnf_path, "r", encoding="utf-8") as f_hdr:
+            for line in f_hdr:
+                if line.startswith("p cnf "):
+                    parts = line.split()
+                    if len(parts) >= 3:
+                        expected_vars = int(parts[2])
+                    break
+        if expected_vars > 0 and len(model) < expected_vars:
+            p2 = subprocess.run(
+                [str(CADICAL_BIN), "--compact=false", "--modelalllits=true", "-t", "60", str(cnf_path)],
+                capture_output=True,
+                text=True,
+                timeout=75.0,
+            )
+            if p2.returncode == 10:
+                model = parse_sat_model(p2.stdout)
+        return {"status": "SAT", "wall_sec": wall, "model": model, **stats}
+
+    if rc == 20:
+        return {"status": "UNSAT", "wall_sec": wall, **stats}
+
+    if rc == 0:
+        if time.time() >= deadline_epoch - 2.0:
+            return {"status": "BUDGET_STOP", "wall_sec": wall, **stats}
+        return {"status": "TIMEOUT", "wall_sec": wall, **stats}
+
+    return {"status": f"ERROR_{rc}", "wall_sec": wall, **stats}
+
+
+def _drat_to_lrat_monitored(
+    cnf_path: Path,
+    drat_path: Path,
+    lrat_path: Path,
+    tmp_dir: Path,
+    drat_trim_concurrency: int,
+    drat_trim_timeout: float,
+    deadline_epoch: float,
+    cancel_flag_path: Path,
+    global_stop_path: Path,
+    max_raw_lrat_bytes: int,
+) -> Dict[str, Any]:
+    """
+    Convert binary DRAT from Kissat into trimmed ASCII LRAT via `drat-trim -L`,
+    throttled by `_acquire_drat_trim_slot` and guarded by its own dedicated timeout.
+    Always deletes `drat_path` before returning.
+    """
+    try:
+        with _acquire_drat_trim_slot(
+            tmp_dir=tmp_dir,
+            max_concurrent=drat_trim_concurrency,
+            cancel_flag_path=cancel_flag_path,
+            global_stop_path=global_stop_path,
+            deadline_epoch=deadline_epoch,
+        ) as slot_stop:
+            if slot_stop is not None:
+                return {"status": slot_stop, "drat_trim_sec": 0.0, "detail": slot_stop}
+
+            t0 = time.time()
+            rem_wall = max(1.0, deadline_epoch - t0)
+            eff_timeout = min(float(drat_trim_timeout), rem_wall)
+            if eff_timeout <= 2.0:
+                return {"status": "BUDGET_STOP", "drat_trim_sec": 0.0, "detail": "deadline"}
+
+            cmd = [
+                str(DRAT_TRIM_BIN),
+                str(cnf_path),
+                str(drat_path),
+                "-L",
+                str(lrat_path),
+                "-t",
+                str(int(max(10, round(eff_timeout)))),
+            ]
+            out_path = cnf_path.with_suffix(".dtout")
+            err_path = cnf_path.with_suffix(".dterr")
+            stop_reason: Optional[str] = None
+
+            with open(out_path, "wb") as fout, open(err_path, "wb") as ferr:
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=fout,
+                    stderr=ferr,
+                    start_new_session=True,
+                )
+                try:
+                    while True:
+                        try:
+                            proc.wait(timeout=0.25)
+                            break
+                        except subprocess.TimeoutExpired:
+                            pass
+                        now = time.time()
+                        if cancel_flag_path.exists():
+                            stop_reason = "CANCELLED_SAT"
+                            _kill_proc_group(proc)
+                            break
+                        if global_stop_path.exists() or now >= deadline_epoch:
+                            stop_reason = "BUDGET_STOP"
+                            _kill_proc_group(proc)
+                            break
+                        if (now - t0) >= eff_timeout + 10.0:
+                            stop_reason = "DRAT_TRIM_TIMEOUT"
+                            _kill_proc_group(proc)
+                            break
+                        if max_raw_lrat_bytes > 0 and lrat_path.exists():
+                            try:
+                                if lrat_path.stat().st_size > max_raw_lrat_bytes:
+                                    stop_reason = "DRAT_TRIM_SIZE_CAP"
+                                    _kill_proc_group(proc)
+                                    break
+                            except OSError:
+                                pass
+                except Exception:
+                    _kill_proc_group(proc)
+                    raise
+
+            dt_sec = round(time.time() - t0, 3)
+            out_txt = ""
+            try:
+                out_txt = out_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+            try:
+                out_txt += err_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+            out_path.unlink(missing_ok=True)
+            err_path.unlink(missing_ok=True)
+
+            if stop_reason is not None:
+                lrat_path.unlink(missing_ok=True)
+                return {"status": stop_reason, "drat_trim_sec": dt_sec, "detail": stop_reason}
+
+            ok = (
+                proc.returncode == 0
+                and ("VERIFIED" in out_txt)
+                and lrat_path.exists()
+                and lrat_path.stat().st_size > 0
+            )
+            if not ok:
+                lrat_path.unlink(missing_ok=True)
+                return {
+                    "status": "DRAT_TRIM_FAILED",
+                    "drat_trim_sec": dt_sec,
+                    "detail": f"rc={proc.returncode}:{out_txt.strip()[:200]}",
+                }
+            return {"status": "OK", "drat_trim_sec": dt_sec, "detail": ""}
+    finally:
+        drat_path.unlink(missing_ok=True)
+
+
+def _solve_and_verify_cnf(
+    *,
+    solver_mode: str,
+    q: int = 2,
+    cnf_path: Path,
+    drat_path: Path,
+    lrat_path: Path,
+    dest_zst_path: Optional[Path],
+    archive_lrat: bool,
+    timeout_sec: float,
+    drat_trim_concurrency: int,
+    drat_trim_timeout: float,
+    deadline_epoch: float,
+    cancel_flag_path: Path,
+    global_stop_path: Path,
+    max_raw_lrat_bytes: int,
+    tmp_dir: Path,
+) -> Dict[str, Any]:
+    """
+    Solve `cnf_path` with `auto` (kissat-unsat for F_2, cadical-unsat for F_3),
+    `kissat-unsat` (+ drat-trim -L + lrat-check), `cadical-unsat`, or `cadical`.
+    On any unexpected `drat-trim` or `lrat-check` failure on a Kissat proof, cleanly
+    deletes temporary files and automatically falls back to CaDiCaL (`--unsat`) for
+    this single leaf.
+    """
+    eff_mode = solver_mode
+    if eff_mode == "auto":
+        eff_mode = "kissat-unsat" if int(q) == 2 else "cadical-unsat"
+
+    total_conflicts = 0
+    total_cpu_sec = 0.0
+    fallback_reason: Optional[str] = None
+
+    if eff_mode == "kissat-unsat":
+        kres = _run_kissat_monitored(
+            cnf_path=cnf_path,
+            drat_path=drat_path,
+            timeout_sec=timeout_sec,
+            deadline_epoch=deadline_epoch,
+            cancel_flag_path=cancel_flag_path,
+            global_stop_path=global_stop_path,
+            max_raw_proof_bytes=max_raw_lrat_bytes,
+        )
+        k_status = kres["status"]
+        total_conflicts += int(kres.get("conflicts", 0))
+        k_cpu = float(kres.get("solver_sec", kres.get("wall_sec", 0.0)))
+        total_cpu_sec += k_cpu
+
+        if k_status == "SAT":
+            drat_path.unlink(missing_ok=True)
+            return {
+                "status": "SAT",
+                "solver": "kissat-4.0.4-unsat",
+                "model": kres["model"],
+                "conflicts": total_conflicts,
+                "cpu_sec": round(total_cpu_sec, 3),
+                "drat_trim_sec": 0.0,
+            }
+
+        if k_status == "UNSAT":
+            dt = _drat_to_lrat_monitored(
+                cnf_path=cnf_path,
+                drat_path=drat_path,
+                lrat_path=lrat_path,
+                tmp_dir=tmp_dir,
+                drat_trim_concurrency=drat_trim_concurrency,
+                drat_trim_timeout=drat_trim_timeout,
+                deadline_epoch=deadline_epoch,
+                cancel_flag_path=cancel_flag_path,
+                global_stop_path=global_stop_path,
+                max_raw_lrat_bytes=max_raw_lrat_bytes,
+            )
+            dt_sec = float(dt.get("drat_trim_sec", 0.0))
+            total_cpu_sec += dt_sec
+
+            if dt["status"] in ("BUDGET_STOP", "CANCELLED_SAT"):
+                lrat_path.unlink(missing_ok=True)
+                return {
+                    "status": dt["status"],
+                    "solver": "kissat-4.0.4-unsat",
+                    "conflicts": total_conflicts,
+                    "cpu_sec": round(total_cpu_sec, 3),
+                    "drat_trim_sec": dt_sec,
+                }
+
+            if dt["status"] == "OK":
+                try:
+                    ver = _verify_and_compress_lrat(
+                        cnf_path=cnf_path,
+                        lrat_path=lrat_path,
+                        dest_zst_path=dest_zst_path,
+                        archive_lrat=archive_lrat,
+                        timeout_sec=max(120.0, drat_trim_timeout),
+                    )
+                    lrat_path.unlink(missing_ok=True)
+                    total_cpu_sec += ver["lrat_trim_sec"] + ver["lrat_check_sec"] + ver["zstd_sec"]
+                    return {
+                        "status": "UNSAT",
+                        "solver": "kissat-4.0.4-unsat",
+                        "conflicts": total_conflicts,
+                        "cpu_sec": round(total_cpu_sec, 3),
+                        "drat_trim_sec": dt_sec,
+                        **ver,
+                    }
+                except Exception as exc:
+                    lrat_path.unlink(missing_ok=True)
+                    fallback_reason = f"lrat_check_error:{str(exc)[:160]}"
+            else:
+                lrat_path.unlink(missing_ok=True)
+                fallback_reason = f"{dt['status']}:{dt.get('detail', '')[:160]}"
+        elif k_status in ("BUDGET_STOP", "CANCELLED_SAT", "TIMEOUT", "LRAT_SIZE_CAP"):
+            drat_path.unlink(missing_ok=True)
+            return {
+                "status": k_status,
+                "solver": "kissat-4.0.4-unsat",
+                "conflicts": total_conflicts,
+                "cpu_sec": round(total_cpu_sec, 3),
+                "drat_trim_sec": 0.0,
+            }
+        else:
+            drat_path.unlink(missing_ok=True)
+            fallback_reason = f"kissat_status:{k_status}"
+
+    # CaDiCaL primary path OR automatic single-leaf fallback from Kissat
+    use_unsat = (eff_mode == "cadical-unsat") or (fallback_reason is not None)
+    if fallback_reason:
+        solver_label = "cadical-3.1.0-unsat-fallback"
+    elif use_unsat:
+        solver_label = "cadical-3.1.0-unsat"
+    else:
+        solver_label = "cadical-3.1.0"
+    cres = _run_cadical_monitored(
+        cnf_path=cnf_path,
+        lrat_path=lrat_path,
+        timeout_sec=timeout_sec,
+        deadline_epoch=deadline_epoch,
+        cancel_flag_path=cancel_flag_path,
+        global_stop_path=global_stop_path,
+        max_raw_lrat_bytes=max_raw_lrat_bytes,
+        unsat_profile=use_unsat,
+    )
+    c_status = cres["status"]
+    total_conflicts += int(cres.get("conflicts", 0))
+    c_cpu = float(cres.get("solver_sec", cres.get("wall_sec", 0.0)))
+    total_cpu_sec += c_cpu
+
+    if c_status == "SAT":
+        lrat_path.unlink(missing_ok=True)
+        out = {
+            "status": "SAT",
+            "solver": solver_label,
+            "model": cres["model"],
+            "conflicts": total_conflicts,
+            "cpu_sec": round(total_cpu_sec, 3),
+            "drat_trim_sec": 0.0,
+        }
+        if fallback_reason:
+            out["fallback_from_kissat"] = fallback_reason
+        return out
+
+    if c_status == "UNSAT":
+        ver = _verify_and_compress_lrat(
+            cnf_path=cnf_path,
+            lrat_path=lrat_path,
+            dest_zst_path=dest_zst_path,
+            archive_lrat=archive_lrat,
+            timeout_sec=timeout_sec,
+        )
+        lrat_path.unlink(missing_ok=True)
+        total_cpu_sec += ver["lrat_trim_sec"] + ver["lrat_check_sec"] + ver["zstd_sec"]
+        out = {
+            "status": "UNSAT",
+            "solver": solver_label,
+            "conflicts": total_conflicts,
+            "cpu_sec": round(total_cpu_sec, 3),
+            "drat_trim_sec": 0.0,
+            **ver,
+        }
+        if fallback_reason:
+            out["fallback_from_kissat"] = fallback_reason
+        return out
+
+    lrat_path.unlink(missing_ok=True)
+    out = {
+        "status": c_status,
+        "solver": solver_label,
+        "conflicts": total_conflicts,
+        "cpu_sec": round(total_cpu_sec, 3),
+        "drat_trim_sec": 0.0,
+    }
+    if fallback_reason:
+        out["fallback_from_kissat"] = fallback_reason
+    return out
 
 
 def _build_encoded_instance(payload: Dict[str, Any]):
@@ -533,6 +1055,62 @@ def _build_encoded_instance(payload: Dict[str, Any]):
     return Tc, enc
 
 
+def _write_leaf_dimacs_cached(
+    payload: Dict[str, Any],
+    tmp_dir: Path,
+    out_cnf_path: Path,
+    cube_lits: List[int],
+    extra_clauses: Optional[List[List[int]]] = None,
+) -> Tuple[int, int]:
+    """
+    Cache the base branch DIMACS body (clauses without header) once in
+    `{tmp_dir}/base_cnf_cache/{target_id}_b{branch_id:03d}_m{0|1}.body`, then
+    assemble any leaf/refutation CNF in <1 ms via header + copyfileobj + cube lines.
+    Produces byte-for-byte identical clauses to calling `enc.cnf.write_dimacs()`.
+    """
+    cache_dir = tmp_dir / "base_cnf_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tid = payload["target_id"]
+    bid = int(payload["branch_id"])
+    am = 1 if bool(payload.get("assume_minimal", True)) else 0
+    stem = f"{tid}_b{bid:03d}_m{am}"
+    body_path = cache_dir / f"{stem}.body"
+    meta_path = cache_dir / f"{stem}.meta"
+
+    if not (body_path.exists() and meta_path.exists()):
+        _, enc = _build_encoded_instance(payload)
+        n_vars = int(enc.cnf.n_vars)
+        n_base_clauses = len(enc.cnf.clauses)
+        tmp_body = cache_dir / f"{stem}.{os.getpid()}.body.tmp"
+        tmp_meta = cache_dir / f"{stem}.{os.getpid()}.meta.tmp"
+        with open(tmp_body, "w", encoding="utf-8") as fb:
+            for cl in enc.cnf.clauses:
+                fb.write(" ".join(str(x) for x in cl) + " 0\n")
+        os.replace(tmp_body, body_path)
+        tmp_meta.write_text(
+            json.dumps({"n_vars": n_vars, "n_base_clauses": n_base_clauses}),
+            encoding="utf-8",
+        )
+        os.replace(tmp_meta, meta_path)
+    else:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        n_vars = int(meta["n_vars"])
+        n_base_clauses = int(meta["n_base_clauses"])
+
+    extras = extra_clauses or []
+    total_clauses = n_base_clauses + len(cube_lits) + len(extras)
+    with open(out_cnf_path, "wb") as fout:
+        fout.write(f"p cnf {n_vars} {total_clauses}\n".encode("ascii"))
+        with open(body_path, "rb") as fin:
+            shutil.copyfileobj(fin, fout, length=1 << 20)
+        if cube_lits or extras:
+            tail_lines: List[str] = [f"{lit} 0\n" for lit in cube_lits]
+            for cl in extras:
+                tail_lines.append(" ".join(str(x) for x in cl) + " 0\n")
+            fout.write("".join(tail_lines).encode("ascii"))
+    return n_vars, total_clauses
+
+
 def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Execute a single leaf or refutation task in a worker process.
@@ -556,6 +1134,9 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
     deadline_epoch = float(payload["deadline_epoch"])
     max_raw_lrat_bytes = int(payload["max_raw_lrat_bytes"])
     archive_lrat = bool(payload["archive_lrat"])
+    solver_mode = str(payload.get("solver_mode", "cadical"))
+    drat_trim_concurrency = int(payload.get("drat_trim_concurrency", 8))
+    drat_trim_timeout = float(payload.get("drat_trim_timeout", 480.0))
 
     tmp_dir = Path(payload["tmp_dir"])
     tmp_dir.mkdir(parents=True, exist_ok=True)
@@ -565,9 +1146,11 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     pid_tag = f"{os.getpid()}_{tag}"
     cnf_path = tmp_dir / f"{pid_tag}.cnf"
+    drat_path = tmp_dir / f"{pid_tag}.drat"
     lrat_path = tmp_dir / f"{pid_tag}.lrat"
     cubes_path = tmp_dir / f"{pid_tag}.cubes"
     ref_cnf_path = tmp_dir / f"{pid_tag}_ref.cnf"
+    ref_drat_path = tmp_dir / f"{pid_tag}_ref.drat"
     ref_lrat_path = tmp_dir / f"{pid_tag}_ref.lrat"
 
     try:
@@ -581,39 +1164,53 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "job_cpu_sec": 0.0,
             }
 
-        Tc, enc = _build_encoded_instance(payload)
         cube_lits = list(payload.get("cube_lits") or [])
-        for lit in cube_lits:
-            enc.cnf.add(lit)
+        ref_extra: List[List[int]] = []
         if is_ref:
             for c in payload.get("refute_cubes") or []:
-                enc.cnf.add(*[-lit for lit in c])
+                ref_extra.append([-lit for lit in c])
 
-        enc.cnf.write_dimacs(cnf_path)
-        n_vars = enc.cnf.n_vars
-        n_clauses = len(enc.cnf.clauses)
+        n_vars, n_clauses = _write_leaf_dimacs_cached(
+            payload=payload,
+            tmp_dir=tmp_dir,
+            out_cnf_path=cnf_path,
+            cube_lits=cube_lits,
+            extra_clauses=ref_extra,
+        )
 
-        res = _run_cadical_monitored(
+        dest_zst = lrat_target_dir / f"{tag}.lrat.zst"
+        res = _solve_and_verify_cnf(
+            solver_mode=solver_mode,
+            q=q,
             cnf_path=cnf_path,
+            drat_path=drat_path,
             lrat_path=lrat_path,
+            dest_zst_path=dest_zst,
+            archive_lrat=archive_lrat,
             timeout_sec=timeout_sec,
+            drat_trim_concurrency=drat_trim_concurrency,
+            drat_trim_timeout=drat_trim_timeout,
             deadline_epoch=deadline_epoch,
             cancel_flag_path=cancel_flag_path,
             global_stop_path=global_stop_path,
             max_raw_lrat_bytes=max_raw_lrat_bytes,
+            tmp_dir=tmp_dir,
         )
 
         status = res["status"]
         conflicts = int(res.get("conflicts", 0))
-        solver_sec = float(res.get("solver_sec", res.get("wall_sec", 0.0)))
+        solver_sec = float(res.get("cpu_sec", 0.0))
+        solver_used = str(res.get("solver", "cadical-3.1.0"))
 
         if status == "SAT":
+            Tc, enc = _build_encoded_instance(payload)
             factors_c = decode_factors(enc, res["model"])
             ok_dec = verify_decomposition(Tc, factors_c, q)
             if not ok_dec:
                 raise RuntimeError(f"SAT witness verification FAILED on {tid}:{tag}!")
-            return {
+            out_sat: Dict[str, Any] = {
                 "status": "SAT",
+                "solver": solver_used,
                 "target_id": tid,
                 "branch_id": payload["branch_id"],
                 "branch_tag": tag,
@@ -626,19 +1223,15 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "job_wall_sec": round(time.time() - t0, 3),
                 "job_cpu_sec": round(solver_sec, 3),
             }
+            if res.get("fallback_from_kissat"):
+                out_sat["fallback_from_kissat"] = res["fallback_from_kissat"]
+            return out_sat
 
         if status == "UNSAT":
-            dest_zst = lrat_target_dir / f"{tag}.lrat.zst"
-            ver = _verify_and_compress_lrat(
-                cnf_path=cnf_path,
-                lrat_path=lrat_path,
-                dest_zst_path=dest_zst,
-                archive_lrat=archive_lrat,
-                timeout_sec=timeout_sec,
-            )
-            cpu = solver_sec + ver["lrat_trim_sec"] + ver["lrat_check_sec"] + ver["zstd_sec"]
-            return {
+            out_unsat: Dict[str, Any] = {
                 "status": "UNSAT",
+                "solver": solver_used,
+                "drat_trim_sec": float(res.get("drat_trim_sec", 0.0)),
                 "target_id": tid,
                 "branch_id": payload["branch_id"],
                 "branch_tag": tag,
@@ -648,13 +1241,25 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "n_clauses": n_clauses,
                 "conflicts": conflicts,
                 "job_wall_sec": round(time.time() - t0, 3),
-                "job_cpu_sec": round(cpu, 3),
-                **ver,
+                "job_cpu_sec": round(solver_sec, 3),
+                "lrat_verified": res["lrat_verified"],
+                "lrat_trim_sec": res["lrat_trim_sec"],
+                "lrat_check_sec": res["lrat_check_sec"],
+                "zstd_sec": res["zstd_sec"],
+                "raw_lrat_bytes": res["raw_lrat_bytes"],
+                "raw_lrat_sha256": res["raw_lrat_sha256"],
+                "lrat_zst_bytes": res["lrat_zst_bytes"],
+                "lrat_zst_sha256": res["lrat_zst_sha256"],
+                "lrat_zst_path": res["lrat_zst_path"],
             }
+            if res.get("fallback_from_kissat"):
+                out_unsat["fallback_from_kissat"] = res["fallback_from_kissat"]
+            return out_unsat
 
         if status in ("BUDGET_STOP", "CANCELLED_SAT"):
             return {
                 "status": status,
+                "solver": solver_used,
                 "target_id": tid,
                 "branch_id": payload["branch_id"],
                 "branch_tag": tag,
@@ -665,7 +1270,8 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "job_cpu_sec": round(solver_sec, 3),
             }
 
-        # TIMEOUT or LRAT_SIZE_CAP: immediately delete aborted raw LRAT before re-cubing!
+        # TIMEOUT or LRAT_SIZE_CAP: immediately delete aborted raw proofs before re-cubing!
+        drat_path.unlink(missing_ok=True)
         lrat_path.unlink(missing_ok=True)
 
         can_recube = (
@@ -701,12 +1307,13 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
         used_fallback = False
         if (not ok_mc) or len(cubes) < 2:
             used_fallback = True
+            _, enc_fb = _build_encoded_instance(payload)
             used_vars = {abs(x) for x in cube_lits}
             cand_vars: List[int] = []
-            dA = enc.dims_abc[0]
+            dA = enc_fb.dims_abc[0]
             for m in range(1, rank):
                 for a in range(dA):
-                    v = enc.A_vars[a][m] if q == 2 else enc.A_vars[a][m][0]
+                    v = enc_fb.A_vars[a][m] if q == 2 else enc_fb.A_vars[a][m][0]
                     if v not in used_vars:
                         cand_vars.append(v)
                         if len(cand_vars) >= 3:
@@ -714,10 +1321,10 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
                 if len(cand_vars) >= 3:
                     break
             if len(cand_vars) < 2:
-                dB = enc.dims_abc[1]
+                dB = enc_fb.dims_abc[1]
                 for m in range(1, rank):
                     for b in range(dB):
-                        v = enc.B_vars[b][m] if q == 2 else enc.B_vars[b][m][0]
+                        v = enc_fb.B_vars[b][m] if q == 2 else enc_fb.B_vars[b][m][0]
                         if v not in used_vars and v not in cand_vars:
                             cand_vars.append(v)
                             if len(cand_vars) >= 3:
@@ -730,69 +1337,86 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
         ref_tag = f"{tag}_R{next_lvl}_ref"
 
         # Build and IMMEDIATELY solve + lrat-check the cube-exhaustiveness refutation!
-        for c in cubes:
-            enc.cnf.add(*[-lit for lit in c])
-        enc.cnf.write_dimacs(ref_cnf_path)
+        ref_n_vars, ref_n_clauses = _write_leaf_dimacs_cached(
+            payload=payload,
+            tmp_dir=tmp_dir,
+            out_cnf_path=ref_cnf_path,
+            cube_lits=cube_lits,
+            extra_clauses=[[-lit for lit in c] for c in cubes],
+        )
 
         ref_timeout = min(90.0, max(30.0, deadline_epoch - time.time() - 5.0))
-        ref_res = _run_cadical_monitored(
+        dest_ref_zst = lrat_target_dir / f"{ref_tag}.lrat.zst"
+        ref_res = _solve_and_verify_cnf(
+            solver_mode=solver_mode,
+            q=q,
             cnf_path=ref_cnf_path,
+            drat_path=ref_drat_path,
             lrat_path=ref_lrat_path,
+            dest_zst_path=dest_ref_zst,
+            archive_lrat=bool(payload.get("archive_ref_lrat", archive_lrat)),
             timeout_sec=ref_timeout,
+            drat_trim_concurrency=drat_trim_concurrency,
+            drat_trim_timeout=drat_trim_timeout,
             deadline_epoch=deadline_epoch,
             cancel_flag_path=cancel_flag_path,
             global_stop_path=global_stop_path,
             max_raw_lrat_bytes=max_raw_lrat_bytes,
+            tmp_dir=tmp_dir,
         )
         ref_conflicts = int(ref_res.get("conflicts", 0))
-        ref_solver_sec = float(ref_res.get("solver_sec", ref_res.get("wall_sec", 0.0)))
+        ref_cpu = float(ref_res.get("cpu_sec", 0.0))
 
         if ref_res["status"] == "SAT":
             # A SAT refutation is STILL a genuine SAT witness of the base formula!
+            Tc, enc = _build_encoded_instance(payload)
             factors_c = decode_factors(enc, ref_res["model"])
             ok_dec = verify_decomposition(Tc, factors_c, q)
             if not ok_dec:
                 raise RuntimeError(f"Refutation SAT witness FAILED on {tid}:{ref_tag}!")
             return {
                 "status": "SAT",
+                "solver": ref_res.get("solver", solver_used),
                 "target_id": tid,
                 "branch_id": payload["branch_id"],
                 "branch_tag": ref_tag,
                 "is_refutation": True,
                 "rec_level": next_lvl,
-                "n_vars": enc.cnf.n_vars,
-                "n_clauses": len(enc.cnf.clauses),
+                "n_vars": ref_n_vars,
+                "n_clauses": ref_n_clauses,
                 "conflicts": conflicts + ref_conflicts,
                 "factors_c": factors_c,
                 "job_wall_sec": round(time.time() - t0, 3),
-                "job_cpu_sec": round(solver_sec + mc_sec + ref_solver_sec, 3),
+                "job_cpu_sec": round(solver_sec + mc_sec + ref_cpu, 3),
             }
 
         ref_verified_record: Optional[Dict[str, Any]] = None
         children: List[Dict[str, Any]] = []
 
         if ref_res["status"] == "UNSAT":
-            dest_ref_zst = lrat_target_dir / f"{ref_tag}.lrat.zst"
-            ver_ref = _verify_and_compress_lrat(
-                cnf_path=ref_cnf_path,
-                lrat_path=ref_lrat_path,
-                dest_zst_path=dest_ref_zst,
-                archive_lrat=archive_lrat,
-                timeout_sec=ref_timeout,
-            )
-            ref_cpu = ref_solver_sec + ver_ref["lrat_trim_sec"] + ver_ref["lrat_check_sec"] + ver_ref["zstd_sec"]
             ref_verified_record = {
                 "branch_tag": ref_tag,
                 "branch_id": payload["branch_id"],
                 "is_refutation": True,
                 "rec_level": next_lvl,
+                "solver": ref_res.get("solver", solver_used),
+                "drat_trim_sec": float(ref_res.get("drat_trim_sec", 0.0)),
                 "conflicts": ref_conflicts,
                 "cpu_sec": round(ref_cpu, 3),
-                **ver_ref,
+                "lrat_verified": ref_res["lrat_verified"],
+                "lrat_trim_sec": ref_res["lrat_trim_sec"],
+                "lrat_check_sec": ref_res["lrat_check_sec"],
+                "zstd_sec": ref_res["zstd_sec"],
+                "raw_lrat_bytes": ref_res["raw_lrat_bytes"],
+                "raw_lrat_sha256": ref_res["raw_lrat_sha256"],
+                "lrat_zst_bytes": ref_res["lrat_zst_bytes"],
+                "lrat_zst_sha256": ref_res["lrat_zst_sha256"],
+                "lrat_zst_path": ref_res["lrat_zst_path"],
             }
+            if ref_res.get("fallback_from_kissat"):
+                ref_verified_record["fallback_from_kissat"] = ref_res["fallback_from_kissat"]
         else:
             # Enqueue refutation as highest-priority task so it gets verified cleanly
-            ref_cpu = ref_solver_sec
             children.append({
                 "target_id": tid,
                 "branch_id": int(payload["branch_id"]),
@@ -845,7 +1469,7 @@ def worker_solve_leaf(payload: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     finally:
-        for p in (cnf_path, lrat_path, cubes_path, ref_cnf_path, ref_lrat_path):
+        for p in (cnf_path, drat_path, lrat_path, cubes_path, ref_cnf_path, ref_drat_path, ref_lrat_path):
             try:
                 p.unlink(missing_ok=True)
             except OSError:
@@ -1081,9 +1705,9 @@ def load_or_build_target_context(
         gens = discover_small_tensor_auts(permute_tensor(Tc, mp), 2)
         specs, meta = build_orbit_branch_specs_from_gens(
             Tc, 2, mp, gens,
-            split_B_orbit_indices=[0],
+            split_B_orbit_indices=[0, 1, 2, 3],
             max_b_orbits_per_a=128,
-            max_group_elements=4096,
+            max_group_elements=8192,
             use_mode_swap=True,
         )
         ctx = TargetContext(
@@ -1389,8 +2013,11 @@ def run_orchestrator(args: argparse.Namespace) -> int:
 
     print(
         f"[{utc_now_iso()}] Overnight Frontier Orchestrator starting | "
-        f"pid={os.getpid()} workers={args.workers} wall_budget={args.wall_budget}s "
+        f"pid={os.getpid()} workers={args.workers} solver={args.solver} "
+        f"drat_trim_conc={args.drat_trim_concurrency} drat_trim_to={args.drat_trim_timeout}s "
+        f"wall_budget={args.wall_budget}s "
         f"disk_min_gb={args.disk_min_gb} archive_lrat={args.archive_lrat} "
+        f"max_archive_gb={args.max_lrat_archive_gb} "
         f"lrat_trim={'YES' if LRAT_TRIM_BIN else 'NO(fallback:lrat-check+zstd-9)'}",
         flush=True,
     )
@@ -1447,6 +2074,29 @@ def run_orchestrator(args: argparse.Namespace) -> int:
         if tid not in verified_sets:
             tm = state["targets"][tid]
             verified_sets[tid] = set(tm["verified_tags"])
+            # Crash-recovery sync: import any verified records persisted to verified_<tid>.jsonl
+            # after the last periodic state.json snapshot so ZERO verified leaves are ever lost!
+            ver_log = run_dir / f"verified_{tid}.jsonl"
+            if ver_log.exists():
+                recovered = 0
+                for line in ver_log.read_text(encoding="utf-8").splitlines():
+                    if not line.strip():
+                        continue
+                    rec = json.loads(line)
+                    bt = rec["branch_tag"]
+                    if bt not in verified_sets[tid]:
+                        verified_sets[tid].add(bt)
+                        tm["verified_tags"].append(bt)
+                        tm["new_verified_count"] += 1
+                        tm["total_conflicts"] += int(rec.get("conflicts", 0))
+                        tm["total_cpu_sec"] = round(tm["total_cpu_sec"] + float(rec.get("cpu_sec", 0.0)), 3)
+                        tm["lrat_zst_bytes"] += int(rec.get("lrat_zst_bytes", 0))
+                        recovered += 1
+                if recovered > 0:
+                    print(
+                        f"[{utc_now_iso()}] [RECOVERY] Synced {recovered} verified records from {ver_log.name} into {tid}",
+                        flush=True,
+                    )
             # De-duplicate pending against verified just in case of crash recovery
             seen_p: Set[str] = set()
             clean_p: List[Dict[str, Any]] = []
@@ -1470,8 +2120,16 @@ def run_orchestrator(args: argparse.Namespace) -> int:
     session_cpu = 0.0
     session_solved = 0
     session_conflicts = 0
+    session_fallbacks = 0
     disk_low = False
     campaign_state = "RUNNING"
+    archive_bytes_est = dir_size_bytes(lrat_dir)
+    last_archive_sync_ts = time.time()
+    protected_targets: Set[str] = {
+        tid
+        for tid, tm in state["targets"].items()
+        if tm.get("status") == "UNSAT_LRAT"
+    }
 
     def active_target_name() -> Optional[str]:
         for tid in target_order:
@@ -1511,7 +2169,7 @@ def run_orchestrator(args: argparse.Namespace) -> int:
             "final": final,
             "targets": snap_targets,
         }
-        atomic_write_json(state_path, snap)
+        atomic_write_json(state_path, snap, compact=True)
 
     def write_status(state_label: str) -> None:
         now = time.time()
@@ -1523,7 +2181,7 @@ def run_orchestrator(args: argparse.Namespace) -> int:
             la1, la5, la15 = 0.0, 0.0, 0.0
         f_disk = free_gb(lrat_dir)
         f_tmp = free_gb(tmp_dir)
-        arch_gb = round(dir_size_bytes(lrat_dir) / (1024 ** 3), 3)
+        arch_gb = round(archive_bytes_est / (1024 ** 3), 3)
 
         t_summary: Dict[str, Any] = {}
         for tid in target_order:
@@ -1550,6 +2208,9 @@ def run_orchestrator(args: argparse.Namespace) -> int:
             "timestamp_utc": utc_now_iso(),
             "pid": os.getpid(),
             "state": state_label,
+            "solver_mode": str(args.solver),
+            "drat_trim_concurrency": int(args.drat_trim_concurrency),
+            "session_fallbacks": session_fallbacks,
             "active_target": active_target_name(),
             "elapsed_sec": round(elapsed, 1),
             "remaining_sec": round(remaining, 1),
@@ -1572,6 +2233,8 @@ def run_orchestrator(args: argparse.Namespace) -> int:
         atomic_write_json(status_path, payload)
 
     def make_worker_payload(tid: str, spec: Dict[str, Any]) -> Dict[str, Any]:
+        if tid not in contexts:
+            ensure_target_ready(tid)
         ctx = contexts[tid]
         sp = ctx.branch_specs[int(spec["branch_id"])]
         timeout_sec = float(args.ss3_timeout) if tid == "ss3_f2_r10" else float(args.hard_timeout)
@@ -1599,16 +2262,20 @@ def run_orchestrator(args: argparse.Namespace) -> int:
             "forbidden_A_vecs": sp.get("forbidden_A_vecs") or [],
             "forbidden_B_vecs": sp.get("forbidden_B_vecs") or [],
             "timeout_sec": timeout_sec,
+            "solver_mode": str(args.solver),
+            "drat_trim_concurrency": int(args.drat_trim_concurrency),
+            "drat_trim_timeout": float(args.drat_trim_timeout),
             "deadline_epoch": deadline_epoch,
             "max_rec_level": int(args.max_rec_level),
             "recube_depth": int(args.recube_depth),
             "max_raw_lrat_bytes": int(args.max_raw_lrat_gb * (1024 ** 3)),
+            "archive_ref_lrat": bool(args.archive_lrat),
             "archive_lrat": bool(
                 args.archive_lrat
                 and (
                     spec.get("is_refutation", False)
                     or args.max_lrat_archive_gb <= 0
-                    or (dir_size_bytes(lrat_dir) / (1024 ** 3)) < float(args.max_lrat_archive_gb) * 0.90
+                    or (archive_bytes_est / (1024 ** 3)) < float(args.max_lrat_archive_gb) * 0.90
                 )
             ),
             "tmp_dir": str(tmp_dir),
@@ -1642,7 +2309,7 @@ def run_orchestrator(args: argparse.Namespace) -> int:
             tm = state["targets"].get(tid)
             if tm is not None and tm["status"] in ("UNSAT_LRAT", "SAT"):
                 continue
-            if tm is None:
+            if tm is None or tid not in contexts:
                 ensure_target_ready(tid)
                 tm = state["targets"][tid]
             if tm["pending_specs"]:
@@ -1778,17 +2445,31 @@ def run_orchestrator(args: argparse.Namespace) -> int:
                         continue
                     assert res.get("lrat_verified"), f"Missing lrat_verified on {tid}:{res['branch_tag']}"
                     bt = res["branch_tag"]
+                    solver_used = str(res.get("solver", "cadical-3.1.0"))
+                    if res.get("fallback_from_kissat"):
+                        session_fallbacks += 1
+                        print(
+                            f"[{utc_now_iso()}] [FALLBACK] {tid}:{bt} fell back to {solver_used} "
+                            f"(reason={res['fallback_from_kissat']})",
+                            flush=True,
+                        )
                     if bt not in verified_sets[tid]:
                         verified_sets[tid].add(bt)
                         tm["verified_tags"].append(bt)
                         tm["new_verified_count"] += 1
-                        tm["lrat_zst_bytes"] += int(res.get("lrat_zst_bytes", 0))
+                        zst_b = int(res.get("lrat_zst_bytes", 0))
+                        tm["lrat_zst_bytes"] += zst_b
+                        archive_bytes_est += zst_b
+                        sc = tm.setdefault("solver_counts", {})
+                        sc[solver_used] = int(sc.get(solver_used, 0)) + 1
                         session_solved += 1
-                        append_jsonl(ver_log, {
+                        ver_entry: Dict[str, Any] = {
                             "branch_tag": bt,
                             "branch_id": int(res["branch_id"]),
                             "is_refutation": bool(res.get("is_refutation", False)),
                             "rec_level": int(res.get("rec_level", 0)),
+                            "solver": solver_used,
+                            "drat_trim_sec": float(res.get("drat_trim_sec", 0.0)),
                             "conflicts": conf,
                             "cpu_sec": cpu,
                             "wall_sec": res.get("job_wall_sec", 0.0),
@@ -1798,7 +2479,10 @@ def run_orchestrator(args: argparse.Namespace) -> int:
                             "lrat_zst_sha256": res.get("lrat_zst_sha256", ""),
                             "lrat_zst_path": res.get("lrat_zst_path", ""),
                             "ts": utc_now_iso(),
-                        })
+                        }
+                        if res.get("fallback_from_kissat"):
+                            ver_entry["fallback_from_kissat"] = res["fallback_from_kissat"]
+                        append_jsonl(ver_log, ver_entry)
                     check_target_completion(tid)
 
                 elif st == "RECUBED":
@@ -1821,11 +2505,23 @@ def run_orchestrator(args: argparse.Namespace) -> int:
                     ref_rec = res.get("ref_verified")
                     if ref_rec is not None:
                         rtag = ref_rec["branch_tag"]
+                        rsolver = str(ref_rec.get("solver", "cadical-3.1.0"))
+                        if ref_rec.get("fallback_from_kissat"):
+                            session_fallbacks += 1
+                            print(
+                                f"[{utc_now_iso()}] [FALLBACK] {tid}:{rtag} fell back to {rsolver} "
+                                f"(reason={ref_rec['fallback_from_kissat']})",
+                                flush=True,
+                            )
                         if rtag not in verified_sets[tid]:
                             verified_sets[tid].add(rtag)
                             tm["verified_tags"].append(rtag)
                             tm["new_verified_count"] += 1
-                            tm["lrat_zst_bytes"] += int(ref_rec.get("lrat_zst_bytes", 0))
+                            rz_b = int(ref_rec.get("lrat_zst_bytes", 0))
+                            tm["lrat_zst_bytes"] += rz_b
+                            archive_bytes_est += rz_b
+                            sc = tm.setdefault("solver_counts", {})
+                            sc[rsolver] = int(sc.get(rsolver, 0)) + 1
                             session_solved += 1
                             append_jsonl(ver_log, {**ref_rec, "ts": utc_now_iso()})
                     added = 0
@@ -1862,8 +2558,15 @@ def run_orchestrator(args: argparse.Namespace) -> int:
 
             now = time.time()
             if now - last_status_ts >= float(args.status_interval):
-                if max_archive_gb > 0:
-                    n_pr, gb_pr = enforce_lrat_archive_budget(lrat_dir, max_archive_gb, run_dir)
+                if now - last_archive_sync_ts >= 600.0:
+                    archive_bytes_est = dir_size_bytes(lrat_dir)
+                    last_archive_sync_ts = now
+                if max_archive_gb > 0 and archive_bytes_est > int(max_archive_gb * (1024 ** 3)):
+                    n_pr, gb_pr = enforce_lrat_archive_budget(
+                        lrat_dir, max_archive_gb, run_dir, protected_targets=protected_targets
+                    )
+                    archive_bytes_est = dir_size_bytes(lrat_dir)
+                    last_archive_sync_ts = now
                     if n_pr > 0:
                         print(
                             f"[{utc_now_iso()}] [ARCHIVE_CAP] Pruned {n_pr} largest verified .lrat.zst "
@@ -1899,6 +2602,8 @@ def run_orchestrator(args: argparse.Namespace) -> int:
         try:
             if f.is_file():
                 f.unlink()
+            elif f.is_dir():
+                shutil.rmtree(f, ignore_errors=True)
         except OSError:
             pass
 
@@ -1955,6 +2660,25 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--archive-lrat", dest="archive_lrat", action="store_true", default=True, help="Keep zstd-9 verified LRAT archives")
     p.add_argument("--no-archive-lrat", dest="archive_lrat", action="store_false", help="Verify LRAT with lrat-check then discard")
     p.add_argument("--max-lrat-archive-gb", type=float, default=12.0, help="Rolling cap on retained .lrat.zst archive size in GB (0 = unlimited; refutations & small leaves kept, all leaves still lrat-check verified + SHA256 logged)")
+    p.add_argument(
+        "--solver",
+        type=str,
+        choices=["auto", "cadical", "cadical-unsat", "kissat-unsat"],
+        default="auto",
+        help="SAT solver backend: 'auto' (kissat-unsat for F_2, cadical-unsat for F_3), 'cadical', 'cadical-unsat', or 'kissat-unsat'",
+    )
+    p.add_argument(
+        "--drat-trim-concurrency",
+        type=int,
+        default=12,
+        help="Maximum concurrent drat-trim -L processes under kissat-unsat (default: 12)",
+    )
+    p.add_argument(
+        "--drat-trim-timeout",
+        type=float,
+        default=480.0,
+        help="Dedicated timeout (seconds) for drat-trim -L proof conversion under --solver kissat-unsat (default: 480)",
+    )
     return p.parse_args(argv)
 
 
