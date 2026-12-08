@@ -1,0 +1,635 @@
+{
+  "run": "Run 018 (overnight-frontier-campaign-part3)",
+  "timestamp_utc": "2026-12-08T08:23:00Z",
+  "checks": {
+    "ss3_f2_r10_untouched": {
+      "passed": true,
+      "status": "UNSAT_LRAT",
+      "total_verified": 4429,
+      "pending": 0,
+      "hard_timeouts": 0,
+      "retained_zst_files": 679
+    },
+    "kg3_f2_r12_closure": {
+      "passed": true,
+      "status": "UNSAT_LRAT",
+      "implied_lower_bound": "R_{F_2}(kg_3) >= 13",
+      "orbit_coverage": {
+        "core_dims": [
+          3,
+          9,
+          9
+        ],
+        "mode_perm": [
+          0,
+          1,
+          2
+        ],
+        "effective_group_order": 28224,
+        "n_base_branches": 5,
+        "a_orbit_sizes": [
+          7
+        ],
+        "sum_a_orbit_sizes": 7,
+        "expected_nonzero_a_vectors": 7
+      },
+      "tree_completeness": {
+        "total_verified_leaves_and_refs": 22352,
+        "initial_l0_splits": 15,
+        "adaptive_recube_edges": 1386,
+        "total_tree_edges": 1401,
+        "pending": 0,
+        "hard_timeouts": 0,
+        "missing_nodes_or_refs": 0,
+        "all_have_lrat_verified_and_64hex_sha256": true,
+        "solver_provenance": {
+          "cadical": 13824,
+          "kissat-4.0.4-unsat": 8528
+        },
+        "fallbacks_from_kissat": 0,
+        "total_conflicts": 26349477981,
+        "total_cpu_sec": 975391.1
+      },
+      "retained_lrat_zst_integrity": {
+        "passed": true,
+        "retained_zst_files": 294,
+        "all_passed_zstd_t_and_sha256": true,
+        "retained_zst_gb": 3.7432
+      },
+      "independent_retained_lrat_replays": {
+        "passed": true,
+        "n_replayed": 10,
+        "samples": [
+          {
+            "branch_tag": "kg3_f2_r12_b000_L0_c015_R1_c006_R2_c005_R3_c012_R4_c011_R5_c011_R6_c010_R7_ref",
+            "branch_id": 0,
+            "is_refutation": true,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b002_L0_ref",
+            "branch_id": 2,
+            "is_refutation": true,
+            "recorded_solver": "cadical",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c004_R2_c014_R3_c007_R4_c015_R5_c002_R6_ref",
+            "branch_id": 4,
+            "is_refutation": true,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c004_R2_c015_R3_c007_R4_c015_R5_c003_R6_ref",
+            "branch_id": 4,
+            "is_refutation": true,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c006_R2_c005_R3_c012_R4_c011_R5_c015_R6_ref",
+            "branch_id": 4,
+            "is_refutation": true,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c013_R1_c015_R2_c014_R3_c009_R4_c003_R5_c004",
+            "branch_id": 4,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c004_R2_c008_R3_c010_R4_c013_R5_c001",
+            "branch_id": 4,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c004_R2_c008_R3_c010_R4_c013_R5_c000",
+            "branch_id": 4,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c004_R2_c008_R3_c010_R4_c013_R5_c002",
+            "branch_id": 4,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c004_R2_c008_R3_c000_R4_c014_R5_c000",
+            "branch_id": 4,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          }
+        ]
+      },
+      "independent_fresh_kissat_drat_lrat_replays": {
+        "passed": true,
+        "n_replayed": 6,
+        "samples": [
+          {
+            "branch_tag": "kg3_f2_r12_b001_L0_c015_R1_c004_R2_c009_R3_c007_R4_c012_R5_c003_R6_c000",
+            "branch_id": 1,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.42
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b002_L0_c013_R1_c015_R2_c014_R3_c012_R4_c015_R5_c010_R6_c011",
+            "branch_id": 2,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.39
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b003_L0_c015_R1_c004_R2_c014_R3_c007_R4_c012_R5_c000_R6_c008",
+            "branch_id": 3,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.43
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b004_L0_c015_R1_c004_R2_c009_R3_c007_R4_c003_R5_c008",
+            "branch_id": 4,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.36
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b000_L0_c015_R1_c005_R2_c011_R3_c014_R4_c005_R5_c014_R6_c003",
+            "branch_id": 0,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.44
+          },
+          {
+            "branch_tag": "kg3_f2_r12_b000_L0_c013_R1_c015_R2_c014_R3_c008_R4_c011_R5_c013_R6_c005",
+            "branch_id": 0,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 2.54
+          }
+        ]
+      }
+    },
+    "st3_f3_r7_closure": {
+      "passed": true,
+      "status": "UNSAT_LRAT",
+      "implied_lower_bound": "R_{F_3}(st_3) >= 10 (exact match with UB_Q = 10)",
+      "prerequisite_r6_certified": true,
+      "peel_chain": {
+        "steps": [
+          [
+            1,
+            5
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "peel_cost": 2
+      },
+      "orbit_coverage": {
+        "core_dims": [
+          4,
+          4,
+          6
+        ],
+        "mode_perm": [
+          0,
+          1,
+          2
+        ],
+        "effective_group_order": 144,
+        "n_base_branches": 81,
+        "a_orbit_sizes": [
+          12,
+          6,
+          6,
+          4,
+          3,
+          2,
+          2,
+          2,
+          1,
+          1,
+          1
+        ],
+        "sum_a_orbit_sizes": 40,
+        "expected_projective_a_vectors": 40
+      },
+      "tree_completeness": {
+        "all_81_branches_closed": true,
+        "imported_verified": 289,
+        "run10_start_leaves": 574,
+        "new_verified_leaves_and_refs": 1572,
+        "total_verified_leaves_and_refs": 1861,
+        "adaptive_recube_edges": 119,
+        "pending": 0,
+        "hard_timeouts": 0,
+        "missing_nodes_or_refs": 0,
+        "all_new_have_lrat_verified_and_64hex_sha256": true,
+        "solver_provenance_new": {
+          "cadical": 29,
+          "cadical-3.1.0-unsat": 1543
+        },
+        "total_conflicts": 2803012939,
+        "total_cpu_sec": 114981.9
+      },
+      "retained_lrat_zst_integrity": {
+        "passed": true,
+        "retained_zst_files": 136,
+        "all_passed_zstd_t_and_sha256": true,
+        "retained_zst_gb": 0.0007
+      },
+      "independent_retained_lrat_replays": {
+        "passed": true,
+        "n_replayed": 3,
+        "samples": [
+          {
+            "branch_tag": "st3_pp_f3_r7_am_b008_R1_c014_R2_c003_R3_ref",
+            "branch_id": 8,
+            "is_refutation": true,
+            "recorded_solver": "cadical-3.1.0-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "st3_pp_f3_r7_am_b020_R1_c007_R2_ref",
+            "branch_id": 20,
+            "is_refutation": true,
+            "recorded_solver": "cadical-3.1.0-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "st3_pp_f3_r7_b001_L1_c015_L2_c003_L3_c002_X4_ref",
+            "branch_id": 1,
+            "is_refutation": true,
+            "recorded_solver": "cadical",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          }
+        ]
+      },
+      "independent_fresh_cadical_lrat_replays": {
+        "passed": true,
+        "n_replayed": 6,
+        "samples": [
+          {
+            "branch_tag": "st3_pp_f3_r7_b002_L1_c015_L2_c003_R3_c004",
+            "branch_id": 2,
+            "is_refutation": false,
+            "recorded_solver": "cadical-3.1.0-unsat",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.43
+          },
+          {
+            "branch_tag": "st3_pp_f3_r7_b003_L1_c015_L2_c005_R3_c000",
+            "branch_id": 3,
+            "is_refutation": false,
+            "recorded_solver": "cadical-3.1.0-unsat",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.46
+          },
+          {
+            "branch_tag": "st3_pp_f3_r7_am_b008_R1_c015_R2_c001_R3_c004",
+            "branch_id": 8,
+            "is_refutation": false,
+            "recorded_solver": "cadical-3.1.0-unsat",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.46
+          },
+          {
+            "branch_tag": "st3_pp_f3_r7_am_b018_R1_c007_R2_c001_R3_c005",
+            "branch_id": 18,
+            "is_refutation": false,
+            "recorded_solver": "cadical-3.1.0-unsat",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.48
+          },
+          {
+            "branch_tag": "st3_pp_f3_r7_b007_L1_c015_R2_c001_R3_c005",
+            "branch_id": 7,
+            "is_refutation": false,
+            "recorded_solver": "cadical-3.1.0-unsat",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.44
+          },
+          {
+            "branch_tag": "st3_pp_f3_r7_am_b017_R1_c007_R2_c003_R3_c004",
+            "branch_id": 17,
+            "is_refutation": false,
+            "recorded_solver": "cadical-3.1.0-unsat",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.52
+          }
+        ]
+      },
+      "independent_phase1_a_orbit_replays": {
+        "passed": true,
+        "n_replayed": 7,
+        "samples": [
+          {
+            "branch_id": 74,
+            "a_orbit_idx": 4,
+            "imported_tag": "IMP_P1:st3_pp_f3_r7_b004",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 6.37
+          },
+          {
+            "branch_id": 75,
+            "a_orbit_idx": 5,
+            "imported_tag": "IMP_P1:st3_pp_f3_r7_b005",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.05
+          },
+          {
+            "branch_id": 76,
+            "a_orbit_idx": 6,
+            "imported_tag": "IMP_P1:st3_pp_f3_r7_b006",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.03
+          },
+          {
+            "branch_id": 77,
+            "a_orbit_idx": 7,
+            "imported_tag": "IMP_P1:st3_pp_f3_r7_b007",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.04
+          },
+          {
+            "branch_id": 78,
+            "a_orbit_idx": 8,
+            "imported_tag": "IMP_P1:st3_pp_f3_r7_b008",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.03
+          },
+          {
+            "branch_id": 79,
+            "a_orbit_idx": 9,
+            "imported_tag": "IMP_P1:st3_pp_f3_r7_b009",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.03
+          },
+          {
+            "branch_id": 80,
+            "a_orbit_idx": 10,
+            "imported_tag": "IMP_P1:st3_pp_f3_r7_b010",
+            "cadical_rc": 20,
+            "lrat_check_verified": true,
+            "replay_sec": 0.03
+          }
+        ]
+      }
+    },
+    "kt4_d1_f2_r11_checkpoint": {
+      "passed": true,
+      "status": "ACTIVE",
+      "target_if_closed": "R_{F_2}(kt_4) >= 13",
+      "peel_chain": {
+        "steps": [
+          [
+            0,
+            0
+          ]
+        ],
+        "peel_cost": 1
+      },
+      "orbit_coverage": {
+        "core_dims": [
+          5,
+          5,
+          9
+        ],
+        "mode_perm": [
+          0,
+          1,
+          2
+        ],
+        "effective_group_order": 256,
+        "n_base_branches": 76,
+        "a_orbit_sizes": [
+          16,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "sum_a_orbit_sizes": 31,
+        "expected_nonzero_a_vectors": 31
+      },
+      "tree_completeness": {
+        "total_verified_leaves_and_refs": 2643,
+        "adaptive_recube_edges": 723,
+        "pending_leaves": 3216,
+        "hard_timeout_leaves": 1,
+        "missing_nodes_or_refs": 0,
+        "unverified_cube_lits_exact_match": true,
+        "all_verified_have_lrat_verified_and_64hex_sha256": true,
+        "solver_provenance": {
+          "kissat-4.0.4-unsat": 2643
+        },
+        "by_recube_level": {
+          "0": {
+            "verified_leaves": 60,
+            "recubed": 16,
+            "pending": 0,
+            "hard_timeout": 0
+          },
+          "1": {
+            "verified_leaves": 94,
+            "recubed": 34,
+            "pending": 0,
+            "hard_timeout": 0
+          },
+          "2": {
+            "verified_leaves": 215,
+            "recubed": 57,
+            "pending": 0,
+            "hard_timeout": 0
+          },
+          "3": {
+            "verified_leaves": 374,
+            "recubed": 82,
+            "pending": 0,
+            "hard_timeout": 0
+          },
+          "4": {
+            "verified_leaves": 423,
+            "recubed": 233,
+            "pending": 0,
+            "hard_timeout": 0
+          },
+          "5": {
+            "verified_leaves": 754,
+            "recubed": 301,
+            "pending": 808,
+            "hard_timeout": 1
+          },
+          "6": {
+            "verified_leaves": 0,
+            "recubed": 0,
+            "pending": 2408,
+            "hard_timeout": 0
+          }
+        },
+        "total_conflicts": 13734647785,
+        "total_cpu_sec": 578004.8
+      },
+      "retained_lrat_zst_integrity": {
+        "passed": true,
+        "retained_zst_files": 723,
+        "all_passed_zstd_t_and_sha256": true,
+        "retained_zst_gb": 0.0174
+      },
+      "independent_retained_lrat_replays": {
+        "passed": true,
+        "n_replayed": 4,
+        "samples": [
+          {
+            "branch_tag": "kt4_d1_f2_r11_b000_R1_c003_R2_ref",
+            "branch_id": 0,
+            "is_refutation": true,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kt4_d1_f2_r11_b003_R1_c007_R2_c007_R3_c002_R4_c002_R5_ref",
+            "branch_id": 3,
+            "is_refutation": true,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kt4_d1_f2_r11_b006_R1_c007_R2_c001_R3_c006_R4_c006_R5_ref",
+            "branch_id": 6,
+            "is_refutation": true,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          },
+          {
+            "branch_tag": "kt4_d1_f2_r11_b009_R1_c007_R2_c001_R3_c007_R4_c001_R5_c007_R6_ref",
+            "branch_id": 9,
+            "is_refutation": true,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "raw_sha256_match": true,
+            "lrat_check_verified": true
+          }
+        ]
+      },
+      "independent_fresh_kissat_drat_lrat_replays": {
+        "passed": true,
+        "n_replayed": 4,
+        "samples": [
+          {
+            "branch_tag": "kt4_d1_f2_r11_b004_R1_c007_R2_c002_R3_c006_R4_c004",
+            "branch_id": 4,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.44
+          },
+          {
+            "branch_tag": "kt4_d1_f2_r11_b013_R1_c007_R2_c001_R3_c002_R4_c001",
+            "branch_id": 13,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.43
+          },
+          {
+            "branch_tag": "kt4_d1_f2_r11_b000_R1_c007_R2_c007_R3_c002_R4_c003_R5_c001",
+            "branch_id": 0,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.48
+          },
+          {
+            "branch_tag": "kt4_d1_f2_r11_b015_R1_c004_R2_c003",
+            "branch_id": 15,
+            "is_refutation": false,
+            "recorded_solver": "kissat-4.0.4-unsat",
+            "kissat_rc": 20,
+            "drat_trim_verified": true,
+            "lrat_check_verified": true,
+            "replay_sec": 0.48
+          }
+        ]
+      }
+    }
+  },
+  "elapsed_sec": 47.49,
+  "all_passed": true
+}
