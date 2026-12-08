@@ -1,0 +1,156 @@
+//! HTTP API: snapshot + diff == fresh snapshot, idle diffs, resets, and token auth.
+
+mod common;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use tower::ServiceExt;
+
+use app::services::ingest;
+use common::*;
+
+async fn get(router: &axum::Router, uri: &str, headers: &[(&str, &str)]) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut req = Request::builder().uri(uri);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let res = router.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+    let status = res.status();
+    let h = res.headers().clone();
+    let body = res.into_body().collect().await.unwrap().to_bytes().to_vec();
+    (status, h, body)
+}
+
+async fn get_json(router: &axum::Router, uri: &str) -> (Value, usize) {
+    let (s, _, b) = get(router, uri, &[]).await;
+    assert_eq!(s, StatusCode::OK, "{uri}: {}", String::from_utf8_lossy(&b));
+    (serde_json::from_slice(&b).unwrap(), b.len())
+}
+
+/// Rust mirror of the frontend's generic `mergeDelta` (assets/js/app.js).
+fn merge(model: &Value, delta: &Value) -> Value {
+    if delta["mode"] == "full" {
+        return delta.clone();
+    }
+    let mut out = delta.clone();
+    let mut series: Vec<Value> = model["series"].as_array().unwrap().clone();
+    for ds in delta["series"].as_array().unwrap() {
+        match series.iter_mut().find(|s| s["name"] == ds["name"]) {
+            None => series.push(ds.clone()),
+            Some(cur) => {
+                let new = ds["data"].as_array().unwrap();
+                if let Some(first) = new.first() {
+                    let fx = first[0].as_i64().unwrap();
+                    let mut data: Vec<Value> =
+                        cur["data"].as_array().unwrap().iter().filter(|p| p[0].as_i64().unwrap() < fx).cloned().collect();
+                    data.extend(new.iter().cloned());
+                    cur["data"] = Value::Array(data);
+                }
+            }
+        }
+    }
+    out["series"] = Value::Array(series);
+    out
+}
+
+fn comparable(chart: &Value) -> Value {
+    serde_json::json!({
+        "id": chart["id"], "kind": chart["kind"], "series": chart["series"],
+        "mark_lines": chart["mark_lines"], "y_axes": chart["y_axes"], "cursor_ts": chart["cursor_ts"],
+    })
+}
+
+#[tokio::test]
+async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
+    let dir = tmp_dir("api");
+    for k in 0..5 {
+        write_minute(&dir, k);
+    }
+    let st = state_for(&dir, "api", None).await;
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let router = app::server::router(st.clone()).await.unwrap();
+
+    let (runs, _) = get_json(&router, "/api/runs").await;
+    assert_eq!(runs["runs"][0]["targets"][0], TID, "target discovered from data");
+    let (index_status, _, index) = get(&router, "/", &[]).await;
+    assert_eq!(index_status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&index).contains("./vendor/frontier-dash/js/app.js"));
+    let (asset_status, ..) = get(&router, "/vendor/frontier-dash/vendor/echarts.min.js", &[]).await;
+    assert_eq!(asset_status, StatusCode::OK);
+
+    let (snap1, _) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+    assert_eq!(snap1["target_id"], TID);
+    let charts1 = snap1["charts"].as_array().unwrap();
+    assert!(charts1.len() >= 6);
+    assert!(charts1.iter().all(|c| c["series"].is_array() && c["mode"] == "full"));
+    let gen1 = snap1["gen"].as_i64().unwrap();
+    let rev1 = snap1["data_rev"].as_i64().unwrap();
+    let since = snap1["cursor"]["last_bucket_ts"].as_i64().unwrap();
+
+    // Idle diff: unchanged and tiny.
+    let (idle, idle_len) =
+        get_json(&router, &format!("/api/runs/demo/diff?bucket_sec=60&gen={gen1}&since_rev={rev1}&since_bucket_ts={since}")).await;
+    assert_eq!(idle["unchanged"], true);
+    assert!(idle_len < 200, "idle diff should be tiny, got {idle_len} B");
+
+    // New data arrives.
+    for k in 5..7 {
+        write_minute(&dir, k);
+    }
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let (delta, delta_len) =
+        get_json(&router, &format!("/api/runs/demo/diff?bucket_sec=60&gen={gen1}&since_rev={rev1}&since_bucket_ts={since}")).await;
+    assert!(delta["data_rev"].as_i64().unwrap() > rev1);
+    let (fresh, fresh_len) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+    assert!(delta_len < fresh_len, "diff ({delta_len} B) must be smaller than a snapshot ({fresh_len} B)");
+
+    let fresh_charts = fresh["charts"].as_array().unwrap();
+    for fc in fresh_charts {
+        let id = &fc["id"];
+        let old = charts1.iter().find(|c| &c["id"] == id).unwrap();
+        let d = delta["charts"].as_array().unwrap().iter().find(|c| &c["id"] == id).unwrap();
+        if fc["x_axis"]["type"] == "time" {
+            assert_eq!(d["mode"], "append_or_update_tail", "chart {id}");
+        }
+        assert_eq!(comparable(&merge(old, d)), comparable(fc), "chart {id}: snapshot+diff != fresh snapshot");
+    }
+    assert_eq!(delta["kpis"], fresh["kpis"]);
+
+    // A generation change forces a client reset.
+    let (reset, _) = get_json(&router, &format!("/api/runs/demo/diff?bucket_sec=60&gen={}&since_rev=0", gen1 + 7)).await;
+    assert_eq!(reset["reset"], true);
+
+    // Unknown run -> 404.
+    let (s, ..) = get(&router, "/api/runs/nope/snapshot", &[]).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn auth_token_protects_api_and_page() {
+    let dir = tmp_dir("auth");
+    write_minute(&dir, 0);
+    let st = state_for(&dir, "auth", Some("s3cret")).await;
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let router = app::server::router(st).await.unwrap();
+
+    assert_eq!(get(&router, "/api/runs", &[]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(get(&router, "/", &[]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(get(&router, "/api/runs", &[("authorization", "Bearer wrong")]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(get(&router, "/api/runs", &[("authorization", "Bearer s3cret")]).await.0, StatusCode::OK);
+    assert_eq!(get(&router, "/?token=wrong", &[]).await.0, StatusCode::UNAUTHORIZED);
+
+    let (s, h, _) = get(&router, "/?token=s3cret", &[]).await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    assert_eq!(h.get("location").unwrap(), "./");
+    let cookie = h.get("set-cookie").unwrap().to_str().unwrap().to_string();
+    assert!(cookie.contains("HttpOnly"), "{cookie}");
+    let pair = cookie.split(';').next().unwrap().to_string();
+    assert_eq!(get(&router, "/", &[("cookie", &pair)]).await.0, StatusCode::OK);
+    assert_eq!(get(&router, "/api/runs", &[("cookie", &pair)]).await.0, StatusCode::OK);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

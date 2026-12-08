@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-tm-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>frontier-dash</title>
+  <!-- All URLs are relative: works at any host/port and behind a reverse-proxy subpath. -->
+  <link rel="stylesheet" href="./vendor/frontier-dash/css/mechanics.css">
+  <script>
+    // Apply the saved theme before first paint.
+    document.documentElement.dataset.tmTheme = localStorage.getItem('fdash.theme') || 'dark';
+  </script>
+  <script defer src="./vendor/frontier-dash/vendor/echarts.min.js"></script>
+  <script defer src="./vendor/frontier-dash/js/theme.js"></script>
+  <script defer src="./vendor/frontier-dash/js/app.js"></script>
+</head>
+<body>
+  <header class="tm-topbar">
+    <span class="tm-brand">frontier-dash</span>
+    <label class="tm-field"><span class="tm-label">Run</span><select id="run" class="tm-select"></select></label>
+    <label class="tm-field"><span class="tm-label">Baseline</span><select id="baseline" class="tm-select"></select></label>
+    <label class="tm-field"><span class="tm-label">Target</span><select id="target" class="tm-select"></select></label>
+    <span class="tm-field"><span class="tm-label">Bucket</span>
+      <span id="bucket" class="tm-seg" role="group" aria-label="Bucket size">
+        <button type="button" data-v="60">1m</button><button type="button" data-v="300">5m</button><button type="button" data-v="900">15m</button>
+      </span></span>
+    <span class="tm-field"><span class="tm-label">Theme</span>
+      <span id="theme" class="tm-seg" role="group" aria-label="Theme">
+        <button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button><button type="button" data-v="coffee">Coffee</button>
+      </span></span>
+    <span class="tm-spacer"></span>
+    <span id="status" class="tm-meta" aria-live="polite"></span>
+    <span id="countdown" class="tm-meta">diff in 60s</span>
+    <button id="pause" type="button" class="tm-btn" aria-pressed="false">Pause</button>
+    <button id="refresh" type="button" class="tm-btn">Refresh</button>
+  </header>
+  <main>
+    <section id="kpis" class="tm-kpi-strip" aria-label="Headline KPIs"></section>
+    <div id="panels" class="tm-panels"><div class="tm-state">Loading…</div></div>
+  </main>
+</body>
+</html>

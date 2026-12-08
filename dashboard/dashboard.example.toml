@@ -1,0 +1,16 @@
+# frontier-dash example config. Precedence: CLI flags > FRONTIER_DASH_* env vars > this file.
+# Copy to dashboard.toml and pass `--config dashboard.toml`. Placeholder paths only.
+
+bind = "127.0.0.1:8787"           # use 0.0.0.0:8787 to listen on all interfaces
+poll_ms = 5000                    # JSONL poll interval
+# db = "/path/to/cache.db"        # default: $XDG_CACHE_HOME/frontier-dash/cache.db, else ./frontier-dash.db
+# auth_token = "change-me"        # required when exposing beyond localhost
+
+# Auto-discover every subdirectory that contains state.json, status_history.jsonl or verified_*.jsonl.
+# New runs appear on the next poll without a restart.
+# runs_root = "/path/to/runs"
+
+# Explicit runs: label = "directory" (local disk or a read-only SSHFS mount).
+[run]
+# active = "/path/to/runs/current-run"
+# prod = "/mnt/prod-host/runs/production-run"

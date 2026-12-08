@@ -1,0 +1,327 @@
+/* frontier-dash frontend.
+   ONE generic panel renderer + ONE generic diff merger, both driven purely by the
+   backend's ChartDelta contract. Adding a chart on the backend needs no JS here.
+   All URLs are relative, so the page works at any host, port or proxy subpath. */
+(function () {
+  'use strict';
+
+  const DIFF_EVERY_SEC = 60;
+  const $ = (sel) => document.querySelector(sel);
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v);
+    }
+    for (const k of kids) if (k != null) n.append(k);
+    return n;
+  };
+
+  const S = {
+    runs: [], run: null, baseline: '', target: null, bucket: 60,
+    theme: localStorage.getItem('fdash.theme') || 'dark',
+    paused: false, countdown: DIFF_EVERY_SEC,
+    gen: null, rev: null, cursor: null,
+    models: new Map(), charts: new Map(), layoutKey: '',
+    lastBytes: 0, lastAt: null,
+  };
+
+  // ---------- URL hash state (shareable, relative) ----------
+  function readHash() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    S.run = h.get('run') || null;
+    S.target = h.get('target') || null;
+    S.baseline = h.get('baseline') || '';
+    const b = parseInt(h.get('bucket') || '', 10);
+    if ([60, 300, 900].includes(b)) S.bucket = b;
+  }
+  function writeHash() {
+    const h = new URLSearchParams();
+    if (S.run) h.set('run', S.run);
+    if (S.target) h.set('target', S.target);
+    if (S.baseline) h.set('baseline', S.baseline);
+    h.set('bucket', String(S.bucket));
+    history.replaceState(null, '', '#' + h.toString());
+  }
+
+  // ---------- fetch ----------
+  async function api(path) {
+    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+    const body = await res.text();
+    S.lastBytes = body.length;
+    if (res.status === 401) throw new Error('unauthorized — open this page once as ./?token=<token>');
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' for ' + path);
+    return JSON.parse(body);
+  }
+  function viewParams(extra) {
+    const p = new URLSearchParams({ bucket_sec: String(S.bucket) });
+    if (S.target) p.set('target', S.target);
+    if (S.baseline) p.set('baseline', S.baseline);
+    for (const [k, v] of Object.entries(extra || {})) if (v != null) p.set(k, String(v));
+    return p.toString();
+  }
+
+  // ---------- formatting ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  function fmtTime(ms) {
+    const d = new Date(ms);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function fmtNum(v) {
+    if (v == null || Number.isNaN(v)) return '—';
+    const a = Math.abs(v);
+    if (a >= 1000) return v.toLocaleString('en-US', { maximumFractionDigits: 0 });
+    if (a >= 10) return v.toFixed(1);
+    return v.toFixed(3).replace(/\.?0+$/, '') || '0';
+  }
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  // ---------- generic diff merger ----------
+  /** Merge a ChartDelta into the stored model (pure function of the contract). */
+  function mergeDelta(model, delta) {
+    if (!model || delta.mode === 'full') return structuredClone(delta);
+    const out = { ...model, ...delta, series: model.series.map((s) => ({ ...s, data: s.data.slice() })) };
+    for (const ds of delta.series) {
+      const cur = out.series.find((s) => s.name === ds.name);
+      if (!cur) { out.series.push(structuredClone(ds)); continue; }
+      Object.assign(cur, { ...ds, data: cur.data });
+      if (ds.data.length === 0) continue;
+      const firstX = ds.data[0][0];
+      cur.data = cur.data.filter((p) => p[0] < firstX).concat(ds.data);
+    }
+    out.mark_lines = delta.mark_lines;
+    return out;
+  }
+  window.FrontierDash = { mergeDelta };
+
+  // ---------- generic panel renderer ----------
+  function buildOption(m) {
+    const isTime = m.x_axis.type === 'time';
+    let cats = null;
+    if (!isTime) {
+      const seen = [];
+      for (const s of m.series) for (const p of s.data) if (!seen.includes(String(p[0]))) seen.push(String(p[0]));
+      if (seen.every((c) => c !== '' && !Number.isNaN(Number(c)))) seen.sort((a, b) => Number(a) - Number(b));
+      cats = seen;
+    }
+    const nRight = m.y_axes.filter((a) => a.position === 'right').length;
+    const yAxis = m.y_axes.map((a, i) => ({
+      type: 'value', name: a.name, nameGap: 10, position: a.position, offset: a.offset || 0,
+      min: a.min, max: m.percent && i === 0 ? 100 : a.max, scale: a.min == null,
+      splitLine: { show: i === 0 }, alignTicks: false,
+    }));
+    const fill = parseFloat(TM.css('--tm-chart-fill-opacity')) || 0.2;
+    const series = m.series.map((s, i) => {
+      const base = {
+        name: s.name, type: s.type, yAxisIndex: Math.min(s.y_axis, yAxis.length - 1),
+        stack: s.stack || undefined, connectNulls: false, animation: false,
+        data: isTime ? s.data.map((p) => [p[0], p[1]].concat(p.slice(2)))
+          : cats.map((c) => { const p = s.data.find((q) => String(q[0]) === c); return p ? p[1] : null; }),
+      };
+      if (s.type === 'line') {
+        base.lineStyle = { type: s.style, width: s.area ? 1 : 1.6 };
+        base.showSymbol = !isTime;
+        base.symbol = i % 2 ? 'emptyRect' : 'rect';
+        base.symbolSize = 5;
+        if (s.area) base.areaStyle = { opacity: fill };
+      }
+      if (s.extra_dims && s.extra_dims.length) base.__extra = s.extra_dims;
+      return base;
+    });
+    // mark lines go on the first series bound to the matching y axis
+    for (const ml of m.mark_lines || []) {
+      const idx = ml.axis === 'x' ? 0 : Math.max(0, series.findIndex((s) => s.yAxisIndex === ml.y_axis));
+      const target = series[idx] || series[0];
+      if (!target) continue;
+      const t = TM.tone(ml.tone);
+      target.markLine = target.markLine || { symbol: 'none', animation: false, data: [] };
+      target.markLine.data.push({
+        [ml.axis === 'x' ? 'xAxis' : 'yAxis']: ml.value, name: ml.label,
+        lineStyle: { color: t.color, type: t.type, width: 1 },
+        label: ml.axis === 'x'
+          ? { show: false, formatter: ml.label }
+          : { show: true, position: 'insideEndTop', formatter: ml.label, color: t.color, fontFamily: TM.css('--tm-font-mono'), fontSize: 10 },
+        emphasis: { label: { show: true, formatter: ml.label } },
+      });
+    }
+    const extraOf = Object.fromEntries(m.series.map((s) => [s.name, s.extra_dims || []]));
+    return {
+      legend: { data: m.series.map((s) => s.name) },
+      grid: { right: 50 + Math.max(0, nRight - 1) * 56 },
+      tooltip: {
+        trigger: 'axis', confine: true,
+        formatter: (items) => {
+          if (!items.length) return '';
+          const head = isTime ? fmtTime(items[0].value[0]) : esc(m.x_axis.name + ' ' + items[0].axisValue);
+          const rows = items.filter((it) => (isTime ? it.value[1] : it.value) != null).map((it) => {
+            const v = isTime ? it.value[1] : it.value;
+            const ex = isTime ? (extraOf[it.seriesName] || []).map((d, k) => d + '=' + fmtNum(it.value[2 + k])).join(' ') : '';
+            return it.marker + esc(it.seriesName) + ': <b>' + fmtNum(v) + (m.percent && m.series[it.seriesIndex].y_axis === 0 ? '%' : '') + '</b>' + (ex ? ' <span style="opacity:.75">' + esc(ex) + '</span>' : '');
+          });
+          return '<div style="font-weight:600;margin-bottom:2px">' + head + '</div>' + rows.join('<br>');
+        },
+      },
+      xAxis: isTime ? { type: 'time' } : { type: 'category', data: cats, name: m.x_axis.name, nameLocation: 'end', nameGap: 4 },
+      yAxis,
+      dataZoom: isTime ? [{ type: 'inside', filterMode: 'none' }] : [],
+      series,
+    };
+  }
+
+  function render(id) {
+    const m = S.models.get(id), chart = S.charts.get(id);
+    if (!m || !chart) return;
+    chart.setOption(buildOption(m), { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] });
+  }
+
+  // ---------- layout: one panel per group, one cell per chart ----------
+  function buildLayout(charts) {
+    const key = charts.map((c) => c.group + ':' + c.id).join('|');
+    if (key === S.layoutKey) return;
+    for (const c of S.charts.values()) TM.dispose(c);
+    S.charts.clear();
+    const root = $('#panels');
+    root.replaceChildren();
+    const groups = [];
+    for (const c of charts) {
+      let g = groups.find((x) => x.name === c.group);
+      if (!g) groups.push((g = { name: c.group, charts: [] }));
+      g.charts.push(c);
+    }
+    for (const g of groups) {
+      const body = el('div', { class: 'tm-panel__body' });
+      const panel = el('section', { class: 'tm-panel' + (g.charts.length >= 2 ? ' tm-panel--wide' : '') },
+        el('header', { class: 'tm-panel__head' }, el('span', { text: g.charts[0].title }),
+          g.charts.length > 1 ? el('small', { text: g.charts.slice(1).map((c) => c.title).join(' · ') }) : null),
+        body);
+      for (const [i, c] of g.charts.entries()) {
+        const box = el('div', { class: 'tm-chart', 'data-chart': c.id });
+        const cell = el('div', { class: 'tm-cell' }, i > 0 ? el('div', { class: 'tm-cell__title', text: c.title }) : null, box);
+        body.append(cell);
+      }
+      root.append(panel);
+    }
+    // init after insertion so sizes are known
+    for (const box of root.querySelectorAll('[data-chart]')) S.charts.set(box.dataset.chart, TM.init(box));
+    S.layoutKey = key;
+  }
+
+  // ---------- KPI strip (generic list from backend) ----------
+  function renderKpis(kpis) {
+    const strip = $('#kpis');
+    strip.replaceChildren(...(kpis || []).map((k) => el('div', { class: 'tm-kpi', 'data-tone': k.tone, 'data-key': k.key },
+      el('div', { class: 'tm-label', text: k.label }),
+      el('div', { class: 'tm-kpi__value' }, el('span', { class: 'tm-mark', 'aria-hidden': 'true' }), k.value),
+      el('div', { class: 'tm-kpi__sub', text: k.sub, title: k.sub }))));
+  }
+
+  function setStatus(text, isError) {
+    const s = $('#status');
+    s.textContent = text;
+    s.style.color = isError ? 'var(--tm-danger)' : '';
+  }
+
+  // ---------- data flow ----------
+  async function loadRuns() {
+    const d = await api('./api/runs');
+    S.runs = d.runs;
+    if (!S.runs.length) throw new Error('no runs ingested yet');
+    if (!S.runs.find((r) => r.id === S.run)) S.run = S.runs[0].id;
+    fillSelect($('#run'), S.runs.map((r) => [r.id, r.label]), S.run);
+    fillSelect($('#baseline'), [['', '— none —']].concat(S.runs.filter((r) => r.id !== S.run).map((r) => [r.id, r.label])), S.baseline);
+    const run = S.runs.find((r) => r.id === S.run);
+    if (!run.targets.includes(S.target)) S.target = run.active_target || run.targets[0] || null;
+    fillSelect($('#target'), run.targets.map((t) => [t, t]), S.target);
+  }
+
+  function fillSelect(sel, opts, value) {
+    sel.replaceChildren(...opts.map(([v, label]) => el('option', { value: v, text: label })));
+    sel.value = value == null ? '' : value;
+  }
+
+  async function snapshot() {
+    setStatus('loading…');
+    const d = await api('./api/runs/' + encodeURIComponent(S.run) + '/snapshot?' + viewParams());
+    S.target = d.target_id; S.gen = d.gen; S.rev = d.data_rev; S.cursor = d.cursor;
+    writeHash();
+    buildLayout(d.charts);
+    S.models.clear();
+    for (const c of d.charts) { S.models.set(c.id, c); render(c.id); }
+    renderKpis(d.kpis);
+    S.lastAt = new Date();
+    setStatus('snapshot ' + (S.lastBytes / 1024).toFixed(1) + ' KB · rev ' + S.rev + ' · ' + fmtTime(S.lastAt.getTime()));
+  }
+
+  async function diff() {
+    const d = await api('./api/runs/' + encodeURIComponent(S.run) + '/diff?' + viewParams({
+      gen: S.gen, since_rev: S.rev, since_bucket_ts: S.cursor && S.cursor.last_bucket_ts,
+    }));
+    if (d.reset) return snapshot();
+    S.lastAt = new Date();
+    if (d.unchanged) {
+      setStatus('idle diff ' + S.lastBytes + ' B · rev ' + S.rev + ' · ' + fmtTime(S.lastAt.getTime()));
+      return;
+    }
+    S.rev = d.data_rev; S.cursor = d.cursor;
+    for (const c of d.charts) { S.models.set(c.id, mergeDelta(S.models.get(c.id), c)); }
+    if (d.charts.some((c) => !S.charts.has(c.id))) buildLayout([...S.models.values()]);
+    for (const c of d.charts) render(c.id);
+    renderKpis(d.kpis);
+    setStatus('diff ' + (S.lastBytes / 1024).toFixed(1) + ' KB · rev ' + S.rev + ' · ' + fmtTime(S.lastAt.getTime()));
+  }
+
+  async function guarded(fn) {
+    try { await fn(); } catch (e) { setStatus(String(e.message || e), true); }
+  }
+
+  // ---------- controls ----------
+  function setTheme(t) {
+    document.documentElement.classList.add('tm-theme-switching');
+    document.documentElement.dataset.tmTheme = t;
+    localStorage.setItem('fdash.theme', t);
+    S.theme = t;
+    for (const b of document.querySelectorAll('#theme button')) b.setAttribute('aria-pressed', String(b.dataset.v === t));
+    TM.refresh();
+    for (const id of S.models.keys()) render(id);
+    requestAnimationFrame(() => document.documentElement.classList.remove('tm-theme-switching'));
+  }
+
+  function bindSeg(id, current, onPick) {
+    const seg = $(id);
+    for (const b of seg.querySelectorAll('button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.v === String(current)));
+      b.addEventListener('click', () => {
+        for (const o of seg.querySelectorAll('button')) o.setAttribute('aria-pressed', String(o === b));
+        onPick(b.dataset.v);
+      });
+    }
+  }
+
+  function tick() {
+    if (!S.paused) {
+      S.countdown -= 1;
+      if (S.countdown <= 0) { S.countdown = DIFF_EVERY_SEC; guarded(diff); }
+    }
+    $('#countdown').textContent = S.paused ? 'paused' : 'diff in ' + pad(S.countdown) + 's';
+  }
+
+  async function start() {
+    readHash();
+    document.documentElement.dataset.tmTheme = S.theme;
+    bindSeg('#theme', S.theme, setTheme);
+    bindSeg('#bucket', S.bucket, (v) => { S.bucket = parseInt(v, 10); guarded(snapshot); });
+    $('#run').addEventListener('change', (e) => { S.run = e.target.value; S.target = null; guarded(async () => { await loadRuns(); await snapshot(); }); });
+    $('#baseline').addEventListener('change', (e) => { S.baseline = e.target.value; guarded(snapshot); });
+    $('#target').addEventListener('change', (e) => { S.target = e.target.value; guarded(snapshot); });
+    $('#pause').addEventListener('click', (e) => {
+      S.paused = !S.paused;
+      e.currentTarget.setAttribute('aria-pressed', String(S.paused));
+      tick();
+    });
+    $('#refresh').addEventListener('click', () => { S.countdown = DIFF_EVERY_SEC; guarded(diff); });
+    TM.register();
+    await guarded(async () => { await loadRuns(); await snapshot(); });
+    setInterval(tick, 1000);
+  }
+
+  document.addEventListener('DOMContentLoaded', start);
+})();
