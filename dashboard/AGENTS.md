@@ -19,7 +19,7 @@ Built on **Laravel Rust** (`laravel-rust` 0.2, Axum + Tokio) with a static, fram
 | `src/services/read_model.rs` | Targets, KPIs, cursors. |
 | `src/charts/` | **Chart registry**: one module per chart + shared SQL helpers (`sql.rs`). |
 | `database/migrations/` | sqlx migrations (embedded at compile time). |
-| `assets/` | Embedded static files: `index.html`, `css/mechanics.css`, `js/theme.js`, `js/app.js`, `vendor/echarts.min.js`. |
+| `assets/` | Embedded static files: `index.html`, `css/mechanics.css`, `js/theme.js`, `js/select.js`, `js/app.js`, `vendor/echarts.min.js`. |
 | `tests/` | Integration tests with synthetic fixtures (`tests/common`). |
 
 ## Verify before every commit
@@ -27,7 +27,7 @@ Built on **Laravel Rust** (`laravel-rust` 0.2, Axum + Tokio) with a static, fram
 ```sh
 cargo build --release          # must finish with 0 warnings
 cargo test                     # all green
-node --check assets/js/app.js && node --check assets/js/theme.js
+node --check assets/js/app.js && node --check assets/js/theme.js && node --check assets/js/select.js
 # Portability: must print nothing (first-party code only; vendored echarts excluded)
 rg -l -i '/home/|exp-kg3|kg3_f2_r12|localhost:8787|/tmp/exp' src assets database --glob '!assets/vendor/**'
 ```
@@ -105,4 +105,7 @@ rg -l -i '/home/|exp-kg3|kg3_f2_r12|localhost:8787|/tmp/exp' src assets database
 - The frontend follows *The Mechanics* design system (2px ink frames, 0 radius panels, 2px radius
   controls, mono numerals, color only for deviations). Theme tokens live in `assets/css/mechanics.css`;
   ECharts reads them at runtime through `assets/js/theme.js`.
+- Selects: never style the native option popup. `js/select.js` (`TMSelect.enhance`) renders a
+  Mechanics listbox; the hidden native `<select>` stays the source of truth (`.value`, `change`).
+  After setting `.value` from code, call `TMSelect.sync(select)`.
 - SQLite is a cache: deleting the DB file is always safe; it is rebuilt from the JSONL files.

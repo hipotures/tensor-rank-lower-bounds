@@ -12,14 +12,15 @@
   </script>
   <script defer src="./vendor/frontier-dash/vendor/echarts.min.js"></script>
   <script defer src="./vendor/frontier-dash/js/theme.js"></script>
+  <script defer src="./vendor/frontier-dash/js/select.js"></script>
   <script defer src="./vendor/frontier-dash/js/app.js"></script>
 </head>
 <body>
   <header class="tm-topbar">
     <span class="tm-brand">frontier-dash</span>
-    <label class="tm-field"><span class="tm-label">Run</span><select id="run" class="tm-select"></select></label>
-    <label class="tm-field"><span class="tm-label">Baseline</span><select id="baseline" class="tm-select"></select></label>
-    <label class="tm-field"><span class="tm-label">Target</span><select id="target" class="tm-select"></select></label>
+    <span class="tm-field"><span class="tm-label" id="run-label">Run</span><select id="run" class="tm-select" aria-labelledby="run-label"></select></span>
+    <span class="tm-field"><span class="tm-label" id="baseline-label">Baseline</span><select id="baseline" class="tm-select" aria-labelledby="baseline-label"></select></span>
+    <span class="tm-field"><span class="tm-label" id="target-label">Target</span><select id="target" class="tm-select" aria-labelledby="target-label"></select></span>
     <span class="tm-field"><span class="tm-label">Bucket</span>
       <span id="bucket" class="tm-seg" role="group" aria-label="Bucket size">
         <button type="button" data-v="60">1m</button><button type="button" data-v="300">5m</button><button type="button" data-v="900">15m</button>

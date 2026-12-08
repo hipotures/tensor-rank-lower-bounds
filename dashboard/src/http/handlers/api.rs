@@ -53,8 +53,10 @@ async fn runs_inner(state: &AppState) -> anyhow::Result<Value> {
         sqlx::query_as("SELECT id, label, last_seen_ts, generation, data_rev FROM runs ORDER BY id")
             .fetch_all(&state.pool)
             .await?;
+    // Only runs that are configured/discovered right now (the cache may hold older ones).
+    let watched: Vec<String> = state.settings.discover_runs().into_iter().map(|r| r.id).collect();
     let mut out = Vec::new();
-    for (id, label, last_seen, generation, data_rev) in rows {
+    for (id, label, last_seen, generation, data_rev) in rows.into_iter().filter(|r| watched.contains(&r.0)) {
         let targets = read_model::targets(&state.pool, &id).await?;
         let active = read_model::default_target(&state.pool, &id).await?;
         let kpis = match &active {

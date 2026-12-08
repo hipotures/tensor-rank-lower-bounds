@@ -112,5 +112,10 @@ async fn runs_root_discovers_new_runs_without_restart() {
     std::fs::write(b.join("state.json"), "{}").unwrap();
     let ids: Vec<String> = settings.discover_runs().into_iter().map(|r| r.id).collect();
     assert_eq!(ids, vec!["run_a", "run_b"]);
+
+    // An explicit `--run` label for a directory under runs_root wins; no duplicate entry.
+    settings.runs = vec![app::settings::RunSource { id: "active".into(), path: root.join("run_a/../run_a") }];
+    let ids: Vec<String> = settings.discover_runs().into_iter().map(|r| r.id).collect();
+    assert_eq!(ids, vec!["active", "run_b"]);
     let _ = std::fs::remove_dir_all(&root);
 }

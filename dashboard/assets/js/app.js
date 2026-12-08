@@ -236,6 +236,7 @@
   function fillSelect(sel, opts, value) {
     sel.replaceChildren(...opts.map(([v, label]) => el('option', { value: v, text: label })));
     sel.value = value == null ? '' : value;
+    TMSelect.sync(sel);
   }
 
   async function snapshot() {
@@ -307,6 +308,7 @@
   async function start() {
     readHash();
     document.documentElement.dataset.tmTheme = S.theme;
+    for (const sel of document.querySelectorAll('select.tm-select')) TMSelect.enhance(sel);
     bindSeg('#theme', S.theme, setTheme);
     bindSeg('#bucket', S.bucket, (v) => { S.bucket = parseInt(v, 10); guarded(snapshot); });
     $('#run').addEventListener('change', (e) => { S.run = e.target.value; S.target = null; guarded(async () => { await loadRuns(); await snapshot(); }); });

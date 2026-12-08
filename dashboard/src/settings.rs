@@ -152,12 +152,21 @@ impl Settings {
                     let name = p.file_name()?.to_string_lossy().to_string();
                     Some(RunSource { id: sanitize_id(&name), path: p })
                 })
-                .filter(|r| !out.iter().any(|o| o.id == r.id))
+                // Skip ids already taken and directories already watched under another
+                // label (e.g. `--run active=<dir>` plus `--runs-root` containing `<dir>`).
+                .filter(|r| !out.iter().any(|o| o.id == r.id || same_dir(&o.path, &r.path)))
                 .collect();
             found.sort_by(|a, b| a.id.cmp(&b.id));
             out.extend(found);
         }
         out
+    }
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
     }
 }
 
