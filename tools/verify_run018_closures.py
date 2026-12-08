@@ -22,11 +22,13 @@ Independent zero-trust end-to-end verification of Run 018 (Overnight Frontier Ca
        - Independently replays 4 retained .lrat.zst proofs via lrat-check and re-solves 4 Run-018 kissat-4.0.4-unsat leaves via kissat --unsat -> drat-trim -L -> lrat-check.
 
 Writes JSON receipt to runs/2026-12-07-overnight-frontier-campaign-part3/run018_verification.json.
+
+Proof-replay helpers are shared with the generic single-target verifier
+`tools/verify_target_closure.py` (use that one for new runs, e.g. Rust frontier-orch runs).
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import subprocess
@@ -34,7 +36,6 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
@@ -49,15 +50,20 @@ from sat_tensor_rank import (
     build_orbit_branch_specs,
     build_orbit_branch_specs_from_gens,
     discover_small_tensor_auts,
-    encode_f2_rank,
-    encode_f3_rank,
     permute_tensor,
 )
 from peeling import apply_verified_lossy_chain
 from structured_tensors import build_structured_tensor, concise_reduction
+from verify_target_closure import (  # shared proof-replay helpers
+    HEX64_RE,
+    load_jsonl_map,
+    replay_fresh_cadical,
+    replay_fresh_kissat,
+    replay_retained_lrat,
+    verify_zst_files,
+    write_cnf_for_node,
+)
 
-KISSAT_BIN = REPO_ROOT / "work/bin/kissat"
-DRAT_TRIM_BIN = REPO_ROOT / "work/bin/drat-trim"
 
 RUN_DIR = REPO_ROOT / "runs/2026-12-07-overnight-frontier-campaign"
 OUT_DIR = REPO_ROOT / "runs/2026-12-07-overnight-frontier-campaign-part3"
@@ -66,44 +72,6 @@ RUN010_CKPT = REPO_ROOT / "runs/2026-12-06-final-surgical-closers/results/run010
 RUN009_P2C = REPO_ROOT / "runs/2026-12-06-checkpoint-closers-f2-f3/results/phase2c_surgical_results.json"
 RUN009_P1 = REPO_ROOT / "runs/2026-12-06-checkpoint-closers-f2-f3/results/phase1_screening_and_seed.json"
 
-HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            b = f.read(1 << 20)
-            if not b:
-                break
-            h.update(b)
-    return h.hexdigest()
-
-
-def verify_zst_file(args: Tuple[str, str]) -> Tuple[str, bool, str]:
-    path_str, expected_sha = args
-    p = Path(path_str)
-    if not p.exists():
-        return path_str, False, "missing"
-    actual_sha = sha256_file(p)
-    if expected_sha and actual_sha != expected_sha:
-        return path_str, False, f"sha256_mismatch:{actual_sha[:12]}!={expected_sha[:12]}"
-    r = subprocess.run(["zstd", "-t", "-q", str(p)], capture_output=True, text=True)
-    if r.returncode != 0:
-        return path_str, False, f"zstd_test_failed:{r.stderr.strip()[:80]}"
-    return path_str, True, "ok"
-
-
-def load_jsonl_map(path: Path, key_field: str) -> Dict[str, Dict[str, Any]]:
-    out: Dict[str, Dict[str, Any]] = {}
-    if not path.exists():
-        return out
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        rec = json.loads(line)
-        out[rec[key_field]] = rec
-    return out
 
 
 def verify_retained_zsts(
@@ -117,18 +85,7 @@ def verify_retained_zsts(
         tag = zf.name[:-len(".lrat.zst")]
         assert tag in ver_records, f"{target_id}: orphan .lrat.zst not in verified log: {zf.name}"
         jobs.append((str(zf), ver_records[tag].get("lrat_zst_sha256", "")))
-
-    n_ok = 0
-    failures: List[Tuple[str, str]] = []
-    if jobs:
-        with ProcessPoolExecutor(max_workers=16) as ex:
-            futs = [ex.submit(verify_zst_file, job) for job in jobs]
-            for fut in as_completed(futs):
-                path_s, ok, msg = fut.result()
-                if ok:
-                    n_ok += 1
-                else:
-                    failures.append((path_s, msg))
+    n_ok, failures = verify_zst_files(jobs)
     assert not failures, f"{target_id}: zstd/sha256 failures: {failures[:5]}"
     total_bytes = sum(f.stat().st_size for f in zst_files)
     return {
@@ -137,174 +94,6 @@ def verify_retained_zsts(
         "all_passed_zstd_t_and_sha256": (n_ok == len(zst_files)),
         "retained_zst_gb": round(total_bytes / (1024 ** 3), 4),
     }
-
-
-def write_cnf_for_node(
-    q: int,
-    Tc: Any,
-    core_rank: int,
-    mp: Tuple[int, int, int],
-    sp: Dict[str, Any],
-    clits: List[int],
-    is_ref: bool,
-    rcubes: List[List[int]],
-    cnf_path: Path,
-    assume_minimal: bool = True,
-) -> None:
-    lex_start = 1 if (sp.get("fixed_A0") is not None or sp.get("fixed_B0") is not None) else 0
-    enc_fn = encode_f2_rank if q == 2 else encode_f3_rank
-    enc = enc_fn(
-        Tc,
-        core_rank,
-        assume_minimal=assume_minimal,
-        fixed_A0=sp.get("fixed_A0"),
-        fixed_B0=sp.get("fixed_B0"),
-        forbidden_A_vecs=sp.get("forbidden_A_vecs") or [],
-        forbidden_B_vecs=sp.get("forbidden_B_vecs") or [],
-        lex_start_col=lex_start,
-        mode_perm=mp,
-    )
-    for lit in clits:
-        enc.cnf.add(lit)
-    if is_ref:
-        for c in rcubes:
-            enc.cnf.add(*[-lit for lit in c])
-    enc.cnf.write_dimacs(cnf_path)
-
-
-def replay_retained_lrat(
-    q: int,
-    Tc: Any,
-    core_rank: int,
-    mp: Tuple[int, int, int],
-    specs: List[Dict[str, Any]],
-    node_lits: Dict[str, Tuple[int, List[int], bool, List[List[int]], bool]],
-    ver_records: Dict[str, Dict[str, Any]],
-    sample_files: List[Path],
-    prefix: str,
-) -> List[Dict[str, Any]]:
-    results: List[Dict[str, Any]] = []
-    with tempfile.TemporaryDirectory(prefix=prefix) as td:
-        tdp = Path(td)
-        for zf in sample_files:
-            tag = zf.name[:-len(".lrat.zst")]
-            bid, clits, is_ref, rcubes, am = node_lits[tag]
-            cnf_p = tdp / f"{tag}.cnf"
-            lrat_p = tdp / f"{tag}.lrat"
-            write_cnf_for_node(q, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p, assume_minimal=am)
-            subprocess.run(["zstd", "-d", "-f", "-q", str(zf), "-o", str(lrat_p)], check=True)
-            raw_sha = sha256_file(lrat_p)
-            expected_raw = ver_records[tag]["raw_lrat_sha256"]
-            assert raw_sha == expected_raw, f"Raw SHA mismatch on {tag}!"
-            chk = subprocess.run([str(LRAT_CHECK_BIN), str(cnf_p), str(lrat_p)], capture_output=True, text=True)
-            assert chk.returncode == 0 and "VERIFIED" in (chk.stdout + chk.stderr), f"lrat-check FAILED on {tag}"
-            results.append({
-                "branch_tag": tag,
-                "branch_id": bid,
-                "is_refutation": is_ref,
-                "recorded_solver": ver_records[tag].get("solver", "cadical"),
-                "raw_sha256_match": True,
-                "lrat_check_verified": True,
-            })
-            cnf_p.unlink(missing_ok=True)
-            lrat_p.unlink(missing_ok=True)
-    return results
-
-
-def replay_fresh_kissat(
-    Tc: Any,
-    core_rank: int,
-    mp: Tuple[int, int, int],
-    specs: List[Dict[str, Any]],
-    node_lits: Dict[str, Tuple[int, List[int], bool, List[List[int]], bool]],
-    ver_records: Dict[str, Dict[str, Any]],
-    sample_tags: List[str],
-    prefix: str,
-) -> List[Dict[str, Any]]:
-    results: List[Dict[str, Any]] = []
-    with tempfile.TemporaryDirectory(prefix=prefix) as td:
-        tdp = Path(td)
-        for tag in sample_tags:
-            bid, clits, is_ref, rcubes, am = node_lits[tag]
-            cnf_p = tdp / f"{tag}.cnf"
-            drat_p = tdp / f"{tag}.drat"
-            lrat_p = tdp / f"{tag}.lrat"
-            write_cnf_for_node(2, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p, assume_minimal=am)
-            t0 = time.time()
-            ks = subprocess.run(
-                [str(KISSAT_BIN), "--unsat", "-q", str(cnf_p), str(drat_p)],
-                capture_output=True, text=True, timeout=120,
-            )
-            assert ks.returncode == 20, f"kissat rc={ks.returncode} on {tag}"
-            dt = subprocess.run(
-                [str(DRAT_TRIM_BIN), str(cnf_p), str(drat_p), "-L", str(lrat_p)],
-                capture_output=True, text=True, timeout=180,
-            )
-            assert dt.returncode == 0 and "VERIFIED" in (dt.stdout + dt.stderr), f"drat-trim failed on {tag}"
-            chk = subprocess.run(
-                [str(LRAT_CHECK_BIN), str(cnf_p), str(lrat_p)],
-                capture_output=True, text=True, timeout=120,
-            )
-            assert chk.returncode == 0 and "VERIFIED" in (chk.stdout + chk.stderr), f"lrat-check failed on {tag}"
-            elapsed = round(time.time() - t0, 2)
-            results.append({
-                "branch_tag": tag,
-                "branch_id": bid,
-                "is_refutation": is_ref,
-                "recorded_solver": ver_records[tag].get("solver", "unknown"),
-                "kissat_rc": 20,
-                "drat_trim_verified": True,
-                "lrat_check_verified": True,
-                "replay_sec": elapsed,
-            })
-            for p in (cnf_p, drat_p, lrat_p):
-                p.unlink(missing_ok=True)
-    return results
-
-
-def replay_fresh_cadical(
-    q: int,
-    Tc: Any,
-    core_rank: int,
-    mp: Tuple[int, int, int],
-    specs: List[Dict[str, Any]],
-    node_lits: Dict[str, Tuple[int, List[int], bool, List[List[int]], bool]],
-    ver_records: Dict[str, Dict[str, Any]],
-    sample_tags: List[str],
-    prefix: str,
-) -> List[Dict[str, Any]]:
-    results: List[Dict[str, Any]] = []
-    with tempfile.TemporaryDirectory(prefix=prefix) as td:
-        tdp = Path(td)
-        for tag in sample_tags:
-            bid, clits, is_ref, rcubes, am = node_lits[tag]
-            cnf_p = tdp / f"{tag}.cnf"
-            lrat_p = tdp / f"{tag}.lrat"
-            write_cnf_for_node(q, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p, assume_minimal=am)
-            t0 = time.time()
-            ca = subprocess.run(
-                [str(CADICAL_BIN), "--unsat", "--lrat", "--no-binary", "-q", str(cnf_p), str(lrat_p)],
-                capture_output=True, text=True, timeout=120,
-            )
-            assert ca.returncode == 20, f"cadical rc={ca.returncode} on {tag}"
-            chk = subprocess.run(
-                [str(LRAT_CHECK_BIN), str(cnf_p), str(lrat_p)],
-                capture_output=True, text=True, timeout=120,
-            )
-            assert chk.returncode == 0 and "VERIFIED" in (chk.stdout + chk.stderr), f"lrat-check failed on {tag}"
-            elapsed = round(time.time() - t0, 2)
-            results.append({
-                "branch_tag": tag,
-                "branch_id": bid,
-                "is_refutation": is_ref,
-                "recorded_solver": ver_records[tag].get("solver", "unknown"),
-                "cadical_rc": 20,
-                "lrat_check_verified": True,
-                "replay_sec": elapsed,
-            })
-            for p in (cnf_p, lrat_p):
-                p.unlink(missing_ok=True)
-    return results
 
 
 def main() -> int:
