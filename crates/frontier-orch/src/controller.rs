@@ -897,16 +897,19 @@ impl TargetControllerState {
             .take(3)
             .map(|&(j, _)| FEATURE_NAMES.get(j).copied().unwrap_or("?").to_string())
             .collect();
+        // Log every feature with non-zero (rounded) importance, sorted descending, so dead
+        // features can be audited; zero-gain features are only counted.
         let top_feats_with_gain: Vec<(String, f64)> = feat_ranks
             .iter()
-            .take(8)
             .map(|&(j, g)| {
                 (
                     FEATURE_NAMES.get(j).copied().unwrap_or("?").to_string(),
                     (g * 10000.0).round() / 10000.0,
                 )
             })
+            .filter(|(_, g)| *g > 0.0)
             .collect();
+        let n_zero_gain_features = feat_ranks.len() - top_feats_with_gain.len();
 
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.base_cost_model = Some(base_reg);
@@ -953,6 +956,7 @@ impl TargetControllerState {
             "val_reg_mae": (val_mae * 10000.0).round() / 10000.0,
             "val_tail_auc": (val_tail_auc * 10000.0).round() / 10000.0,
             "top_features": top_feats_with_gain,
+            "n_zero_gain_features": n_zero_gain_features,
             "n_arm_delta_models": self.arm_delta_models.len(),
             "has_tail_clf": self.tail_clf.is_some(),
             "has_recube_clf": self.recube_clf.is_some(),

@@ -114,6 +114,7 @@ async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
     let tf = chart("refit_features");
     assert_eq!(tf["horizontal"], true);
     assert_eq!(tf["series"][0]["data"][0][0], "f1");
+    assert_eq!(tf["notes"][0], "top 2 features (producer logs no more)");
     // auto bucket when bucket_sec is omitted (short fixture -> 1 min)
     let (auto, _) = get_json(&router, "/api/runs/demo/snapshot").await;
     assert_eq!(auto["bucket_sec"], 60);
