@@ -404,3 +404,19 @@ pub async fn ebf_fallback(pool: &SqlitePool, run: &str, tid: &str, b: i64, windo
     }
     Ok(out)
 }
+
+/// Downtime intervals `(last_status_before, first_status_after)` in epoch seconds:
+/// gaps between consecutive status snapshots of a run longer than `min_gap_sec`
+/// (the orchestrator was stopped, the host rebooted, ...).
+pub async fn status_gaps(pool: &SqlitePool, run: &str, min_gap_sec: i64) -> Result<Vec<(i64, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT prev, ts FROM (
+            SELECT ts_epoch AS ts, LAG(ts_epoch) OVER (ORDER BY ts_epoch) AS prev
+            FROM status_snapshots WHERE run_id = ?1)
+         WHERE prev IS NOT NULL AND ts - prev > ?2 ORDER BY ts",
+    )
+    .bind(run)
+    .bind(min_gap_sec)
+    .fetch_all(pool)
+    .await?)
+}

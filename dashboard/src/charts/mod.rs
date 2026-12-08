@@ -320,6 +320,44 @@ impl ChartDelta {
             .map(|ms| ms / 1000);
     }
 
+    /// Break time-series lines across downtime: between two consecutive points that
+    /// straddle a gap `(start, end)` (epoch seconds), insert a `null` point so the
+    /// frontend (`connectNulls: false`) draws an empty stretch instead of a straight
+    /// segment. The null sits mid-gap, i.e. after the last pre-gap point, so a tail
+    /// diff taken from the client's pre-gap cursor still carries it.
+    pub fn break_gaps(&mut self, gaps: &[(i64, i64)], bucket_sec: i64) {
+        if !self.x_axis.is_time() || gaps.is_empty() {
+            return;
+        }
+        let b = bucket_sec.max(1);
+        let gaps_ms: Vec<(i64, i64)> = gaps
+            .iter()
+            .map(|(s, e)| (s.div_euclid(b) * b * 1000, e.div_euclid(b) * b * 1000))
+            .filter(|(s, e)| e > s)
+            .collect();
+        // Baseline series come from another run on a shifted clock: leave them intact.
+        for s in self.series.iter_mut().filter(|s| s.kind == "line" && !s.name.starts_with("baseline ")) {
+            let width = 2 + s.extra_dims.len();
+            let mut out: Vec<Vec<Value>> = Vec::with_capacity(s.data.len() + gaps_ms.len());
+            let mut prev: Option<i64> = None;
+            for p in s.data.drain(..) {
+                let x = p.first().and_then(Value::as_i64);
+                if let (Some(a), Some(c)) = (prev, x) {
+                    for (gs, ge) in &gaps_ms {
+                        if a <= *gs && c >= *ge {
+                            let mut hole = vec![json!((gs + ge) / 2)];
+                            hole.resize(width, Value::Null);
+                            out.push(hole);
+                        }
+                    }
+                }
+                prev = x.or(prev);
+                out.push(p);
+            }
+            s.data = out;
+        }
+    }
+
     /// Keep only points at or after `from_sec` (time charts) and mark as a tail update.
     pub fn into_tail(mut self, from_sec: i64) -> Self {
         if !self.x_axis.is_time() {
@@ -336,10 +374,16 @@ impl ChartDelta {
 
 /// Run every registered chart (full state).
 pub async fn snapshot_all(pool: &SqlitePool, q: &ChartQuery, data_rev: i64) -> Vec<ChartDelta> {
+    // Downtime = no status snapshot for 3 buckets (at least 5 minutes).
+    let gaps = sql::status_gaps(pool, &q.run_id, (3 * q.bucket_sec).max(300)).await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "status gap query failed");
+        Vec::new()
+    });
     let mut out = Vec::new();
     for spec in registry() {
         match spec.query(pool, q).await {
             Ok(mut d) => {
+                d.break_gaps(&gaps, q.bucket_sec);
                 d.data_rev = data_rev;
                 d.compute_cursor();
                 out.push(d);

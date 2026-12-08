@@ -262,3 +262,50 @@ async fn empty_or_missing_runs_root_is_reported_and_recovers() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[tokio::test]
+async fn downtime_breaks_lines_and_diff_carries_the_hole() {
+    let dir = tmp_dir("gap");
+    for k in 0..5 {
+        write_minute(&dir, k);
+    }
+    write_state(&dir);
+    let st = state_for(&dir, "gap", None).await;
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let router = app::server::router(st.clone()).await.unwrap();
+    let (snap1, _) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+    let charts1 = snap1["charts"].as_array().unwrap().clone();
+    let (gen1, rev1) = (snap1["gen"].as_i64().unwrap(), snap1["data_rev"].as_i64().unwrap());
+    let since = snap1["cursor"]["last_bucket_ts"].as_i64().unwrap();
+    let nulls = |c: &Value| -> usize {
+        c["series"].as_array().unwrap().iter().filter(|s| s["type"] == "line")
+            .flat_map(|s| s["data"].as_array().unwrap().iter()).filter(|p| p[1].is_null()).count()
+    };
+    let cpu1 = charts1.iter().find(|c| c["id"] == "cpu_pipeline").unwrap();
+    assert_eq!(nulls(cpu1), 0, "no downtime yet");
+
+    // The run stops for 15 minutes (no status lines), then resumes.
+    for k in 20..23 {
+        write_minute(&dir, k);
+    }
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let (delta, _) =
+        get_json(&router, &format!("/api/runs/demo/diff?bucket_sec=60&gen={gen1}&since_rev={rev1}&since_bucket_ts={since}")).await;
+    let (fresh, _) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+    let fresh_charts = fresh["charts"].as_array().unwrap();
+
+    let cpu = fresh_charts.iter().find(|c| c["id"] == "cpu_pipeline").unwrap();
+    let eff = cpu["series"].as_array().unwrap().iter().find(|s| s["name"] == "eff_par").unwrap();
+    let data = eff["data"].as_array().unwrap();
+    let hole = data.iter().position(|p| p[1].is_null()).expect("eff_par must have a hole across the downtime");
+    let (before, at, after) = (data[hole - 1][0].as_i64().unwrap(), data[hole][0].as_i64().unwrap(), data[hole + 1][0].as_i64().unwrap());
+    assert!(before < at && at < after && after - before >= 15 * 60_000, "{before} {at} {after}");
+
+    for fc in fresh_charts {
+        let id = &fc["id"];
+        let old = charts1.iter().find(|c| &c["id"] == id).unwrap();
+        let d = delta["charts"].as_array().unwrap().iter().find(|c| &c["id"] == id).unwrap();
+        assert_eq!(comparable(&merge(old, d)), comparable(fc), "chart {id}: snapshot+diff != fresh snapshot");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
