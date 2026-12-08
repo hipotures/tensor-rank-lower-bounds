@@ -1,0 +1,41 @@
+{
+  "handoff": "Run 018 (Python) -> Run 019 (Rust frontier-orch)",
+  "target": "kt4_d1_f2_r11",
+  "created_utc": "2026-12-08T08:57:05Z",
+  "source_state": "runs/2026-12-07-overnight-frontier-campaign/state.json",
+  "source_state_sha256": "e761ed20f2a47f54dc7c765ecd16ed5d49a0b8a2c18a654a0c3fff01ff6d6c4c",
+  "run018": {
+    "verified": 2643,
+    "recube_trees": 723,
+    "pending_specs": 3216,
+    "hard_timeout_specs": 1
+  },
+  "run019_initial": {
+    "verified": 2643,
+    "pending_specs": 3217,
+    "hard_timeout_specs": 0,
+    "requeued_hard_timeout_tags": [
+      "kt4_d1_f2_r11_b009_R1_c007_R2_c001_R3_c007_R4_c003_R5_c006"
+    ]
+  },
+  "lrat_archives": {
+    "source_dir": "work/overnight_frontier_lrat/kt4_d1_f2_r11",
+    "dest_dir": "work/run019_lrat/kt4_d1_f2_r11",
+    "files": 723,
+    "bytes": 18679651
+  },
+  "files": {
+    "verified_kt4_d1_f2_r11.jsonl": {
+      "source": "runs/2026-12-07-overnight-frontier-campaign/verified_kt4_d1_f2_r11.jsonl",
+      "sha256": "000cbe30f0c8e95faf44122a4518831befd4d6e4b16a3ab5fc8d54fbd8ad142e"
+    },
+    "recube_trees_kt4_d1_f2_r11.jsonl": {
+      "source": "runs/2026-12-07-overnight-frontier-campaign/recube_trees_kt4_d1_f2_r11.jsonl",
+      "sha256": "7df3cf325ebbc62a183b3d1b30af553c4238cd7f41b32f84b174491a6c6d52e4"
+    },
+    "target_specs_cache/kt4_d1_f2_r11.json": {
+      "source": "runs/2026-12-07-overnight-frontier-campaign/target_specs_cache/kt4_d1_f2_r11.json",
+      "sha256": "8b48d93b1f12efae291d2d846f41f05ba87ac69d5181d2f57135553bd9f9d97c"
+    }
+  }
+}
