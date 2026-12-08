@@ -29,7 +29,7 @@ mod types;
 use clap::{Parser, Subcommand, ValueEnum};
 use controller::RecubeDepthPolicy;
 use std::path::PathBuf;
-use types::ControllerMode;
+use types::{ControllerMode, CuberMode};
 
 #[derive(Clone, Copy, ValueEnum)]
 enum CliControllerMode {
@@ -44,6 +44,23 @@ impl From<CliControllerMode> for ControllerMode {
             CliControllerMode::Off => ControllerMode::Off,
             CliControllerMode::Shadow => ControllerMode::Shadow,
             CliControllerMode::Active => ControllerMode::Active,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliCuberMode {
+    Auto,
+    FactorLookahead,
+    MarchCu,
+}
+
+impl From<CliCuberMode> for CuberMode {
+    fn from(m: CliCuberMode) -> Self {
+        match m {
+            CliCuberMode::Auto => CuberMode::Auto,
+            CliCuberMode::FactorLookahead => CuberMode::FactorLookahead,
+            CliCuberMode::MarchCu => CuberMode::MarchCu,
         }
     }
 }
@@ -163,9 +180,12 @@ enum Commands {
         /// Rolling cap on retained .lrat.zst archive footprint in GB (0 = unlimited)
         #[arg(long, default_value_t = 16.0)]
         max_lrat_archive_gb: f64,
-        /// Baseline solver backend: auto (kissat-unsat on F2, cadical-unsat on F3), cadical, cadical-unsat, or kissat-unsat
+        /// Baseline solver backend: auto (kissat-unsat-smallproof on F2, cadical-unsat on F3), cadical, cadical-unsat, or kissat-unsat
         #[arg(long, default_value = "auto")]
         solver: String,
+        /// Recube cuber backend: auto (native CSR factor-lookahead on F2, march_cu on F3/fallback), factor-lookahead, or march-cu
+        #[arg(long, value_enum, default_value_t = CliCuberMode::Auto)]
+        cuber: CliCuberMode,
         /// Adaptive ML meta-controller mode: off, shadow, or active
         #[arg(long, value_enum, default_value_t = CliControllerMode::Off)]
         controller: CliControllerMode,
@@ -294,6 +314,7 @@ fn main() {
             no_archive_lrat,
             max_lrat_archive_gb,
             solver,
+            cuber,
             controller,
             controller_explore_workers,
             controller_tier2_min_leaves,
@@ -362,6 +383,7 @@ fn main() {
                     archive_lrat: !no_archive_lrat,
                     max_lrat_archive_gb,
                     solver,
+                    cuber_mode: cuber.into(),
                     controller_mode: ctrl_mode,
                     controller_tier2_min_leaves,
                     controller_refit_every_leaves,
@@ -466,6 +488,7 @@ mod tests {
             },
             body_bytes: body,
             var_info: vec![Default::default(); 5],
+            primary_factor_vars: vec![1, 2, 3, 4],
             bcp0,
         }
     }
@@ -693,7 +716,7 @@ mod tests {
         );
 
         let anchor_dec = types::ArmDecision {
-            arm_id: "kissat_unsat".to_string(),
+            arm_id: "kissat_unsat_smallproof".to_string(),
             ..bad_dec
         };
         for _ in 0..5 {
@@ -719,7 +742,8 @@ mod tests {
             );
         }
         assert_eq!(
-            ctrl.telemetry_json()["targets"]["test_f2"]["arms"]["kissat_unsat"]["demoted"],
+            ctrl.telemetry_json()["targets"]["test_f2"]["arms"]["kissat_unsat_smallproof"]
+                ["demoted"],
             false
         );
 
@@ -909,6 +933,7 @@ mod tests {
             archive_lrat: false,
             max_lrat_archive_gb: 0.0,
             solver: "auto".to_string(),
+            cuber_mode: CuberMode::Auto,
             controller_mode: ControllerMode::Active,
             controller_tier2_min_leaves: 150,
             controller_refit_every_leaves: 100,
@@ -1512,15 +1537,19 @@ mod tests {
     fn test_cooldown_demotion_probation_revival_and_resume_clear() {
         let mut opts = default_test_ctrl_opts(ControllerMode::Active);
         opts.allowed_arms = Some(vec![
-            "kissat_unsat".to_string(),
             "kissat_unsat_smallproof".to_string(),
+            "kissat_unsat".to_string(),
         ]);
         let mut ctrl = AdaptiveController::new(opts);
 
         let anchor_dec = types::ArmDecision {
-            arm_id: "kissat_unsat".to_string(),
+            arm_id: "kissat_unsat_smallproof".to_string(),
             solver: SolverKind::Kissat,
-            extra_solver_flags: vec!["--unsat".to_string()],
+            extra_solver_flags: vec![
+                "--unsat".to_string(),
+                "--vivifyeffort=250".to_string(),
+                "--reduceint=500".to_string(),
+            ],
             timeout_sec: 360.0,
             recube_depth: 2,
             is_explore: false,
@@ -1531,13 +1560,9 @@ mod tests {
             handoff_arm: None,
         };
         let sp_exp = types::ArmDecision {
-            arm_id: "kissat_unsat_smallproof".to_string(),
+            arm_id: "kissat_unsat".to_string(),
             solver: SolverKind::Kissat,
-            extra_solver_flags: vec![
-                "--unsat".to_string(),
-                "--vivifyeffort=250".to_string(),
-                "--reduceint=500".to_string(),
-            ],
+            extra_solver_flags: vec!["--unsat".to_string()],
             timeout_sec: 30.0,
             recube_depth: 2,
             is_explore: true,
@@ -1581,12 +1606,11 @@ mod tests {
                     n_children_spawned: 0,
                 },
                 Some(10.0),
-                Some("kissat_unsat"),
+                Some("kissat_unsat_smallproof"),
             );
         }
         assert_eq!(
-            ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat_smallproof"]
-                ["demoted"],
+            ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat"]["demoted"],
             false
         );
 
@@ -1610,11 +1634,10 @@ mod tests {
                     n_children_spawned: 0,
                 },
                 Some(10.0),
-                Some("kissat_unsat"),
+                Some("kissat_unsat_smallproof"),
             );
         }
-        let sp_tel =
-            &ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat_smallproof"];
+        let sp_tel = &ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat"];
         assert_eq!(sp_tel["demoted"], true);
         assert_eq!(sp_tel["demote_is_fallback"], false);
 
@@ -1670,7 +1693,7 @@ mod tests {
             let job = ctrl
                 .sample_explore_job("cool_f2", 200, 8)
                 .expect("Cooled-down arm should be picked for Explore probation after 200 leaves");
-            assert_eq!(job.1.arm_id, "kissat_unsat_smallproof");
+            assert_eq!(job.1.arm_id, "kissat_unsat");
             ctrl.record_outcome(
                 "cool_f2",
                 2,
@@ -1693,8 +1716,7 @@ mod tests {
             );
         }
         assert_eq!(
-            ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat_smallproof"]
-                ["demoted"],
+            ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat"]["demoted"],
             false,
             "Arm should automatically revive after positive probation probes"
         );
@@ -1785,5 +1807,247 @@ mod tests {
             "tree_rss_mb must be >= orch_rss_mb"
         );
         assert!(h["tree_procs"].as_u64().unwrap() >= 1);
+    }
+
+    #[test]
+    fn test_primary_factor_vars_match_python_encoder() {
+        let root = repo_root();
+        let specs_cache = root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
+        let tmp_base = std::env::temp_dir().join(format!(
+            "frontier_orch_factor_vars_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp_base);
+        let cache = BaseCnfCache::new(root.clone(), specs_cache.clone(), tmp_base.clone());
+
+        for target_id in ["kt4_d1_f2_r11", "kg3_f2_r12", "ss3_f2_r10"] {
+            let bd = cache
+                .get(target_id, 0, true)
+                .unwrap_or_else(|e| panic!("Failed loading {} b0: {}", target_id, e));
+
+            // Cross-check directly against code/sat_tensor_rank.py's encode_f2_rank (A_vars, B_vars, C_vars)
+            let py_code = r#"
+import json, sys
+from pathlib import Path
+repo = Path(sys.argv[1])
+tid = sys.argv[2]
+cache_dir = Path(sys.argv[3])
+sys.path.insert(0, str(repo / "code"))
+sys.path.insert(0, str(repo / "tools"))
+from overnight_frontier_orchestrator import load_or_build_target_context
+from sat_tensor_rank import encode_f2_rank
+
+ctx = load_or_build_target_context(tid, cache_dir)
+sp = ctx.branch_specs[0]
+lex_start = 1 if (sp.get("fixed_A0") is not None or sp.get("fixed_B0") is not None) else 0
+enc = encode_f2_rank(
+    ctx.Tc, ctx.core_rank, assume_minimal=True,
+    fixed_A0=sp.get("fixed_A0"), fixed_B0=sp.get("fixed_B0"),
+    forbidden_A_vecs=sp.get("forbidden_A_vecs") or [],
+    forbidden_B_vecs=sp.get("forbidden_B_vecs") or [],
+    lex_start_col=lex_start, mode_perm=ctx.mode_perm,
+)
+fvars = sorted({int(v) for mat in (enc.A_vars, enc.B_vars, enc.C_vars) for row in mat for v in row})
+dA, dB, dC = enc.dims_abc
+print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.rank, "n_vars": int(enc.cnf.n_vars)}))
+"#;
+            let out = std::process::Command::new("python3")
+                .arg("-c")
+                .arg(py_code)
+                .arg(&root)
+                .arg(target_id)
+                .arg(&specs_cache)
+                .output()
+                .expect("Failed invoking python3 for sat_tensor_rank verification");
+            assert!(
+                out.status.success(),
+                "Python verification failed for {}: {}",
+                target_id,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let val: serde_json::Value =
+                serde_json::from_slice(&out.stdout).expect("Invalid JSON from Python check");
+            let py_fvars: Vec<usize> = val["factor_vars"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_u64().unwrap() as usize)
+                .collect();
+            let expected_len = val["expected_len"].as_u64().unwrap() as usize;
+            let py_nvars = val["n_vars"].as_u64().unwrap() as usize;
+
+            assert_eq!(bd.meta.n_vars, py_nvars, "n_vars mismatch on {}", target_id);
+            assert_eq!(
+                bd.primary_factor_vars.len(),
+                expected_len,
+                "primary_factor_vars count mismatch on {}",
+                target_id
+            );
+            assert_eq!(
+                bd.primary_factor_vars, py_fvars,
+                "Exact primary_factor_vars mismatch vs code/sat_tensor_rank.py on {}",
+                target_id
+            );
+            // Verify contiguous 1..=expected_len and strictly no P/Aux vars leaked in
+            for &v in &bd.primary_factor_vars {
+                let k = bd.var_info[v].kind;
+                assert!((1..=3).contains(&k), "Non-factor var {} in {}", v, target_id);
+            }
+        }
+        let _ = fs::remove_dir_all(&tmp_base);
+    }
+
+    #[test]
+    fn test_factor_lookahead_cuber_algorithm_and_fallbacks() {
+        // 1) Synthetic CNF where primary factor vars {1, 2, 3} drive strong binary propagation
+        //    while aux vars {4, 5, 6} are downstream Tseitin vars.
+        let body = b"-1 4 0\n-1 5 0\n1 -4 0\n1 -6 0\n-2 5 0\n-2 6 0\n2 -5 0\n-3 4 0\n3 6 0\n";
+        let eng = Bcp0Engine::from_dimacs_body(6, body);
+        let fvars = vec![1usize, 2, 3];
+        let cubes = eng
+            .factor_lookahead_cubes(&[], &fvars, 2)
+            .expect("Expected valid depth-2 factor lookahead cubes");
+        assert!(cubes.len() >= 2 && cubes.len() <= 4);
+        for c in &cubes {
+            assert!(!c.is_empty());
+            for &lit in c {
+                assert!(
+                    fvars.contains(&(lit.unsigned_abs() as usize)),
+                    "Cube literal {} must be a primary factor var",
+                    lit
+                );
+            }
+        }
+
+        // 2) Fallback when insufficient unassigned factor vars remain (< depth.max(2))
+        assert!(eng.factor_lookahead_cubes(&[1, 2], &fvars, 2).is_none());
+
+        // 3) Fallback when no non-trivial propagation occurs (pure independent long clauses)
+        let trivial_body = b"1 2 3 4 0\n-1 -2 -3 -4 0\n";
+        let trivial_eng = Bcp0Engine::from_dimacs_body(4, trivial_body);
+        assert!(trivial_eng
+            .factor_lookahead_cubes(&[], &[1, 2, 3], 2)
+            .is_none());
+
+        // 4) Real kt4_d1_f2_r11 branch: verify Auto uses factor_lookahead on q=2, MarchCu on q=3,
+        //    and all cubes cover only primary factor vars AND refutation tautology is UNSAT.
+        let root = repo_root();
+        let specs_cache = root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "frontier_orch_fcuber_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let cache = BaseCnfCache::new(root.clone(), specs_cache, tmp_dir.join("base"));
+        let bd = cache.get("kt4_d1_f2_r11", 0, true).unwrap();
+        let tools = ToolPaths::from_repo_root(&root);
+        let cnf_p = tmp_dir.join("leaf.cnf");
+        let cubes_p = tmp_dir.join("leaf.cubes");
+        bd.write_leaf_cnf(&cnf_p, &[], &[]).unwrap();
+
+        let (cubes_auto, label_auto, used_fb, _) = orchestrator::select_recube_cubes(
+            &tools,
+            &bd,
+            CuberMode::Auto,
+            2,
+            &[],
+            2,
+            &cnf_p,
+            &cubes_p,
+        );
+        assert_eq!(label_auto, "factor_lookahead");
+        assert!(!used_fb);
+        assert!(cubes_auto.len() >= 2 && cubes_auto.len() <= 4);
+        let fset: std::collections::HashSet<usize> =
+            bd.primary_factor_vars.iter().copied().collect();
+        for c in &cubes_auto {
+            for &lit in c {
+                assert!(
+                    fset.contains(&(lit.unsigned_abs() as usize)),
+                    "kt4 cube lit {} is not a primary factor var",
+                    lit
+                );
+            }
+        }
+
+        // Verify refutation tautology CNF (base + negated cubes) is UNSAT + lrat-check VERIFIED
+        let ref_cnf = tmp_dir.join("ref.cnf");
+        let ref_lrat = tmp_dir.join("ref.lrat");
+        let ref_extra: Vec<Vec<i32>> = cubes_auto
+            .iter()
+            .map(|c| c.iter().map(|&l| -l).collect())
+            .collect();
+        let (nv_ref, _) = bd.write_leaf_cnf(&ref_cnf, &[], &ref_extra).unwrap();
+        let dummy = AtomicBool::new(false);
+        let dl = Instant::now() + Duration::from_secs(30);
+        let raw = run_solver_monitored(
+            &tools,
+            SolverKind::Cadical,
+            &["--unsat".to_string()],
+            &ref_cnf,
+            &ref_lrat,
+            nv_ref,
+            20.0,
+            dl,
+            &dummy,
+            &dummy,
+            0,
+        );
+        assert_eq!(raw.status, SolveStatus::Unsat, "Refutation tautology must be UNSAT");
+        let ver = verify_and_compress_lrat(
+            &tools, &ref_cnf, &ref_lrat, None, false, 20.0, dl, &dummy, &dummy,
+        );
+        assert!(ver.ok, "Refutation LRAT must pass lrat-check");
+
+        // Auto on q=3 must use march_cu (never factor_lookahead on F_3)
+        let (cubes_q3, label_q3, _, _) = orchestrator::select_recube_cubes(
+            &tools,
+            &bd,
+            CuberMode::Auto,
+            3,
+            &[],
+            2,
+            &cnf_p,
+            &cubes_p,
+        );
+        assert_eq!(label_q3, "march_cu");
+        assert!(cubes_q3.len() >= 2);
+
+        // Explicit MarchCu mode on q=2 must use march_cu
+        let (_, label_mc, _, _) = orchestrator::select_recube_cubes(
+            &tools,
+            &bd,
+            CuberMode::MarchCu,
+            2,
+            &[],
+            2,
+            &cnf_p,
+            &cubes_p,
+        );
+        assert_eq!(label_mc, "march_cu");
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_recube_tree_edge_cuber_backward_compat_and_smallproof_anchor() {
+        // Default F_2 anchor must be kissat_unsat_smallproof
+        let f2_anchor = controller::anchor_arm_for_field(2);
+        assert_eq!(f2_anchor.arm_id, "kissat_unsat_smallproof");
+        assert!(f2_anchor.is_anchor);
+
+        // Legacy JSONL without "cuber" field must deserialize cleanly
+        let legacy_line = r#"{"parent_tag":"kt4_b000","branch_id":0,"rec_level":0,"ref_tag":"kt4_b000_R1_ref","child_tags":["kt4_b000_R1_c000","kt4_b000_R1_c001"],"n_cubes":2,"cubes":[[-1],[1]]}"#;
+        let parsed_legacy: types::RecubeTreeEdge = serde_json::from_str(legacy_line).unwrap();
+        assert_eq!(parsed_legacy.cuber, None);
+
+        // New JSONL with "cuber" field round-trips cleanly
+        let mut edge = parsed_legacy;
+        edge.cuber = Some("factor_lookahead".to_string());
+        let ser = serde_json::to_string(&edge).unwrap();
+        assert!(ser.contains(r#""cuber":"factor_lookahead""#));
+        let reparsed: types::RecubeTreeEdge = serde_json::from_str(&ser).unwrap();
+        assert_eq!(reparsed.cuber.as_deref(), Some("factor_lookahead"));
     }
 }

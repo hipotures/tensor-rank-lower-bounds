@@ -263,6 +263,8 @@ pub struct RecubeTreeEdge {
     pub child_tags: Vec<String>,
     pub n_cubes: usize,
     pub cubes: Vec<Vec<i32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cuber: Option<String>,
     #[serde(default)]
     pub ts: Option<String>,
 }
@@ -298,6 +300,24 @@ pub enum ControllerMode {
     Off,
     Shadow,
     Active,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CuberMode {
+    Auto,
+    FactorLookahead,
+    MarchCu,
+}
+
+impl CuberMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CuberMode::Auto => "auto",
+            CuberMode::FactorLookahead => "factor-lookahead",
+            CuberMode::MarchCu => "march-cu",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -7,7 +7,7 @@ use crate::solver::{
 };
 use crate::types::{
     append_jsonl, atomic_write_json, sort_pending_specs, utc_now_iso, ArmDecision, CampaignState,
-    ControllerMode, LeafSpec, RecubeTreeEdge, SolverKind, TargetState, VerifiedRecord,
+    ControllerMode, CuberMode, LeafSpec, RecubeTreeEdge, SolverKind, TargetState, VerifiedRecord,
 };
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use serde_json::{json, Value};
@@ -450,6 +450,7 @@ pub struct RunConfig {
     pub archive_lrat: bool,
     pub max_lrat_archive_gb: f64,
     pub solver: String,
+    pub cuber_mode: CuberMode,
     pub controller_mode: ControllerMode,
     pub controller_tier2_min_leaves: usize,
     pub controller_refit_every_leaves: usize,
@@ -545,6 +546,7 @@ enum CompletedEvent {
         decision: ArmDecision,
         features: [f64; N_TOTAL_FEATURES],
         reason: String,
+        cuber_used: String,
         used_fallback_cubes: bool,
         cubes: Vec<Vec<i32>>,
         ref_tag: String,
@@ -582,6 +584,62 @@ fn solver_label_for(decision: &ArmDecision, fell_back: bool) -> String {
     }
 }
 
+/// Select recube cubes according to `cuber_mode` and field `q`:
+/// - `CuberMode::Auto`: uses native CSR primary-factor lookahead (`factor_lookahead`) on F_2 (`q == 2`)
+///   whenever exact factor variables are available and lookahead yields >= 2 cubes with non-trivial
+///   propagation; seamlessly falls back to `march_cu` otherwise (and always uses `march_cu` on F_3).
+/// - `CuberMode::FactorLookahead`: attempts `factor_lookahead` first, falling back to `march_cu` if `None`.
+/// - `CuberMode::MarchCu`: always uses `march_cu`.
+///
+/// Returns `(cubes, cuber_label, used_fallback_tautology, cuber_cpu_sec)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn select_recube_cubes(
+    tools: &ToolPaths,
+    bd: &crate::cnf::BaseBranchData,
+    cuber_mode: CuberMode,
+    q: u32,
+    cube_lits: &[i32],
+    depth: usize,
+    cnf_path: &Path,
+    cubes_path: &Path,
+) -> (Vec<Vec<i32>>, &'static str, bool, f64) {
+    let try_factor = match cuber_mode {
+        CuberMode::Auto => q == 2 && !bd.primary_factor_vars.is_empty(),
+        CuberMode::FactorLookahead => !bd.primary_factor_vars.is_empty(),
+        CuberMode::MarchCu => false,
+    };
+
+    let mut cuber_sec = 0.0;
+    if try_factor {
+        let t_fc = Instant::now();
+        let fc_opt = bd
+            .bcp0
+            .factor_lookahead_cubes(cube_lits, &bd.primary_factor_vars, depth);
+        cuber_sec += t_fc.elapsed().as_secs_f64();
+        if let Some(fc_cubes) = fc_opt {
+            return (fc_cubes, "factor_lookahead", false, cuber_sec);
+        }
+    }
+
+    let (ok_mc, mut cubes, mc_sec) = run_march_cu(tools, cnf_path, cubes_path, depth, 15.0);
+    cuber_sec += mc_sec;
+    let used_fallback = !ok_mc || cubes.len() < 2;
+    if used_fallback {
+        let used: HashSet<i32> = cube_lits.iter().map(|x| x.abs()).collect();
+        let cands: Vec<i32> = bd
+            .meta
+            .layout
+            .fallback_cand_vars
+            .iter()
+            .copied()
+            .filter(|v| !used.contains(v))
+            .take(depth.clamp(2, 3))
+            .collect();
+        cubes = generate_tautology_cubes(&cands);
+    }
+    (cubes, "march_cu", used_fallback, cuber_sec)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute_recube_inline(
     tools: &ToolPaths,
@@ -606,22 +664,16 @@ fn execute_recube_inline(
     let ref_cnf_path = cfg.tmp_dir.join(format!("{}_ref.cnf", pid_tag));
     let ref_lrat_path = cfg.tmp_dir.join(format!("{}_ref.lrat", pid_tag));
 
-    let (ok_mc, mut cubes, mc_sec) =
-        run_march_cu(tools, cnf_path, &cubes_path, job.decision.recube_depth, 15.0);
-    let used_fallback = !ok_mc || cubes.len() < 2;
-    if used_fallback {
-        let used: HashSet<i32> = job.spec.cube_lits.iter().map(|x| x.abs()).collect();
-        let cands: Vec<i32> = bd
-            .meta
-            .layout
-            .fallback_cand_vars
-            .iter()
-            .copied()
-            .filter(|v| !used.contains(v))
-            .take(job.decision.recube_depth.clamp(2, 3))
-            .collect();
-        cubes = generate_tautology_cubes(&cands);
-    }
+    let (cubes, cuber_label, used_fallback, mc_sec) = select_recube_cubes(
+        tools,
+        bd,
+        cfg.cuber_mode,
+        job.q,
+        &job.spec.cube_lits,
+        job.decision.recube_depth,
+        cnf_path,
+        &cubes_path,
+    );
 
     let next_lvl = job.spec.rec_level + 1;
     let ref_tag = format!("{}_R{}_ref", job.spec.branch_tag, next_lvl);
@@ -783,6 +835,7 @@ fn execute_recube_inline(
         decision: job.decision.clone(),
         features: job.features,
         reason: reason.to_string(),
+        cuber_used: cuber_label.to_string(),
         used_fallback_cubes: used_fallback,
         cubes,
         ref_tag,
@@ -1724,13 +1777,14 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     }
 
     outln!(
-        "[{}] Rust Frontier Orchestrator starting | pid={} max_cpu_slots={} max_verify_concurrent={} wall_budget={}s solver={} controller={:?} explore_workers={} tier2_min={} recube_depth={:?}",
+        "[{}] Rust Frontier Orchestrator starting | pid={} max_cpu_slots={} max_verify_concurrent={} wall_budget={}s solver={} cuber={} controller={:?} explore_workers={} tier2_min={} recube_depth={:?}",
         utc_now_iso(),
         std::process::id(),
         cfg.max_cpu_slots,
         cfg.max_verify_concurrent,
         cfg.wall_budget_sec,
         cfg.solver,
+        cfg.cuber_mode.as_str(),
         cfg.controller_mode,
         cfg.controller_explore_workers,
         cfg.controller_tier2_min_leaves,
@@ -1943,6 +1997,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 t_sum.insert(tid.clone(), json!({"status": "QUEUED"}));
             }
         }
+        let (cuber_factor_tot, cuber_march_tot) = controller.cuber_totals();
         let ts_now = utc_now_iso();
         let mut payload = json!({
             "ts": ts_now,
@@ -1951,6 +2006,11 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             "engine": "rust-frontier-orch",
             "state": label,
             "solver_mode": cfg.solver,
+            "cuber_mode": cfg.cuber_mode.as_str(),
+            "cuber_counts": {
+                "factor_lookahead": cuber_factor_tot,
+                "march_cu": cuber_march_tot,
+            },
             "controller_mode": format!("{:?}", cfg.controller_mode).to_lowercase(),
             "max_cpu_slots": cfg.max_cpu_slots,
             "max_verify_concurrent": cfg.max_verify_concurrent,
@@ -2470,6 +2530,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     decision,
                     features,
                     reason,
+                    cuber_used,
                     used_fallback_cubes,
                     cubes,
                     ref_tag,
@@ -2482,6 +2543,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     handoff,
                 } => {
                     in_flight_exploit.remove(&job_id);
+                    controller.record_cuber(&spec.target_id, q, &cuber_used);
                     let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
                     let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
                     session_cpu += total_cpu_sec + extra_ho_cpu;
@@ -2552,6 +2614,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                             child_tags: child_tags.clone(),
                             n_cubes: cubes.len(),
                             cubes,
+                            cuber: Some(cuber_used),
                             ts: Some(utc_now_iso()),
                         };
                         let _ = append_jsonl(
@@ -2699,8 +2762,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             );
             let el = t_start.elapsed().as_secs_f64().max(0.001);
             let (s_tok, v_tok) = cpu_pool.snapshot();
+            let (cf_tot, cm_tot) = controller.cuber_totals();
             outln!(
-                "[{}] [t={:6.1}s/{:.0}s eff={:5.2}/{} tokens=S:{}+V:{}/{} solved={} ({:.0}/hr) fallbacks={}]",
+                "[{}] [t={:6.1}s/{:.0}s eff={:5.2}/{} tokens=S:{}+V:{}/{} solved={} ({:.0}/hr) cubers=factor:{}/march:{} fallbacks={}]",
                 utc_now_iso(),
                 el,
                 cfg.wall_budget_sec,
@@ -2711,6 +2775,8 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 cfg.max_cpu_slots,
                 session_solved,
                 session_solved as f64 * 3600.0 / el,
+                cf_tot,
+                cm_tot,
                 session_fallbacks,
             );
             controller.print_status_lines(&cfg.targets);
@@ -2771,8 +2837,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
 
     let el = t_start.elapsed().as_secs_f64().max(0.001);
     controller.print_status_lines(&cfg.targets);
+    let (cf_tot, cm_tot) = controller.cuber_totals();
     outln!(
-        "[{}] Rust Orchestrator exited cleanly | state={} | wall={:.2}s | cpu={:.1}s | eff_par={:.2}/{} | solved={} | fallbacks={} | explore_jobs={} ({:.1}s)",
+        "[{}] Rust Orchestrator exited cleanly | state={} | wall={:.2}s | cpu={:.1}s | eff_par={:.2}/{} | solved={} | cubers=factor:{}/march:{} | fallbacks={} | explore_jobs={} ({:.1}s)",
         utc_now_iso(),
         campaign_state,
         el,
@@ -2780,6 +2847,8 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         session_cpu / el,
         cfg.max_cpu_slots,
         session_solved,
+        cf_tot,
+        cm_tot,
         session_fallbacks,
         controller.total_explore_jobs,
         controller.total_explore_cpu_sec,

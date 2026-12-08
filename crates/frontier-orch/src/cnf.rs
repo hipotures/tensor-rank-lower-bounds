@@ -373,12 +373,295 @@ impl Bcp0Engine {
             clause_var_ratio: clauses_left / var_denom,
         }
     }
+
+    /// Fast in-place Level-0 unit propagation starting from an existing `(assign, rem_len)` state.
+    /// Returns `(conflict, total_propagated_including_init)`.
+    fn propagate_inplace(
+        &self,
+        assign: &mut [u8],
+        rem_len: &mut [u16],
+        init_lits: &[i32],
+        queue: &mut Vec<i32>,
+    ) -> (bool, usize) {
+        queue.clear();
+        let mut q_head = 0usize;
+        let mut conflict = false;
+        let mut prop_count = 0usize;
+
+        for &lit in init_lits {
+            let v = lit.unsigned_abs() as usize;
+            if v == 0 || v > self.n_vars {
+                continue;
+            }
+            let val = if lit > 0 { 1u8 } else { 2u8 };
+            let cur = assign[v];
+            if cur == 0 {
+                assign[v] = val;
+                prop_count += 1;
+                queue.push(lit);
+            } else if cur != val {
+                conflict = true;
+                break;
+            }
+        }
+
+        while q_head < queue.len() && !conflict {
+            let lit = queue[q_head];
+            q_head += 1;
+            let idx = lit_to_idx(lit, self.n_vars);
+
+            let p_start = self.pos_offsets[idx] as usize;
+            let p_end = self.pos_offsets[idx + 1] as usize;
+            for &ci_u32 in &self.pos_clauses[p_start..p_end] {
+                rem_len[ci_u32 as usize] = u16::MAX;
+            }
+
+            let n_start = self.neg_offsets[idx] as usize;
+            let n_end = self.neg_offsets[idx + 1] as usize;
+            for &ci_u32 in &self.neg_clauses[n_start..n_end] {
+                let ci = ci_u32 as usize;
+                let old = rem_len[ci];
+                if old == u16::MAX {
+                    continue;
+                }
+                let new_ln = old.saturating_sub(1);
+                rem_len[ci] = new_ln;
+
+                if new_ln == 1 {
+                    let c_start = self.clause_offsets[ci] as usize;
+                    let c_end = self.clause_offsets[ci + 1] as usize;
+                    let mut unit_lit = 0i32;
+                    let mut already_sat = false;
+                    for &cl_lit in &self.clause_lits[c_start..c_end] {
+                        let cv = cl_lit.unsigned_abs() as usize;
+                        let av = assign[cv];
+                        if av == 0 {
+                            unit_lit = cl_lit;
+                            break;
+                        } else if (av == 1 && cl_lit > 0) || (av == 2 && cl_lit < 0) {
+                            already_sat = true;
+                            break;
+                        }
+                    }
+                    if already_sat {
+                        rem_len[ci] = u16::MAX;
+                        continue;
+                    }
+                    if unit_lit == 0 {
+                        conflict = true;
+                        break;
+                    }
+                    let uv = unit_lit.unsigned_abs() as usize;
+                    assign[uv] = if unit_lit > 0 { 1u8 } else { 2u8 };
+                    prop_count += 1;
+                    queue.push(unit_lit);
+                } else if new_ln == 0 {
+                    conflict = true;
+                    break;
+                }
+            }
+        }
+
+        (conflict, prop_count)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pick_best_factor_var(
+        &self,
+        assign: &[u8],
+        rem_len: &[u16],
+        factor_vars: &[usize],
+        tmp_assign: &mut [u8],
+        tmp_rem_len: &mut [u16],
+        queue: &mut Vec<i32>,
+    ) -> Option<(i32, bool, bool, bool)> {
+        let mut best_v = 0i32;
+        let mut best_sc = -1.0f64;
+        let mut best_cp = false;
+        let mut best_cn = false;
+        let mut best_nontrivial = false;
+
+        for &v in factor_vars {
+            if v == 0 || v > self.n_vars || assign[v] != 0 {
+                continue;
+            }
+            let vi = v as i32;
+
+            tmp_assign.copy_from_slice(assign);
+            tmp_rem_len.copy_from_slice(rem_len);
+            let (cp, pp) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue);
+
+            tmp_assign.copy_from_slice(assign);
+            tmp_rem_len.copy_from_slice(rem_len);
+            let (cn, pn) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue);
+
+            let nontrivial = cp || cn || pp > 1 || pn > 1;
+            let sc = ((pp + 1) as f64) * ((pn + 1) as f64)
+                + if cp || cn { 500.0 } else { 0.0 }
+                + if cp && cn { 1000.0 } else { 0.0 };
+
+            if sc > best_sc {
+                best_sc = sc;
+                best_v = vi;
+                best_cp = cp;
+                best_cn = cn;
+                best_nontrivial = nontrivial;
+                if cp && cn {
+                    break;
+                }
+            }
+        }
+
+        if best_v > 0 {
+            Some((best_v, best_cp, best_cn, best_nontrivial))
+        } else {
+            None
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn recurse_factor_cube(
+        &self,
+        assign: &[u8],
+        rem_len: &[u16],
+        factor_vars: &[usize],
+        depth_left: usize,
+        cur_path: &mut Vec<i32>,
+        tmp_assign: &mut [u8],
+        tmp_rem_len: &mut [u16],
+        queue: &mut Vec<i32>,
+        out_cubes: &mut Vec<Vec<i32>>,
+        any_nontrivial: &mut bool,
+    ) {
+        if depth_left == 0 || out_cubes.len() >= 16 {
+            if !cur_path.is_empty() && out_cubes.len() < 16 {
+                out_cubes.push(cur_path.clone());
+            }
+            return;
+        }
+
+        let Some((v, cp, cn, nontrivial)) = self.pick_best_factor_var(
+            assign,
+            rem_len,
+            factor_vars,
+            tmp_assign,
+            tmp_rem_len,
+            queue,
+        ) else {
+            if !cur_path.is_empty() && out_cubes.len() < 16 {
+                out_cubes.push(cur_path.clone());
+            }
+            return;
+        };
+        if nontrivial {
+            *any_nontrivial = true;
+        }
+
+        for (branch_lit, branch_conf) in [(-v, cn), (v, cp)] {
+            cur_path.push(branch_lit);
+            if branch_conf || depth_left == 1 {
+                if out_cubes.len() < 16 {
+                    out_cubes.push(cur_path.clone());
+                }
+            } else {
+                let mut child_assign = assign.to_vec();
+                let mut child_rem_len = rem_len.to_vec();
+                let (cc, _) = self.propagate_inplace(
+                    &mut child_assign,
+                    &mut child_rem_len,
+                    &[branch_lit],
+                    queue,
+                );
+                if cc {
+                    if out_cubes.len() < 16 {
+                        out_cubes.push(cur_path.clone());
+                    }
+                } else {
+                    self.recurse_factor_cube(
+                        &child_assign,
+                        &child_rem_len,
+                        factor_vars,
+                        depth_left - 1,
+                        cur_path,
+                        tmp_assign,
+                        tmp_rem_len,
+                        queue,
+                        out_cubes,
+                        any_nontrivial,
+                    );
+                }
+            }
+            cur_path.pop();
+        }
+    }
+
+    /// Native CSR BCP lookahead cuber restricted strictly to primary factor variables (A, B, C).
+    /// Matches the winning Phase 2 `S2_only` algorithm (depth 2 yields up to 4 tautological cubes,
+    /// pruning failed-literal branches without recursing further).
+    ///
+    /// Returns `None` if `base_conflict`, `parent_lits` already derives a BCP-0 conflict,
+    /// fewer than `depth.max(2)` unassigned primary factor variables remain, no non-trivial
+    /// propagation occurs, or fewer than 2 cubes are produced—signaling clean fallback to `march_cu`.
+    pub fn factor_lookahead_cubes(
+        &self,
+        parent_lits: &[i32],
+        factor_vars: &[usize],
+        depth: usize,
+    ) -> Option<Vec<Vec<i32>>> {
+        if self.base_conflict || factor_vars.is_empty() {
+            return None;
+        }
+        let eff_depth = depth.clamp(1, 4);
+        let mut assign = self.base_assign.clone();
+        let mut rem_len = self.base_lens.clone();
+        let mut queue: Vec<i32> = Vec::with_capacity(128);
+
+        let (conf0, _) = self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue);
+        if conf0 {
+            return None;
+        }
+
+        let unassigned_factors = factor_vars
+            .iter()
+            .filter(|&&v| v > 0 && v <= self.n_vars && assign[v] == 0)
+            .count();
+        if unassigned_factors < eff_depth.max(2) {
+            return None;
+        }
+
+        let mut tmp_assign = vec![0u8; self.n_vars + 1];
+        let mut tmp_rem_len = vec![0u16; self.n_base_clauses];
+        let mut cur_path: Vec<i32> = Vec::with_capacity(eff_depth);
+        let mut out_cubes: Vec<Vec<i32>> = Vec::with_capacity(1usize << eff_depth);
+        let mut any_nontrivial = false;
+
+        self.recurse_factor_cube(
+            &assign,
+            &rem_len,
+            factor_vars,
+            eff_depth,
+            &mut cur_path,
+            &mut tmp_assign,
+            &mut tmp_rem_len,
+            &mut queue,
+            &mut out_cubes,
+            &mut any_nontrivial,
+        );
+
+        if any_nontrivial && out_cubes.len() >= 2 {
+            Some(out_cubes)
+        } else {
+            None
+        }
+    }
 }
 
 pub struct BaseBranchData {
     pub meta: BaseBranchMeta,
     pub body_bytes: Vec<u8>,
     pub var_info: Vec<VarInfo>,
+    /// Sorted, deduplicated exact primary factor variable IDs (A, B, C) from `meta.layout`.
+    pub primary_factor_vars: Vec<usize>,
     pub bcp0: Bcp0Engine,
 }
 
@@ -430,11 +713,22 @@ impl BaseBranchData {
             }
         }
 
+        let mut primary_factor_vars: Vec<usize> = Vec::with_capacity(
+            meta.layout.a_vars.len() + meta.layout.b_vars.len() + meta.layout.c_vars.len(),
+        );
+        for v in 1..=meta.n_vars {
+            let k = var_info[v].kind;
+            if (1..=3).contains(&k) {
+                primary_factor_vars.push(v);
+            }
+        }
+
         let bcp0 = Bcp0Engine::from_dimacs_body(meta.n_vars, &body_bytes);
         Ok(Self {
             meta,
             body_bytes,
             var_info,
+            primary_factor_vars,
             bcp0,
         })
     }

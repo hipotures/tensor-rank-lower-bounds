@@ -39,7 +39,7 @@ pub fn known_arm_catalog() -> Vec<ArmConfig> {
             solver: SolverKind::Kissat,
             extra_flags: vec!["--unsat".to_string()],
             q_filter: Some(2),
-            is_anchor: true,
+            is_anchor: false,
         },
         ArmConfig {
             arm_id: "kissat_unsat_noelim".to_string(),
@@ -56,8 +56,8 @@ pub fn known_arm_catalog() -> Vec<ArmConfig> {
                 "--vivifyeffort=250".to_string(),
                 "--reduceint=500".to_string(),
             ],
-            q_filter: None,
-            is_anchor: false,
+            q_filter: Some(2),
+            is_anchor: true,
         },
         ArmConfig {
             arm_id: "kissat_unsat_nofactor".to_string(),
@@ -123,7 +123,7 @@ pub fn known_arm_catalog() -> Vec<ArmConfig> {
 /// optionally restricted/customized via `--controller-arms <CSV>`.
 pub fn portfolio_for_field(q: u32, allowed_arms: Option<&[String]>) -> Vec<ArmConfig> {
     let anchor_id = if q == 2 {
-        "kissat_unsat"
+        "kissat_unsat_smallproof"
     } else {
         "cadical_unsat"
     };
@@ -149,20 +149,6 @@ pub fn portfolio_for_field(q: u32, allowed_arms: Option<&[String]>) -> Vec<ArmCo
     if q == 2 {
         vec![
             ArmConfig {
-                arm_id: "kissat_unsat".to_string(),
-                solver: SolverKind::Kissat,
-                extra_flags: vec!["--unsat".to_string()],
-                q_filter: Some(2),
-                is_anchor: true,
-            },
-            ArmConfig {
-                arm_id: "kissat_unsat_noelim".to_string(),
-                solver: SolverKind::Kissat,
-                extra_flags: vec!["--unsat".to_string(), "--eliminate=0".to_string()],
-                q_filter: Some(2),
-                is_anchor: false,
-            },
-            ArmConfig {
                 arm_id: "kissat_unsat_smallproof".to_string(),
                 solver: SolverKind::Kissat,
                 extra_flags: vec![
@@ -170,6 +156,20 @@ pub fn portfolio_for_field(q: u32, allowed_arms: Option<&[String]>) -> Vec<ArmCo
                     "--vivifyeffort=250".to_string(),
                     "--reduceint=500".to_string(),
                 ],
+                q_filter: Some(2),
+                is_anchor: true,
+            },
+            ArmConfig {
+                arm_id: "kissat_unsat".to_string(),
+                solver: SolverKind::Kissat,
+                extra_flags: vec!["--unsat".to_string()],
+                q_filter: Some(2),
+                is_anchor: false,
+            },
+            ArmConfig {
+                arm_id: "kissat_unsat_noelim".to_string(),
+                solver: SolverKind::Kissat,
+                extra_flags: vec!["--unsat".to_string(), "--eliminate=0".to_string()],
                 q_filter: Some(2),
                 is_anchor: false,
             },
@@ -443,6 +443,8 @@ struct TargetControllerState {
     explore_done: u64,
     explore_cpu_sec: f64,
     guardrails_triggered: u64,
+    cuber_factor_lookahead: u64,
+    cuber_march_cu: u64,
 }
 
 impl TargetControllerState {
@@ -478,6 +480,8 @@ impl TargetControllerState {
             explore_done: 0,
             explore_cpu_sec: 0.0,
             guardrails_triggered: 0,
+            cuber_factor_lookahead: 0,
+            cuber_march_cu: 0,
         }
     }
 
@@ -488,7 +492,7 @@ impl TargetControllerState {
             .map(|a| a.arm_id.clone())
             .unwrap_or_else(|| {
                 if self.q == 2 {
-                    "kissat_unsat".to_string()
+                    "kissat_unsat_smallproof".to_string()
                 } else {
                     "cadical_unsat".to_string()
                 }
@@ -2079,6 +2083,25 @@ impl AdaptiveController {
     }
 
     /// Print dedicated live `[CTRL]` telemetry lines (called on every status interval).
+    pub fn record_cuber(&mut self, tid: &str, q: u32, cuber_used: &str) {
+        let ts = self.ensure_target(tid, q);
+        if cuber_used == "factor_lookahead" {
+            ts.cuber_factor_lookahead += 1;
+        } else {
+            ts.cuber_march_cu += 1;
+        }
+    }
+
+    pub fn cuber_totals(&self) -> (u64, u64) {
+        let mut f = 0u64;
+        let mut m = 0u64;
+        for ts in self.targets.values() {
+            f += ts.cuber_factor_lookahead;
+            m += ts.cuber_march_cu;
+        }
+        (f, m)
+    }
+
     pub fn print_status_lines(&self, target_order: &[String]) {
         if self.opts.mode == ControllerMode::Off {
             return;
@@ -2114,10 +2137,12 @@ impl AdaptiveController {
                 "warming".to_string()
             };
             outln!(
-                "[CTRL] {} tier={} arms={{{}}} explore={}({:.1}s) refits={} guardrails={}",
+                "[CTRL] {} tier={} arms={{{}}} cubers={{factor:{},march:{}}} explore={}({:.1}s) refits={} guardrails={}",
                 tid,
                 tier_label,
                 arms_str,
+                ts.cuber_factor_lookahead,
+                ts.cuber_march_cu,
                 ts.explore_done,
                 ts.explore_cpu_sec,
                 ts.refit_count,
@@ -2171,6 +2196,10 @@ impl AdaptiveController {
                     "last_val_tail_auc": (ts.last_tail_auc * 10000.0).round() / 10000.0,
                     "last_top_feats": ts.last_top_feats,
                     "effective_branching_factor": (ts.effective_branching_factor() * 1000.0).round() / 1000.0,
+                    "cuber_counts": {
+                        "factor_lookahead": ts.cuber_factor_lookahead,
+                        "march_cu": ts.cuber_march_cu,
+                    },
                     "arms": Value::Object(arms_j),
                 }),
             );
@@ -2201,6 +2230,8 @@ impl AdaptiveController {
                     "explore_done": ts.explore_done,
                     "explore_cpu_sec": ts.explore_cpu_sec,
                     "guardrails_triggered": ts.guardrails_triggered,
+                    "cuber_factor_lookahead": ts.cuber_factor_lookahead,
+                    "cuber_march_cu": ts.cuber_march_cu,
                     "arm_stats": ts.arm_stats,
                 }),
             );
@@ -2251,22 +2282,33 @@ impl AdaptiveController {
                     .get("guardrails_triggered")
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0);
+                ts.cuber_factor_lookahead = tv
+                    .get("cuber_factor_lookahead")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                ts.cuber_march_cu = tv
+                    .get("cuber_march_cu")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
                 if let Some(ast) = tv.get("arm_stats") {
                     if let Ok(parsed) =
                         serde_json::from_value::<HashMap<String, ArmStats>>(ast.clone())
                     {
                         for (k, mut v) in parsed {
                             if ts.arm_stats.contains_key(&k) {
-                                // On resume, clear any old non-fallback permanent demotions so arms like
-                                // kissat_unsat_smallproof immediately re-enter active/probation use.
+                                let is_cur_anchor =
+                                    ts.arms.iter().any(|a| a.arm_id == k && a.is_anchor);
+                                v.is_anchor = is_cur_anchor;
+                                // On resume, clear any old non-fallback permanent demotions (and never demote anchor).
                                 if v.demoted {
-                                    let is_fb = v.demote_is_fallback
-                                        || v.demote_reason
-                                            .as_deref()
-                                            .map(|r| r.contains("fallback"))
-                                            .unwrap_or(false)
-                                        || v.fallback_runs >= 3
-                                        || (v.total_runs >= 10 && v.fallback_rate() > 0.03);
+                                    let is_fb = !is_cur_anchor
+                                        && (v.demote_is_fallback
+                                            || v.demote_reason
+                                                .as_deref()
+                                                .map(|r| r.contains("fallback"))
+                                                .unwrap_or(false)
+                                            || v.fallback_runs >= 3
+                                            || (v.total_runs >= 10 && v.fallback_rate() > 0.03));
                                     if is_fb {
                                         v.demote_is_fallback = true;
                                     } else {
