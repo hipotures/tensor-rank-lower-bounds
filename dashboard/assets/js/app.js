@@ -22,6 +22,8 @@
     paused: false, countdown: DIFF_EVERY_SEC,
     gen: null, rev: null, cursor: null,
     models: new Map(), charts: new Map(), layoutKey: '',
+    // User zoom per time chart ({startValue, endValue} in epoch ms); kept across refreshes.
+    timeZoom: new Map(),
     lastBytes: 0, lastAt: null,
   };
 
@@ -191,9 +193,9 @@
       // Horizontal: category labels are self-explanatory; an axis name would collide with the top value axis.
       yAxis: horizontal ? { ...catAxis, name: '', inverse: true } : valueAxes,
       dataZoom: !isTime ? catWindow
-        : opts.zoomed
+        : (opts.zoomed
           ? [{ type: 'inside', filterMode: 'none' }, { type: 'slider', filterMode: 'none', bottom: 12, height: 20, showDetail: false, brushSelect: false }]
-          : [{ type: 'inside', filterMode: 'none' }],
+          : [{ type: 'inside', filterMode: 'none' }]).map((z) => (opts.window ? { ...z, ...opts.window } : z)),
       series,
     };
   }
@@ -205,10 +207,31 @@
     return dz && dz[0] && dz[0].yAxisIndex != null && [].concat(dz[0].yAxisIndex)[0] === 0 ? dz[0].startValue || 0 : 0;
   }
 
+  // Current time-axis zoom window of a chart, or null when it shows the full range.
+  function timeWindow(chart) {
+    let dz;
+    try { dz = chart.getOption().dataZoom; } catch { return null; }
+    const z = dz && dz[0];
+    if (!z || z.yAxisIndex != null && [].concat(z.yAxisIndex).length) return null;
+    if ((z.start == null || z.start <= 0.001) && (z.end == null || z.end >= 99.999)) return null;
+    return z.startValue != null && z.endValue != null ? { startValue: z.startValue, endValue: z.endValue } : null;
+  }
+
+  // Remember the user's zoom so data refreshes keep it (until "Reset view").
+  function trackZoom(id, chart) {
+    chart.on('datazoom', () => {
+      const m = S.models.get(id);
+      if (!m || m.x_axis.type !== 'time') return;
+      const w = timeWindow(chart);
+      if (w) S.timeZoom.set(id, w); else S.timeZoom.delete(id);
+    });
+  }
+
   function render(id) {
     const m = S.models.get(id), chart = S.charts.get(id);
     if (!m || !chart) return;
-    chart.setOption(buildOption(m, { catStart: catStart(chart) }), { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] });
+    chart.setOption(buildOption(m, { catStart: catStart(chart), window: S.timeZoom.get(id) }),
+      { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] });
     const notes = document.querySelector('[data-notes="' + id + '"]');
     if (notes) notes.textContent = (m.notes || []).join(' · ');
     if (S.zoom && S.zoom.id === id) renderZoom();
@@ -225,7 +248,8 @@
     closeZoom();
     $('#zoom-title').textContent = m.title;
     dlg.showModal();
-    S.zoom = { id, chart: TM.init($('#zoom-chart')) };
+    S.zoom = { id, chart: TM.init($('#zoom-chart')), fresh: true };
+    trackZoom(id, S.zoom.chart); // zooming in the dialog also zooms the cell
     renderZoom();
   }
 
@@ -233,17 +257,36 @@
     const m = S.models.get(S.zoom.id);
     if (!m) return;
     const horizontal = m.x_axis.type !== 'time' && m.horizontal;
-    S.zoom.chart.setOption(buildOption(m, { zoomed: true, catStart: catStart(S.zoom.chart) }),
+    // Time charts: start from the cell's zoom; afterwards the dialog keeps its own window.
+    const window = S.zoom.fresh ? S.timeZoom.get(S.zoom.id) : undefined;
+    S.zoom.fresh = false;
+    S.zoom.chart.setOption(buildOption(m, { zoomed: true, catStart: catStart(S.zoom.chart), window }),
       { replaceMerge: ['series', 'xAxis', 'yAxis'].concat(horizontal ? ['dataZoom'] : []) });
     $('#zoom-notes').textContent = (m.notes || []).join(' · ');
   }
 
   function closeZoom() {
     if (!S.zoom) return;
+    const id = S.zoom.id;
     TM.dispose(S.zoom.chart);
     S.zoom = null;
     const dlg = $('#zoom');
     if (dlg.open) dlg.close();
+    render(id); // the cell picks up a zoom made in the dialog
+  }
+
+  // Back to the default view: full time range, every series shown, category lists scrolled to the top.
+  function resetView() {
+    S.timeZoom.clear();
+    for (const [id, chart] of S.charts) {
+      chart.clear();
+      render(id);
+    }
+    if (S.zoom) {
+      S.zoom.chart.clear();
+      S.zoom.fresh = true;
+      renderZoom();
+    }
   }
 
   // ---------- layout: one panel per group, one cell per chart ----------
@@ -278,7 +321,11 @@
       root.append(panel);
     }
     // init after insertion so sizes are known
-    for (const box of root.querySelectorAll('[data-chart]')) S.charts.set(box.dataset.chart, TM.init(box));
+    for (const box of root.querySelectorAll('[data-chart]')) {
+      const chart = TM.init(box);
+      S.charts.set(box.dataset.chart, chart);
+      trackZoom(box.dataset.chart, chart);
+    }
     S.layoutKey = key;
   }
 
@@ -417,15 +464,16 @@
     for (const sel of document.querySelectorAll('select.tm-select')) TMSelect.enhance(sel);
     bindSeg('#theme', S.theme, setTheme);
     bindSeg('#bucket', S.bucket, (v) => { S.bucket = parseInt(v, 10); S.bucketPinned = true; guarded(snapshot); });
-    $('#run').addEventListener('change', (e) => { S.run = e.target.value; S.target = null; guarded(loadAll); });
+    $('#run').addEventListener('change', (e) => { S.run = e.target.value; S.target = null; S.timeZoom.clear(); guarded(loadAll); });
     $('#baseline').addEventListener('change', (e) => { S.baseline = e.target.value; guarded(snapshot); });
-    $('#target').addEventListener('change', (e) => { S.target = e.target.value; guarded(snapshot); });
+    $('#target').addEventListener('change', (e) => { S.target = e.target.value; S.timeZoom.clear(); guarded(snapshot); });
     $('#pause').addEventListener('click', (e) => {
       S.paused = !S.paused;
       e.currentTarget.setAttribute('aria-pressed', String(S.paused));
       tick();
     });
     $('#refresh').addEventListener('click', () => { S.countdown = DIFF_EVERY_SEC; guarded(diff); });
+    $('#reset-view').addEventListener('click', resetView);
     const dlg = $('#zoom');
     $('#zoom-close').addEventListener('click', closeZoom);
     dlg.addEventListener('close', closeZoom); // Esc
