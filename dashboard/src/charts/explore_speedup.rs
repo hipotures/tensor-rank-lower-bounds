@@ -24,6 +24,7 @@ impl ChartSpec for ExploreSpeedup {
             x_axis: XAxis::time(),
             y_axes: vec![YAxis::left("CPU Δ %")],
             percent: false,
+            horizontal: false,
         }
     }
     fn query<'a>(&'a self, pool: &'a SqlitePool, q: &'a ChartQuery) -> BoxFuture<'a, anyhow::Result<ChartDelta>> {

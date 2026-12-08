@@ -161,15 +161,19 @@ main { padding: var(--tm-space-3) var(--tm-space-4) var(--tm-space-4); max-width
 .tm-panel__head { display: flex; gap: var(--tm-space-3); align-items: baseline; padding: var(--tm-space-1) var(--tm-panel-pad);
   background: var(--tm-head-2); border-bottom: 1px solid var(--tm-line-2); font: var(--tm-weight-semibold) var(--tm-text-sm) var(--tm-font-ui); }
 .tm-panel__head small { font: var(--tm-text-2xs) var(--tm-font-mono); color: var(--tm-text-3); font-weight: 400; }
-.tm-panel__body { display: flex; flex: 1; min-height: 0; }
-.tm-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; border-left: var(--tm-bw-1) solid var(--tm-ink); }
-.tm-cell:first-child { border-left: 0; flex-grow: 1.6; }
+/* Cells of one panel: a grid whose 2px gaps show the ink background, giving
+   shared dividers with T-junctions; cells wrap on narrower screens. */
+.tm-panel__body { display: grid; flex: 1; min-height: 0; gap: var(--tm-bw-1); background: var(--tm-ink);
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+.tm-cell { min-width: 0; display: flex; flex-direction: column; background: var(--tm-surface); }
 .tm-cell__title { padding: var(--tm-space-1) var(--tm-panel-pad) 0; font: var(--tm-text-2xs) var(--tm-font-mono); text-transform: uppercase;
   letter-spacing: var(--tm-tracking-label); color: var(--tm-text-2); }
-.tm-chart { height: 300px; width: 100%; }
+.tm-cell__notes { padding: 2px var(--tm-panel-pad) 0; min-height: 1.1em; font: var(--tm-text-2xs)/1.3 var(--tm-font-mono);
+  color: var(--tm-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-cell__notes:empty { display: none; }
+.tm-chart { flex: 1 0 auto; height: 300px; width: 100%; }
 .tm-state { padding: var(--tm-space-4); font: var(--tm-text-sm) var(--tm-font-mono); color: var(--tm-text-2); }
 .tm-state--error { color: var(--tm-danger); }
 
 @media (max-width: 1100px) { .tm-panels { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) { .tm-panel__body { flex-direction: column; } .tm-cell { border-left: 0; border-top: var(--tm-bw-1) solid var(--tm-ink); }
-  .tm-cell:first-child { border-top: 0; } }
+@media (max-width: 760px) { .tm-panel__body { grid-template-columns: minmax(0, 1fr); } }

@@ -16,6 +16,7 @@ impl ChartSpec for RefitFeatures {
             x_axis: XAxis::category("feature"),
             y_axes: vec![YAxis::left("importance")],
             percent: false,
+            horizontal: true,
         }
     }
     fn query<'a>(&'a self, pool: &'a SqlitePool, q: &'a ChartQuery) -> BoxFuture<'a, anyhow::Result<ChartDelta>> {
@@ -30,14 +31,20 @@ impl ChartSpec for RefitFeatures {
             .fetch_optional(pool)
             .await?;
             let mut s = Series::bar("importance");
+            let mut feats: Vec<(String, f64)> = Vec::new();
             if let Some((Some(raw),)) = row
                 && let Ok(serde_json::Value::Array(items)) = serde_json::from_str(&raw)
             {
                 for it in items {
                     if let (Some(name), Some(v)) = (it.get(0).and_then(|v| v.as_str()), it.get(1).and_then(|v| v.as_f64())) {
-                        s.push_cat(name, Some(v));
+                        feats.push((name.to_string(), v));
                     }
                 }
+            }
+            // Descending: the renderer lists horizontal categories top to bottom.
+            feats.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (name, v) in feats {
+                s.push_cat(name, Some(v));
             }
             d.series.push(s);
             Ok(d)

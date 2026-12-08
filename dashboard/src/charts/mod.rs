@@ -12,15 +12,22 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
+pub mod branch_progress;
 pub mod cpu_pipeline;
 pub mod depth_levels;
 pub mod explore_speedup;
 pub mod frontier;
+pub mod host_load_disk;
+pub mod host_memory;
 pub mod leaf_cpu_quantiles;
+pub mod ml_accuracy;
 pub mod ml_routing;
+pub mod proof_size;
 pub mod recube_breakdown;
 pub mod refit_calibration;
 pub mod refit_features;
+pub mod rolling;
+pub mod solver_throughput;
 pub mod sql;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -37,6 +44,12 @@ pub fn registry() -> &'static [&'static dyn ChartSpec] {
         &depth_levels::DepthLevels,
         &leaf_cpu_quantiles::LeafCpuQuantiles,
         &recube_breakdown::RecubeBreakdown,
+        &host_memory::HostMemory,
+        &host_load_disk::HostLoadDisk,
+        &branch_progress::BranchProgress,
+        &proof_size::ProofSize,
+        &solver_throughput::SolverThroughput,
+        &ml_accuracy::MlAccuracy,
     ]
 }
 
@@ -242,6 +255,9 @@ pub struct ChartMeta {
     pub y_axes: Vec<YAxis>,
     /// Render the stack as 100 % shares.
     pub percent: bool,
+    /// Category charts only: draw bars horizontally (categories on the vertical axis,
+    /// in the order the series data lists them, top to bottom).
+    pub horizontal: bool,
 }
 
 /// The canonical chart payload: the only shape the frontend understands.
@@ -252,14 +268,23 @@ pub struct ChartDelta {
     pub kind: ChartKind,
     pub group: &'static str,
     pub percent: bool,
+    pub horizontal: bool,
     pub x_axis: XAxis,
     pub y_axes: Vec<YAxis>,
     pub series: Vec<Series>,
     pub mark_lines: Vec<MarkLine>,
+    /// Short summary lines shown under the chart title (e.g. totals, hit rates).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     pub mode: Mode,
     /// Last bucket start (epoch seconds) present in this chart, if time-based.
     pub cursor_ts: Option<i64>,
     pub data_rev: i64,
+    /// How far back (seconds) a new row can change earlier buckets. Causal charts
+    /// keep 0; charts that spread a finished job over the buckets it ran in set it
+    /// to the longest job, and diffs then re-send that much extra history.
+    #[serde(skip)]
+    pub lookback_sec: i64,
 }
 
 impl ChartDelta {
@@ -270,13 +295,16 @@ impl ChartDelta {
             kind: meta.kind,
             group: meta.group,
             percent: meta.percent,
+            horizontal: meta.horizontal,
             x_axis: meta.x_axis,
             y_axes: meta.y_axes,
             series: Vec::new(),
             mark_lines: Vec::new(),
+            notes: Vec::new(),
             mode: Mode::Full,
             cursor_ts: None,
             data_rev: 0,
+            lookback_sec: 0,
         }
     }
 
@@ -323,8 +351,9 @@ pub async fn snapshot_all(pool: &SqlitePool, q: &ChartQuery, data_rev: i64) -> V
 }
 
 /// Run every registered chart and keep only what changed since `since_bucket_ts`.
-/// Time charts return the last buckets (re-sending `overlap` buckets so late rows
-/// inside them are corrected); category/summary charts are returned in full.
+/// Time charts return the last buckets (re-sending two buckets plus the chart's
+/// `lookback_sec`, so rows that revise earlier buckets are included);
+/// category/summary charts are returned in full.
 pub async fn diff_all(
     pool: &SqlitePool,
     q: &ChartQuery,
@@ -338,7 +367,8 @@ pub async fn diff_all(
         .map(|d| match since_bucket_ts {
             Some(since) => {
                 let cursor = d.cursor_ts;
-                let mut t = d.into_tail(since - overlap);
+                let back = overlap + d.lookback_sec.max(0) + q.bucket_sec;
+                let mut t = d.into_tail(since - back);
                 t.cursor_ts = cursor;
                 t
             }

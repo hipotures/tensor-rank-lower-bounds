@@ -19,6 +19,7 @@ impl ChartSpec for RecubeBreakdown {
             x_axis: XAxis::category("n_cubes"),
             y_axes: vec![YAxis::left("recubes")],
             percent: false,
+            horizontal: false,
         }
     }
     fn query<'a>(&'a self, pool: &'a SqlitePool, q: &'a ChartQuery) -> BoxFuture<'a, anyhow::Result<ChartDelta>> {

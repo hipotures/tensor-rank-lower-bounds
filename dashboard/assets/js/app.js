@@ -17,7 +17,7 @@
   };
 
   const S = {
-    runs: [], run: null, baseline: '', target: null, bucket: 60,
+    runs: [], run: null, baseline: '', target: null, bucket: null, bucketPinned: false,
     theme: localStorage.getItem('fdash.theme') || 'dark',
     paused: false, countdown: DIFF_EVERY_SEC,
     gen: null, rev: null, cursor: null,
@@ -32,14 +32,14 @@
     S.target = h.get('target') || null;
     S.baseline = h.get('baseline') || '';
     const b = parseInt(h.get('bucket') || '', 10);
-    if ([60, 300, 900].includes(b)) S.bucket = b;
+    if ([60, 300, 900].includes(b)) { S.bucket = b; S.bucketPinned = true; }
   }
   function writeHash() {
     const h = new URLSearchParams();
     if (S.run) h.set('run', S.run);
     if (S.target) h.set('target', S.target);
     if (S.baseline) h.set('baseline', S.baseline);
-    h.set('bucket', String(S.bucket));
+    if (S.bucketPinned && S.bucket) h.set('bucket', String(S.bucket));
     history.replaceState(null, '', '#' + h.toString());
   }
 
@@ -53,7 +53,8 @@
     return JSON.parse(body);
   }
   function viewParams(extra) {
-    const p = new URLSearchParams({ bucket_sec: String(S.bucket) });
+    // No bucket until the first snapshot: the server then picks one from the run span.
+    const p = new URLSearchParams(S.bucket ? { bucket_sec: String(S.bucket) } : {});
     if (S.target) p.set('target', S.target);
     if (S.baseline) p.set('baseline', S.baseline);
     for (const [k, v] of Object.entries(extra || {})) if (v != null) p.set(k, String(v));
@@ -96,23 +97,33 @@
   // ---------- generic panel renderer ----------
   function buildOption(m) {
     const isTime = m.x_axis.type === 'time';
+    const horizontal = !isTime && !!m.horizontal;
     let cats = null;
     if (!isTime) {
       const seen = [];
       for (const s of m.series) for (const p of s.data) if (!seen.includes(String(p[0]))) seen.push(String(p[0]));
-      if (seen.every((c) => c !== '' && !Number.isNaN(Number(c)))) seen.sort((a, b) => Number(a) - Number(b));
+      if (!horizontal && seen.every((c) => c !== '' && !Number.isNaN(Number(c)))) seen.sort((a, b) => Number(a) - Number(b));
       cats = seen;
     }
-    const nRight = m.y_axes.filter((a) => a.position === 'right').length;
-    const yAxis = m.y_axes.map((a, i) => ({
-      type: 'value', name: a.name, nameGap: 10, position: a.position, offset: a.offset || 0,
-      min: a.min, max: m.percent && i === 0 ? 100 : a.max, scale: a.min == null,
+    // Value axes. Right-hand axes: the inner one's name ends at its axis line, outer
+    // ones start at theirs, so names never collide; offsets come from the contract.
+    const maxRightOffset = Math.max(0, ...m.y_axes.filter((a) => a.position === 'right').map((a) => a.offset || 0));
+    const valueAxes = m.y_axes.map((a, i) => ({
+      type: 'value', name: a.name, nameGap: horizontal ? 18 : 10,
+      nameLocation: horizontal ? 'middle' : 'end',
+      position: horizontal ? (a.position === 'right' ? 'top' : 'bottom') : a.position,
+      offset: a.offset || 0,
+      nameTextStyle: horizontal ? {} : { align: a.position === 'right' ? ((a.offset || 0) > 0 ? 'left' : 'right') : 'left' },
+      min: a.min, max: m.percent && i === 0 ? 100 : a.max,
+      // Bars must start at zero; only time-series lines may zoom to their data range.
+      scale: isTime && a.min == null,
       splitLine: { show: i === 0 }, alignTicks: false,
     }));
+    const axisKey = horizontal ? 'xAxisIndex' : 'yAxisIndex';
     const fill = parseFloat(TM.css('--tm-chart-fill-opacity')) || 0.2;
     const series = m.series.map((s, i) => {
       const base = {
-        name: s.name, type: s.type, yAxisIndex: Math.min(s.y_axis, yAxis.length - 1),
+        name: s.name, type: s.type, [axisKey]: Math.min(s.y_axis, valueAxes.length - 1),
         stack: s.stack || undefined, connectNulls: false, animation: false,
         data: isTime ? s.data.map((p) => [p[0], p[1]].concat(p.slice(2)))
           : cats.map((c) => { const p = s.data.find((q) => String(q[0]) === c); return p ? p[1] : null; }),
@@ -124,18 +135,18 @@
         base.symbolSize = 5;
         if (s.area) base.areaStyle = { opacity: fill };
       }
-      if (s.extra_dims && s.extra_dims.length) base.__extra = s.extra_dims;
       return base;
     });
-    // mark lines go on the first series bound to the matching y axis
+    // Mark lines go on the first series bound to the matching value axis.
     for (const ml of m.mark_lines || []) {
-      const idx = ml.axis === 'x' ? 0 : Math.max(0, series.findIndex((s) => s.yAxisIndex === ml.y_axis));
+      const idx = ml.axis === 'x' ? 0 : Math.max(0, series.findIndex((s) => s[axisKey] === ml.y_axis));
       const target = series[idx] || series[0];
       if (!target) continue;
       const t = TM.tone(ml.tone);
+      const key = (ml.axis === 'x') !== horizontal ? 'xAxis' : 'yAxis';
       target.markLine = target.markLine || { symbol: 'none', animation: false, data: [] };
       target.markLine.data.push({
-        [ml.axis === 'x' ? 'xAxis' : 'yAxis']: ml.value, name: ml.label,
+        [key]: ml.value, name: ml.label,
         lineStyle: { color: t.color, type: t.type, width: 1 },
         label: ml.axis === 'x'
           ? { show: false, formatter: ml.label }
@@ -144,11 +155,16 @@
       });
     }
     const extraOf = Object.fromEntries(m.series.map((s) => [s.name, s.extra_dims || []]));
+    // Named categories always show every label (never thinned out by ECharts).
+    const catAxis = { type: 'category', data: cats, name: m.x_axis.name, nameLocation: 'end', nameGap: 4, axisLabel: { interval: 0, hideOverlap: false } };
     return {
-      legend: { data: m.series.map((s) => s.name) },
-      grid: { right: 50 + Math.max(0, nRight - 1) * 56 },
+      // Always a single scrolling row, so legends never wrap onto axis names in narrow cells.
+      legend: { type: 'scroll', data: m.series.map((s) => s.name) },
+      grid: horizontal
+        ? { left: 8, right: 24, top: m.y_axes.some((a) => a.position === 'right') ? 72 : 50, bottom: 34, containLabel: true }
+        : { right: 50 + maxRightOffset },
       tooltip: {
-        trigger: 'axis', confine: true,
+        trigger: 'axis', confine: true, axisPointer: { type: isTime ? 'line' : 'shadow' },
         formatter: (items) => {
           if (!items.length) return '';
           const head = isTime ? fmtTime(items[0].value[0]) : esc(m.x_axis.name + ' ' + items[0].axisValue);
@@ -160,8 +176,9 @@
           return '<div style="font-weight:600;margin-bottom:2px">' + head + '</div>' + rows.join('<br>');
         },
       },
-      xAxis: isTime ? { type: 'time' } : { type: 'category', data: cats, name: m.x_axis.name, nameLocation: 'end', nameGap: 4 },
-      yAxis,
+      xAxis: isTime ? { type: 'time' } : horizontal ? valueAxes : catAxis,
+      // Horizontal: category labels are self-explanatory; an axis name would collide with the top value axis.
+      yAxis: horizontal ? { ...catAxis, name: '', inverse: true } : valueAxes,
       dataZoom: isTime ? [{ type: 'inside', filterMode: 'none' }] : [],
       series,
     };
@@ -171,6 +188,8 @@
     const m = S.models.get(id), chart = S.charts.get(id);
     if (!m || !chart) return;
     chart.setOption(buildOption(m), { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] });
+    const notes = document.querySelector('[data-notes="' + id + '"]');
+    if (notes) notes.textContent = (m.notes || []).join(' · ');
   }
 
   // ---------- layout: one panel per group, one cell per chart ----------
@@ -195,7 +214,8 @@
         body);
       for (const [i, c] of g.charts.entries()) {
         const box = el('div', { class: 'tm-chart', 'data-chart': c.id });
-        const cell = el('div', { class: 'tm-cell' }, i > 0 ? el('div', { class: 'tm-cell__title', text: c.title }) : null, box);
+        const cell = el('div', { class: 'tm-cell' }, i > 0 ? el('div', { class: 'tm-cell__title', text: c.title }) : null,
+          el('div', { class: 'tm-cell__notes', 'data-notes': c.id }), box);
         body.append(cell);
       }
       root.append(panel);
@@ -243,6 +263,8 @@
     setStatus('loading…');
     const d = await api('./api/runs/' + encodeURIComponent(S.run) + '/snapshot?' + viewParams());
     S.target = d.target_id; S.gen = d.gen; S.rev = d.data_rev; S.cursor = d.cursor;
+    S.bucket = d.bucket_sec;
+    setSegPressed('#bucket', S.bucket);
     writeHash();
     buildLayout(d.charts);
     S.models.clear();
@@ -286,6 +308,10 @@
     requestAnimationFrame(() => document.documentElement.classList.remove('tm-theme-switching'));
   }
 
+  function setSegPressed(id, value) {
+    for (const b of document.querySelectorAll(id + ' button')) b.setAttribute('aria-pressed', String(b.dataset.v === String(value)));
+  }
+
   function bindSeg(id, current, onPick) {
     const seg = $(id);
     for (const b of seg.querySelectorAll('button')) {
@@ -310,7 +336,7 @@
     document.documentElement.dataset.tmTheme = S.theme;
     for (const sel of document.querySelectorAll('select.tm-select')) TMSelect.enhance(sel);
     bindSeg('#theme', S.theme, setTheme);
-    bindSeg('#bucket', S.bucket, (v) => { S.bucket = parseInt(v, 10); guarded(snapshot); });
+    bindSeg('#bucket', S.bucket, (v) => { S.bucket = parseInt(v, 10); S.bucketPinned = true; guarded(snapshot); });
     $('#run').addEventListener('change', (e) => { S.run = e.target.value; S.target = null; guarded(async () => { await loadRuns(); await snapshot(); }); });
     $('#baseline').addEventListener('change', (e) => { S.baseline = e.target.value; guarded(snapshot); });
     $('#target').addEventListener('change', (e) => { S.target = e.target.value; guarded(snapshot); });

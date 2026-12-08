@@ -15,8 +15,11 @@ impl ChartSpec for RefitCalibration {
             kind: ChartKind::DualAxis,
             group: "refit",
             x_axis: XAxis::time(),
-            y_axes: vec![YAxis::left("R² · AUC"), YAxis::right("fit ms")],
+            // Display clamp: one early negative R² outlier must not squash the [0, 1] band
+            // and the gate lines. Raw values stay in the data (and the tooltip).
+            y_axes: vec![YAxis::left("R² · AUC").range(-0.5, 1.0), YAxis::right("fit ms")],
             percent: false,
+            horizontal: false,
         }
     }
     fn query<'a>(&'a self, pool: &'a SqlitePool, q: &'a ChartQuery) -> BoxFuture<'a, anyhow::Result<ChartDelta>> {
@@ -38,6 +41,10 @@ impl ChartSpec for RefitCalibration {
             let mut r2 = Series::line("val R²");
             let mut auc = Series::line("val tail AUC").dashed();
             let mut ms = Series::bar("fit ms").axis(1);
+            let below = rows.iter().filter(|r| r.1.is_some_and(|v| v < -0.5)).count();
+            if below > 0 {
+                d.notes.push(format!("{below} R² value(s) below −0.5 clipped (raw value in tooltip)"));
+            }
             for (t, a, c, f) in rows {
                 let bt = super::sql::bucket(t, b);
                 r2.push_t(bt, a);

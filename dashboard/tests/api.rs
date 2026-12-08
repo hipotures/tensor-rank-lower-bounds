@@ -68,6 +68,7 @@ async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
     for k in 0..5 {
         write_minute(&dir, k);
     }
+    write_state(&dir);
     let st = state_for(&dir, "api", None).await;
     ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
     let router = app::server::router(st.clone()).await.unwrap();
@@ -84,6 +85,42 @@ async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
     assert_eq!(snap1["target_id"], TID);
     let charts1 = snap1["charts"].as_array().unwrap();
     assert!(charts1.len() >= 6);
+    let chart = |id: &str| charts1.iter().find(|c| c["id"] == id).unwrap_or_else(|| panic!("chart {id} missing")).clone();
+    for id in ["host_memory", "host_load_disk", "branch_progress", "proof_size", "solver_throughput", "ml_accuracy"] {
+        let c = chart(id);
+        assert!(c["series"].as_array().unwrap().iter().any(|s| !s["data"].as_array().unwrap().is_empty()), "{id} empty");
+    }
+    // nested `$.host.*` extraction
+    let hm = chart("host_memory");
+    let tree = hm["series"].as_array().unwrap().iter().find(|s| s["name"] == "solver tree RSS MB").unwrap();
+    assert_eq!(tree["data"].as_array().unwrap().last().unwrap()[1], 940);
+    let hl = chart("host_load_disk");
+    assert!(hl["series"].as_array().unwrap().iter().any(|s| s["name"] == "load 15m"));
+    assert!(hl["mark_lines"].as_array().unwrap().iter().any(|m| m["value"] == 4.0));
+    // per-branch pending from state.json, horizontal category chart
+    let bp = chart("branch_progress");
+    assert_eq!(bp["horizontal"], true);
+    let pend = bp["series"].as_array().unwrap().iter().find(|s| s["name"] == "pending").unwrap();
+    assert_eq!(pend["data"][0], serde_json::json!(["b000", 2]));
+    // ML accuracy notes summarise soft timeouts and handoffs
+    let notes = chart("ml_accuracy")["notes"].to_string();
+    assert!(notes.contains("soft-timeout leaves") && notes.contains("specialist handoffs 1"), "{notes}");
+    // CPU pipeline never exceeds the stage concurrency of the fixture (3 leaves / minute)
+    let cpu = chart("cpu_pipeline");
+    let max_cores: f64 = cpu["series"].as_array().unwrap().iter().filter(|s| s["stack"] == "cpu")
+        .flat_map(|s| s["data"].as_array().unwrap().iter().map(|p| p[1].as_f64().unwrap_or(0.0))).fold(0.0, f64::max);
+    assert!(max_cores < 3.0, "per-stage cores must be spread over run time, got {max_cores}");
+    // top features: horizontal, descending
+    let tf = chart("refit_features");
+    assert_eq!(tf["horizontal"], true);
+    assert_eq!(tf["series"][0]["data"][0][0], "f1");
+    // auto bucket when bucket_sec is omitted (short fixture -> 1 min)
+    let (auto, _) = get_json(&router, "/api/runs/demo/snapshot").await;
+    assert_eq!(auto["bucket_sec"], 60);
+    // KPI strip surfaces host RAM / solver tree
+    let host_kpi = snap1["kpis"].as_array().unwrap().iter().find(|k| k["key"] == "host").unwrap().clone();
+    assert_eq!(host_kpi["value"], "24.0 / 64 GB");
+    assert!(host_kpi["sub"].as_str().unwrap().contains("940 MB · 5 procs"));
     assert!(charts1.iter().all(|c| c["series"].is_array() && c["mode"] == "full"));
     let gen1 = snap1["gen"].as_i64().unwrap();
     let rev1 = snap1["data_rev"].as_i64().unwrap();
@@ -152,5 +189,31 @@ async fn auth_token_protects_api_and_page() {
     assert_eq!(get(&router, "/", &[("cookie", &pair)]).await.0, StatusCode::OK);
     assert_eq!(get(&router, "/api/runs", &[("cookie", &pair)]).await.0, StatusCode::OK);
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn legacy_flat_host_keys_still_chart() {
+    let dir = tmp_dir("legacy");
+    write_minute(&dir, 0);
+    // An older status line: no nested `host` object, only flat keys.
+    std::fs::write(
+        dir.join("status_history.jsonl"),
+        format!("{}\n", serde_json::json!({"ts": iso(T0 + 59), "active_target": TID,
+            "targets": {TID: {"pending": 3}}, "host_loadavg_1m": 7.5, "proc_tree_rss_mb": 321.0,
+            "host_mem_used_gb": 9.0})),
+    )
+    .unwrap();
+    let st = state_for(&dir, "legacy", None).await;
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let router = app::server::router(st).await.unwrap();
+    let (snap, _) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+    let find = |chart: &str, series: &str| -> Value {
+        let c = snap["charts"].as_array().unwrap().iter().find(|c| c["id"] == chart).unwrap();
+        c["series"].as_array().unwrap().iter().find(|s| s["name"] == series).unwrap()["data"][0][1].clone()
+    };
+    assert_eq!(find("host_load_disk", "load 1m"), 7.5);
+    assert_eq!(find("host_memory", "solver tree RSS MB"), 321);
+    assert_eq!(find("host_memory", "host mem used GB"), 9);
     let _ = std::fs::remove_dir_all(&dir);
 }

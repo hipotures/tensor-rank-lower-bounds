@@ -37,7 +37,46 @@ pub async fn status_last_per_bucket(
     b: i64,
     paths: &[String],
 ) -> Result<Vec<(i64, Vec<Option<f64>>)>> {
-    let cols: String = (0..paths.len()).map(|i| format!(", CAST(json_extract(s.payload_json, ?{}) AS REAL)", i + 4)).collect();
+    let alts: Vec<Vec<String>> = paths.iter().map(|p| vec![p.clone()]).collect();
+    status_fields(pool, run, tid, b, &alts).await
+}
+
+/// Paths for a host metric: the nested `$.host.<field>` written by current producers,
+/// then legacy/flat spellings (`$.<field>` and any extra aliases).
+pub fn host_field(field: &str, aliases: &[&str]) -> Vec<String> {
+    let mut v = vec![format!("$.host.{field}"), format!("$.{field}")];
+    v.extend(aliases.iter().map(|a| format!("$.{a}")));
+    v
+}
+
+/// Like [`status_last_per_bucket`], but each column is a list of alternative JSON
+/// paths; the first non-null one wins (`COALESCE`).
+pub async fn status_fields(
+    pool: &SqlitePool,
+    run: &str,
+    tid: &str,
+    b: i64,
+    paths: &[Vec<String>],
+) -> Result<Vec<(i64, Vec<Option<f64>>)>> {
+    let mut binds: Vec<&String> = Vec::new();
+    let mut cols = String::new();
+    for alts in paths {
+        let parts: Vec<String> = alts
+            .iter()
+            .map(|p| {
+                binds.push(p);
+                format!("CAST(json_extract(s.payload_json, ?{}) AS REAL)", binds.len() + 3)
+            })
+            .collect();
+        // SQLite's COALESCE needs at least two arguments.
+        if parts.len() == 1 {
+            cols.push_str(&format!(", {}", parts[0]));
+        } else {
+            cols.push_str(&format!(", COALESCE({})", parts.join(", ")));
+        }
+    }
+    let cols_n = paths.len();
+    let paths = &binds;
     let sql = format!(
         "SELECT s.ts_epoch{cols} FROM status_snapshots s
          WHERE s.id IN (
@@ -48,8 +87,8 @@ pub async fn status_last_per_bucket(
         b = b.max(1)
     );
     let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(run).bind(tid).bind(format!("$.targets.{}", quote_key(tid)));
-    for p in paths {
-        q = q.bind(p);
+    for p in paths.iter() {
+        q = q.bind(*p);
     }
     use sqlx::Row;
     let rows = q.fetch_all(pool).await?;
@@ -57,7 +96,7 @@ pub async fn status_last_per_bucket(
         .iter()
         .map(|r| {
             let t: i64 = r.get(0);
-            let vals = (0..paths.len()).map(|i| r.get::<Option<f64>, _>(i + 1)).collect();
+            let vals = (0..cols_n).map(|i| r.get::<Option<f64>, _>(i + 1)).collect();
             (bucket(t, b), vals)
         })
         .collect())
@@ -102,10 +141,18 @@ pub struct Outcome {
     pub base_cpu: Option<f64>,
     pub base_arm: Option<String>,
     pub timeout_sec: f64,
+    pub expected_cpu: Option<f64>,
+}
+
+impl Outcome {
+    pub fn solved(&self) -> bool {
+        self.status == "UNSAT" || self.status == "SAT"
+    }
 }
 
 pub async fn outcomes(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Outcome>> {
-    let rows: Vec<(i64, String, Option<String>, Option<String>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<String>, Option<f64>)> =
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(i64, String, Option<String>, Option<String>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<String>, Option<f64>, Option<f64>)> =
         sqlx::query_as(
             "SELECT ts_epoch, event, arm_id,
                     json_extract(payload_json, '$.status'),
@@ -116,7 +163,8 @@ pub async fn outcomes(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Out
                     CAST(json_extract(payload_json, '$.zstd_sec') AS REAL),
                     CAST(json_extract(payload_json, '$.paired_base_cpu') AS REAL),
                     json_extract(payload_json, '$.paired_base_arm'),
-                    CAST(json_extract(payload_json, '$.timeout_sec') AS REAL)
+                    CAST(json_extract(payload_json, '$.timeout_sec') AS REAL),
+                    CAST(json_extract(payload_json, '$.expected_cpu_sec') AS REAL)
              FROM controller_events
              WHERE run_id = ? AND target_id = ? AND event IN ('exploit_outcome', 'explore_outcome')
              ORDER BY ts_epoch, id",
@@ -140,6 +188,7 @@ pub async fn outcomes(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Out
             base_cpu: r.9,
             base_arm: r.10,
             timeout_sec: r.11.unwrap_or(0.0),
+            expected_cpu: r.12,
         })
         .collect())
 }
@@ -246,6 +295,111 @@ pub async fn pending_series(pool: &SqlitePool, run: &str, tid: &str, b: i64) -> 
     for (bt, v) in status {
         if let Some(p) = v[0] {
             out.insert(bt, p);
+        }
+    }
+    Ok(out)
+}
+
+/// A verified leaf with the fields used by per-branch, proof-size and throughput charts.
+#[derive(Debug, Clone)]
+pub struct Leaf {
+    pub t: i64,
+    pub branch_id: Option<i64>,
+    pub arm: String,
+    pub cpu: f64,
+    pub drat: f64,
+    pub conflicts: Option<f64>,
+    pub raw_bytes: Option<f64>,
+    pub zst_bytes: Option<f64>,
+}
+
+pub async fn leaves(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Leaf>> {
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(i64, Option<i64>, Option<String>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>)> =
+        sqlx::query_as(
+            "SELECT ts_epoch, branch_id, arm_id, cpu_sec,
+                    CAST(json_extract(payload_json, '$.drat_trim_sec') AS REAL),
+                    CAST(json_extract(payload_json, '$.conflicts') AS REAL),
+                    CAST(json_extract(payload_json, '$.raw_lrat_bytes') AS REAL),
+                    CAST(json_extract(payload_json, '$.lrat_zst_bytes') AS REAL)
+             FROM verified_leaves WHERE run_id = ? AND target_id = ? ORDER BY ts_epoch, id",
+        )
+        .bind(run)
+        .bind(tid)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| Leaf {
+            t: r.0,
+            branch_id: r.1,
+            arm: r.2.unwrap_or_else(|| "?".into()),
+            cpu: r.3.unwrap_or(0.0),
+            drat: r.4.unwrap_or(0.0),
+            conflicts: r.5,
+            raw_bytes: r.6,
+            zst_bytes: r.7,
+        })
+        .collect())
+}
+
+/// First and last timestamp seen for a target across all ingested tables.
+pub async fn span(pool: &SqlitePool, run: &str, tid: &str) -> Result<Option<(i64, i64)>> {
+    let row: (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT MIN(lo), MAX(hi) FROM (
+            SELECT MIN(ts_epoch) AS lo, MAX(ts_epoch) AS hi FROM verified_leaves WHERE run_id = ?1 AND target_id = ?2
+            UNION ALL SELECT MIN(ts_epoch), MAX(ts_epoch) FROM controller_events WHERE run_id = ?1 AND target_id = ?2
+            UNION ALL SELECT MIN(ts_epoch), MAX(ts_epoch) FROM recubes WHERE run_id = ?1 AND target_id = ?2
+            UNION ALL SELECT MIN(ts_epoch), MAX(ts_epoch) FROM status_snapshots WHERE run_id = ?1 AND target_id = ?2)",
+    )
+    .bind(run)
+    .bind(tid)
+    .fetch_one(pool)
+    .await?;
+    Ok(match row {
+        (Some(a), Some(b)) => Some((a, b)),
+        _ => None,
+    })
+}
+
+/// Pending leaves per `branch_id` from the run's `state.json` (read-only, current state only).
+/// Returns `None` when the run has no readable `state.json` or no entry for the target.
+pub async fn state_pending_by_branch(pool: &SqlitePool, run: &str, tid: &str) -> Result<Option<BTreeMap<i64, f64>>> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT path FROM runs WHERE id = ?").bind(run).fetch_optional(pool).await?;
+    let Some((dir,)) = row else { return Ok(None) };
+    let Ok(raw) = tokio::fs::read(std::path::Path::new(&dir).join("state.json")).await else { return Ok(None) };
+    let Ok(state) = serde_json::from_slice::<serde_json::Value>(&raw) else { return Ok(None) };
+    let Some(specs) = state.pointer("/targets").and_then(|t| t.get(tid)).and_then(|t| t.get("pending_specs")).and_then(|v| v.as_array())
+    else {
+        return Ok(None);
+    };
+    let mut out = BTreeMap::new();
+    for sp in specs {
+        if let Some(b) = sp.get("branch_id").and_then(serde_json::Value::as_i64) {
+            *out.entry(b).or_insert(0.0) += 1.0;
+        }
+    }
+    Ok(Some(out))
+}
+
+/// Controller-style effective branching factor reconstructed from event logs:
+/// over the last `window` completions (verified leaves + recubes, in time order),
+/// `children produced by recubes / completions`. `None` until 20 completions exist.
+pub async fn ebf_fallback(pool: &SqlitePool, run: &str, tid: &str, b: i64, window: usize) -> Result<BTreeMap<i64, f64>> {
+    let mut ev: Vec<(i64, f64)> = recubes(pool, run, tid).await?.into_iter().map(|r| (r.0, r.1 as f64)).collect();
+    ev.extend(verified(pool, run, tid).await?.into_iter().map(|v| (v.0, 0.0)));
+    ev.sort_by_key(|e| e.0);
+    let mut win: std::collections::VecDeque<f64> = std::collections::VecDeque::with_capacity(window + 1);
+    let mut sum = 0.0;
+    let mut out = BTreeMap::new();
+    for (t, children) in ev {
+        win.push_back(children);
+        sum += children;
+        if win.len() > window {
+            sum -= win.pop_front().unwrap_or(0.0);
+        }
+        if win.len() >= 20 {
+            out.insert(bucket(t, b), sum / win.len() as f64);
         }
     }
     Ok(out)

@@ -20,6 +20,7 @@ impl ChartSpec for DepthLevels {
             x_axis: XAxis::category("rec_level"),
             y_axes: vec![YAxis::left("leaves"), YAxis::right("mean CPU s")],
             percent: false,
+            horizontal: false,
         }
     }
     fn query<'a>(&'a self, pool: &'a SqlitePool, q: &'a ChartQuery) -> BoxFuture<'a, anyhow::Result<ChartDelta>> {

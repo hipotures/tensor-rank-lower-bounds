@@ -37,8 +37,9 @@ impl ChartSpec for Frontier {
             kind: ChartKind::DualAxis,
             group: "frontier",
             x_axis: XAxis::time(),
-            y_axes: vec![YAxis::left("pending"), YAxis::right("solved/h · CPU-h"), YAxis::right("EBF").offset(56)],
+            y_axes: vec![YAxis::left("pending"), YAxis::right("solved/h · CPU-h"), YAxis::right("EBF").offset(72)],
             percent: false,
+            horizontal: false,
         }
     }
     fn query<'a>(&'a self, pool: &'a SqlitePool, q: &'a ChartQuery) -> BoxFuture<'a, anyhow::Result<ChartDelta>> {
@@ -68,11 +69,22 @@ impl ChartSpec for Frontier {
 
             let ebf_rows =
                 sql::status_last_per_bucket(pool, run, tid, b, &[sql::cpath(tid, "effective_branching_factor")]).await?;
-            let mut ebf = Series::line("EBF").axis(2).dashed();
+            // Status-reported EBF where available; before status_history.jsonl existed,
+            // the controller's definition reconstructed from recube/verified logs.
+            let mut ebf_map = sql::ebf_fallback(pool, run, tid, b, 200).await?;
+            let mut reported = 0usize;
             for (t, v) in ebf_rows {
-                if v[0].is_some() {
-                    ebf.push_t(t, v[0]);
+                if let Some(x) = v[0] {
+                    ebf_map.insert(t, x);
+                    reported += 1;
                 }
+            }
+            let mut ebf = Series::line("EBF").axis(2).dashed();
+            for (t, v) in &ebf_map {
+                ebf.push_t(*t, Some(*v));
+            }
+            if reported < ebf_map.len() {
+                d.notes.push("EBF before status_history.jsonl: reconstructed from recube/verified logs (last 200)".into());
             }
 
             let last_main = [pending.data.last(), sph.data.last(), cpu_s.data.last()]

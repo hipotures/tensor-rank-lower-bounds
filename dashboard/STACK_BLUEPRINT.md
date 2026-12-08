@@ -90,13 +90,18 @@ and returns the canonical JSON shape:
 
 ```json
 { "id": "frontier", "title": "...", "kind": "timeseries|stacked_area|bar|dual_axis", "group": "frontier",
-  "percent": false, "x_axis": {"type": "time|category", "name": ""},
+  "percent": false, "horizontal": false, "x_axis": {"type": "time|category", "name": ""},
   "y_axes": [{"name": "pending", "position": "left", "offset": 0, "min": null, "max": null}],
   "series": [{"name": "pending", "type": "line|bar", "y_axis": 0, "stack": null, "area": true,
               "style": "solid|dashed|dotted", "extra_dims": [], "data": [[1796678700000, 435]]}],
   "mark_lines": [{"axis": "x|y", "value": 1.0, "label": "EBF 1.0", "y_axis": 2, "tone": "threshold|target|event|neutral"}],
+  "notes": ["optional summary line"],
   "mode": "full|append_or_update_tail", "cursor_ts": 1796711700, "data_rev": 42 }
 ```
+
+`horizontal` draws category charts as horizontal bars (categories top-to-bottom in data order).
+A chart whose new rows revise older buckets (CPU spread over a job's run time) also sets a
+server-side `lookback_sec`; diffs then re-send that much extra history, keeping equivalence exact.
 
 The frontend has exactly one renderer (`buildOption`) and one merger (`mergeDelta`) for this shape.
 Charts sharing a `group` share a panel. **Adding chart #N is one Rust file plus one registry line,
@@ -106,7 +111,7 @@ with zero JavaScript.**
 
 ```
 GET ./api/runs                                         → runs, discovered targets, headline KPIs
-GET ./api/runs/{run}/snapshot?target=&bucket_sec=60[&baseline=]
+GET ./api/runs/{run}/snapshot?target=[&bucket_sec=60][&baseline=]   (no bucket_sec: <2 h → 60, 2–12 h → 300, >12 h → 900)
     → { kpis, gen, data_rev, cursor:{gen,data_rev,status_id,verified_id,explore_id,refit_id,recube_id,last_bucket_ts}, charts[] }
 GET ./api/runs/{run}/diff?target=&bucket_sec=60&gen=&since_rev=&since_bucket_ts=
     → {"reset": true}                         if gen changed (file rotated/truncated) → client re-snapshots

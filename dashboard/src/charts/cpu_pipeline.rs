@@ -1,9 +1,16 @@
 //! Panel 2 — CPU pipeline & host: cores busy per stage (stacked), eff_par,
 //! solve/verify tokens, and host load average.
+//!
+//! Outcomes are logged when a leaf *finishes*. Counting all of its CPU in the
+//! completion bucket produced impossible spikes (e.g. 35–40 "cores" on an 8-core
+//! host at 1-minute buckets). Instead each stage's CPU is spread over the interval
+//! it ran in: stages are single-threaded and sequential, ending at the event time
+//! (`solve → drat-trim → lrat-check → zstd`), so `cores = CPU-s / bucket-s`.
 
 use std::collections::BTreeMap;
 
-use super::sql::{self, bucket};
+use super::rolling::spread;
+use super::sql;
 use super::*;
 
 pub struct CpuPipeline;
@@ -18,27 +25,34 @@ impl ChartSpec for CpuPipeline {
             kind: ChartKind::StackedArea,
             group: "cpu",
             x_axis: XAxis::time(),
-            y_axes: vec![YAxis::left("cores"), YAxis::right("load / tokens")],
+            y_axes: vec![YAxis::left("cores (CPU-s/s)"), YAxis::right("load · tokens")],
             percent: false,
+            horizontal: false,
         }
     }
     fn query<'a>(&'a self, pool: &'a SqlitePool, q: &'a ChartQuery) -> BoxFuture<'a, anyhow::Result<ChartDelta>> {
         Box::pin(async move {
             let (run, tid, b) = (q.run_id.as_str(), q.target_id.as_str(), q.bucket_sec);
             let mut d = ChartDelta::new(self.id(), self.meta());
-            // stage -> bucket -> cpu seconds
             let stages = ["solve", "drat-trim", "lrat-check", "zstd"];
             let mut per: [BTreeMap<i64, f64>; 4] = Default::default();
+            let mut longest = 0.0f64;
             for o in sql::outcomes(pool, run, tid).await? {
-                let bt = bucket(o.t, b);
-                for (i, v) in [o.solve_cpu, o.drat_sec, o.lrat_sec, o.zstd_sec].into_iter().enumerate() {
-                    *per[i].entry(bt).or_default() += v;
+                let parts = [o.solve_cpu, o.drat_sec, o.lrat_sec, o.zstd_sec];
+                let total: f64 = parts.iter().sum();
+                longest = longest.max(total);
+                // Lay the stages back-to-back, ending at the event time.
+                let mut start = o.t as f64 - total;
+                for (i, v) in parts.into_iter().enumerate() {
+                    spread(&mut per[i], start, start + v, v, b);
+                    start += v;
                 }
             }
+            d.lookback_sec = longest.ceil() as i64;
             let all: std::collections::BTreeSet<i64> = per.iter().flat_map(|m| m.keys().copied()).collect();
             for (i, name) in stages.iter().enumerate() {
                 if per[i].values().all(|v| *v == 0.0) {
-                    continue;
+                    continue; // e.g. zstd_sec is only charted once the producer logs it
                 }
                 let mut s = Series::line(*name).stacked("cpu").area();
                 for t in &all {
@@ -47,17 +61,17 @@ impl ChartSpec for CpuPipeline {
                 d.series.push(s);
             }
 
-            let rows = sql::status_last_per_bucket(
+            let rows = sql::status_fields(
                 pool,
                 run,
                 tid,
                 b,
                 &[
-                    "$.effective_parallelism".into(),
-                    "$.active_solve_tokens".into(),
-                    "$.active_verify_tokens".into(),
-                    "$.host.load_1m".into(),
-                    "$.max_cpu_slots".into(),
+                    vec!["$.effective_parallelism".into(), "$.eff_par".into()],
+                    vec!["$.active_solve_tokens".into(), "$.solve_tokens".into()],
+                    vec!["$.active_verify_tokens".into(), "$.verify_tokens".into()],
+                    sql::host_field("load_1m", &["host_loadavg_1m"]),
+                    vec!["$.max_cpu_slots".into()],
                 ],
             )
             .await?;

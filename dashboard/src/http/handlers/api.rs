@@ -16,8 +16,9 @@ use crate::services::read_model::{self, RunRev};
 #[derive(Debug, Default, Deserialize)]
 pub struct ViewParams {
     pub target: Option<String>,
-    #[serde(default = "default_bucket")]
-    pub bucket_sec: i64,
+    /// Bucket size; when absent it is chosen from the target's time span
+    /// (< 2 h → 1 min, 2–12 h → 5 min, > 12 h → 15 min).
+    pub bucket_sec: Option<i64>,
     pub baseline: Option<String>,
     #[serde(rename = "gen")]
     pub generation: Option<i64>,
@@ -27,8 +28,13 @@ pub struct ViewParams {
     pub last_bucket_ts: Option<i64>,
 }
 
-fn default_bucket() -> i64 {
-    60
+/// Default bucket for a run span in seconds.
+pub fn auto_bucket(span_sec: i64) -> i64 {
+    match span_sec {
+        s if s < 2 * 3600 => 60,
+        s if s <= 12 * 3600 => 300,
+        _ => 900,
+    }
 }
 
 fn err(status: StatusCode, msg: &str) -> Response {
@@ -99,8 +105,11 @@ async fn resolve(state: &AppState, run_id: &str, p: &ViewParams) -> anyhow::Resu
         }
     }
     let bucket_sec = match p.bucket_sec {
-        b if (10..=86_400).contains(&b) => b,
-        _ => 60,
+        Some(b) if (10..=86_400).contains(&b) => b,
+        _ => {
+            let span = crate::charts::sql::span(&state.pool, run_id, &target_id).await?;
+            auto_bucket(span.map(|(a, b)| b - a).unwrap_or(0))
+        }
     };
     Ok(Some(Resolved { q: ChartQuery { run_id: run_id.to_string(), target_id, bucket_sec, baseline }, rev, targets }))
 }

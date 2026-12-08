@@ -153,8 +153,16 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
     let r2_gated = c.get("r2_gated").and_then(Value::as_bool).unwrap_or(false);
     let tail_gated = c.get("tail_gated").and_then(Value::as_bool).unwrap_or(false);
     let status = s(&t, &["status"]).unwrap_or_else(|| "—".into());
-    let mem_used = f(&st, &["host", "host_mem_used_gb"]);
-    let mem_total = f(&st, &["host", "host_mem_total_gb"]);
+    // Nested `host.*` (current producers) with legacy flat-key fallbacks.
+    let host = |k: &str, legacy: &[&str]| -> Option<f64> {
+        f(&st, &["host", k]).or_else(|| f(&st, &[k])).or_else(|| legacy.iter().find_map(|l| f(&st, &[l])))
+    };
+    let mem_used = host("host_mem_used_gb", &[]);
+    let mem_total = host("host_mem_total_gb", &[]);
+    let mem_avail = host("host_mem_available_gb", &[]);
+    let tree_rss = host("tree_rss_mb", &["proc_tree_rss_mb"]);
+    let tree_procs = host("tree_procs", &[]);
+    let orch_rss = host("orch_rss_mb", &[]);
 
     Ok(vec![
         kpi(
@@ -200,16 +208,32 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
         kpi("cpu_h", "Total CPU-h", fmt(cpu_h, 1), "target".into(), "normal"),
         kpi(
             "storage",
-            "Archive / Disk / RAM",
+            "Archive / Disk / Tmp",
             format!(
                 "{} / {} GB",
                 fmt(f(&st, &["lrat_archive_gb"]), 2),
                 fmt(f(&st, &["free_disk_gb"]), 1)
             ),
-            format!("RAM {}/{} GB · tree {} MB", fmt(mem_used, 1), fmt(mem_total, 0), fmt(f(&st, &["host", "tree_rss_mb"]), 0)),
+            format!("archive / free disk · free tmp {} GB", fmt(f(&st, &["free_tmp_gb"]), 1)),
             match f(&st, &["free_disk_gb"]) {
                 Some(g) if g < 5.0 => "danger",
                 Some(g) if g < 20.0 => "warning",
+                _ => "normal",
+            },
+        ),
+        kpi(
+            "host",
+            "Host RAM / solver tree",
+            format!("{} / {} GB", fmt(mem_used, 1), fmt(mem_total, 0)),
+            format!(
+                "tree {} MB · {} procs · orch {} MB",
+                fmt(tree_rss, 0),
+                fmt(tree_procs, 0),
+                fmt(orch_rss, 0)
+            ),
+            match (mem_avail, mem_total) {
+                (Some(a), Some(t)) if t > 0.0 && a / t < 0.05 => "danger",
+                (Some(a), Some(t)) if t > 0.0 && a / t < 0.15 => "warning",
                 _ => "normal",
             },
         ),

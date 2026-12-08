@@ -51,6 +51,7 @@ rg -l -i '/home/|exp-kg3|kg3_f2_r12|localhost:8787|/tmp/exp' src assets database
                x_axis: XAxis::time(),
                y_axes: vec![YAxis::left("conflicts")],
                percent: false,
+               horizontal: false,                 // category charts: true = horizontal bars
            }
        }
        fn query<'a>(&'a self, pool: &'a SqlitePool, q: &'a ChartQuery) -> BoxFuture<'a, anyhow::Result<ChartDelta>> {
@@ -83,6 +84,14 @@ rg -l -i '/home/|exp-kg3|kg3_f2_r12|localhost:8787|/tmp/exp' src assets database
 - **Causal time series.** A time bucket's value may depend only on rows at or before it. The registry
   derives diffs by slicing each chart's tail (`ChartDelta::into_tail`), and the test
   `snapshot_plus_diff_equals_fresh_snapshot...` enforces equivalence.
+- **Jobs that span buckets.** If a row revises earlier buckets (e.g. spreading a finished leaf's CPU
+  over the time it ran, see `cpu_pipeline.rs`), set `d.lookback_sec` to the longest span so diffs
+  re-send enough history. Prefer rolling windows (`charts/rolling.rs`) over raw per-bucket values
+  at 1-minute resolution, which otherwise draw single-leaf "barcode" noise.
+- **Summaries** go in `d.notes` (short lines under the chart title), not in new UI code.
+- **Host metrics** live in the nested `host` object of `status_history.jsonl`; read them with
+  `sql::host_field("tree_rss_mb", &["legacy_alias"])` + `sql::status_fields`, which fall back to
+  flat legacy keys.
 - **Cast numbers.** Wrap numeric `json_extract(...)` in `CAST(... AS REAL)`: JSON integers decode as
   SQLite `INTEGER`, and sqlx refuses to decode those into `f64`.
 - **Dynamic SQL** must be wrapped in `sqlx::AssertSqlSafe(...)` (sqlx 0.9). Bind values; never format them in.
