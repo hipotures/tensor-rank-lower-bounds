@@ -959,6 +959,7 @@ pub fn verify_sat_via_python(
     }
     let bridge = tools.repo_root.join("tools/export_target_base_cnf.py");
     let out = Command::new("python3")
+        .process_group(0) // own process group: a terminal Ctrl-C reaches only the orchestrator
         .arg(&bridge)
         .arg("verify-sat")
         .arg("--target-id")

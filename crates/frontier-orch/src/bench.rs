@@ -456,7 +456,7 @@ fn benchmark_recube_depths(
     workers: usize,
     child_timeout_sec: f64,
 ) -> Value {
-    println!(
+    outln!(
         "\n=== [bench-arms] Benchmarking recube_depth in {{2, 3, 4}} on {} hard leaves ===",
         hard_leaves.len()
     );
@@ -612,7 +612,7 @@ fn benchmark_recube_depths(
             );
         }
 
-        println!(
+        outln!(
             "  leaf {}:{} | d2={:.1}s (to={}) | d3={:.1}s (to={}) | d4={:.1}s (to={})",
             spec.target_id,
             spec.branch_tag,
@@ -688,7 +688,7 @@ pub fn run_bench_arms(
             .into_iter()
             .collect();
         bids.sort_unstable();
-        println!(
+        outln!(
             "[bench-arms] Preloading {} base branches for {} ({} sampled leaves)...",
             bids.len(),
             tid,
@@ -709,7 +709,7 @@ pub fn run_bench_arms(
         }
     }
     let total_jobs = jobs.len();
-    println!(
+    outln!(
         "[bench-arms] Dispatching {} paired end-to-end jobs across {} workers (timeout={}s)...",
         total_jobs, workers, timeout_sec
     );
@@ -797,7 +797,7 @@ pub fn run_bench_arms(
             }
         }
 
-        println!("\n=== [bench-arms] Target {} (anchor={}) ===", tid, anchor_id);
+        outln!("\n=== [bench-arms] Target {} (anchor={}) ===", tid, anchor_id);
         let mut arm_summaries: Vec<Value> = Vec::new();
         for arm in &arms {
             let rows: Vec<&ArmRunRow> = t_rows
@@ -865,7 +865,7 @@ pub fn run_bench_arms(
             };
             let se_lr = std_lr / (log_ratios_all.len().max(1) as f64).sqrt();
 
-            println!(
+            outln!(
                 "  {:<24} solved={:2}/{:2} (ver={:2}, to={:2}, err={}) | solve={:6.1}s dt={:5.1}s lc={:4.1}s TOT={:6.1}s | log(base/arm)={:+.4} +/- {:.4} (both={:+.4}, n={}, wins={}) | lrat={:.1}MB",
                 arm.arm_id,
                 solved,
@@ -932,7 +932,7 @@ pub fn run_bench_arms(
     });
 
     atomic_write_json(out_path, &report, false).map_err(|e| e.to_string())?;
-    println!(
+    outln!(
         "\nSaved Phase 2 arm benchmarks to {} in {:.1}s",
         out_path.display(),
         t0.elapsed().as_secs_f64()

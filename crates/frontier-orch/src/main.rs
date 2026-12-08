@@ -1,3 +1,21 @@
+/// Print a line to stdout, ignoring write errors. `println!` panics when the reader has gone
+/// away (e.g. `| tee` killed by the terminal's Ctrl-C), which would abort the graceful
+/// shutdown before the final state.json checkpoint.
+macro_rules! outln {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($t)*);
+    }};
+}
+
+/// Like `outln!`, for stderr.
+macro_rules! errln {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($t)*);
+    }};
+}
+
 mod bench;
 mod cnf;
 mod controller;
@@ -378,13 +396,13 @@ fn main() {
                         .map_err(|e| format!("write error: {}", e))
                 })
                 .map(|(nv, nc)| {
-                    println!("Wrote {} (vars={}, clauses={})", out.display(), nv, nc);
+                    outln!("Wrote {} (vars={}, clauses={})", out.display(), nv, nc);
                 })
         }
     };
 
     if let Err(e) = res {
-        eprintln!("ERROR: {}", e);
+        errln!("ERROR: {}", e);
         std::process::exit(1);
     }
 }

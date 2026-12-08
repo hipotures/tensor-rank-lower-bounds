@@ -11,6 +11,7 @@ use crate::types::{
 };
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use serde_json::{json, Value};
+use std::os::unix::process::CommandExt;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,17 +26,17 @@ extern "C" fn handle_signal(_sig: libc::c_int) {
     GLOBAL_STOP_SIG.store(true, Ordering::SeqCst);
 }
 
+/// Graceful-stop signals: SIGINT (Ctrl-C), SIGTERM (kill) and SIGHUP (terminal or pane
+/// closed). Each only sets a flag; the main loop drains in-flight leaves back to
+/// `pending_specs` and writes the final state.json checkpoint before exiting.
+const STOP_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
 fn install_signal_handlers() {
     GLOBAL_STOP_SIG.store(false, Ordering::SeqCst);
-    unsafe {
-        libc::signal(
-            libc::SIGTERM,
-            handle_signal as *const () as libc::sighandler_t,
-        );
-        libc::signal(
-            libc::SIGINT,
-            handle_signal as *const () as libc::sighandler_t,
-        );
+    for sig in STOP_SIGNALS {
+        unsafe {
+            libc::signal(sig, handle_signal as *const () as libc::sighandler_t);
+        }
     }
 }
 
@@ -866,7 +867,7 @@ fn solve_worker_loop(
         ) {
             Ok(b) => b,
             Err(e) => {
-                eprintln!("[SOLVE_ERR] {}: {}", job.spec.branch_tag, e);
+                errln!("[SOLVE_ERR] {}: {}", job.spec.branch_tag, e);
                 let _ = tx_done.send(CompletedEvent::NonTerminal {
                     job_id: job.job_id,
                     spec: job.spec,
@@ -982,7 +983,7 @@ fn solve_worker_loop(
                 let spec_cpu = raw.solver_sec;
                 let spec_conf = raw.conflicts;
                 let rem_timeout = (job.decision.timeout_sec - spec_cpu).max(30.0);
-                println!(
+                outln!(
                     "[SPECIALIST_HANDOFF] {}:{} {} -> {} cap={:.1}s pred_cpu={:.2}s rem_timeout={:.0}s",
                     job.spec.target_id,
                     job.spec.branch_tag,
@@ -1074,7 +1075,7 @@ fn solve_worker_loop(
                         });
                     }
                     Err(e) => {
-                        eprintln!("[FATAL_SAT_VERIFY] {}: {}", job.spec.branch_tag, e);
+                        errln!("[FATAL_SAT_VERIFY] {}: {}", job.spec.branch_tag, e);
                         let _ = tx_done.send(CompletedEvent::NonTerminal {
                             job_id: job.job_id,
                             spec: job.spec,
@@ -1550,6 +1551,7 @@ fn init_target_via_python(
     let out_json = tmp_dir.join(format!("init_target_{}_{}.json", tid, std::process::id()));
     let bridge = repo_root.join("tools/export_target_base_cnf.py");
     let out = Command::new("python3")
+        .process_group(0) // own process group: a terminal Ctrl-C reaches only the orchestrator
         .arg(&bridge)
         .arg("init-target")
         .arg("--target-id")
@@ -1701,7 +1703,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 }
             }
             if synced > 0 {
-                println!(
+                outln!(
                     "[{}] [JSONL_SYNC] Recovered {} verified leaves from {} for {}",
                     utc_now_iso(),
                     synced,
@@ -1721,7 +1723,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         );
     }
 
-    println!(
+    outln!(
         "[{}] Rust Frontier Orchestrator starting | pid={} max_cpu_slots={} max_verify_concurrent={} wall_budget={}s solver={} controller={:?} explore_workers={} tier2_min={} recube_depth={:?}",
         utc_now_iso(),
         std::process::id(),
@@ -1744,7 +1746,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         if let Some(ref warm_p) = cfg.controller_warm_start {
             match controller.warm_start_from_path(warm_p, &cfg.targets, &t_qs, &cache) {
                 Ok(n_loaded) => {
-                    println!(
+                    outln!(
                         "[{}] [WARM_START] Loaded {} historical samples from {}",
                         utc_now_iso(),
                         n_loaded,
@@ -1752,7 +1754,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     );
                 }
                 Err(e) => {
-                    eprintln!("[WARM_START_WARN] {}", e);
+                    errln!("[WARM_START_WARN] {}", e);
                 }
             }
         }
@@ -1760,7 +1762,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         // and the controller training buffer is empty, rehydrate and immediately run an initial [REFIT].
         match controller.rehydrate_from_run_dir(&cfg.run_dir, &cfg.targets, &t_qs, &cache) {
             Ok(n_rehydrated) if n_rehydrated > 0 => {
-                println!(
+                outln!(
                     "[{}] [RESUME_REHYDRATE] Rehydrated {} samples from {}",
                     utc_now_iso(),
                     n_rehydrated,
@@ -1769,7 +1771,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             }
             Ok(_) => {}
             Err(e) => {
-                eprintln!("[RESUME_REHYDRATE_WARN] {}", e);
+                errln!("[RESUME_REHYDRATE_WARN] {}", e);
             }
         }
     }
@@ -2024,7 +2026,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             let ft = free_gb(&cfg.tmp_dir);
             if fd < cfg.disk_min_gb || ft < 4.0 {
                 if !disk_low {
-                    println!(
+                    outln!(
                         "[{}] [DISK_LOW] Pausing launches! free_disk={:.2}GB free_tmp={:.2}GB",
                         utc_now_iso(),
                         fd,
@@ -2120,7 +2122,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             let bd = match cache.get(&tid, spec.branch_id, spec.assume_minimal) {
                 Ok(b) => b,
                 Err(e) => {
-                    eprintln!("[CACHE_ERR] {}:{}: {}", tid, spec.branch_tag, e);
+                    errln!("[CACHE_ERR] {}:{}: {}", tid, spec.branch_tag, e);
                     if let Some(tm) = state.targets.get_mut(&tid) {
                         tm.hard_timeout_count += 1;
                         tm.hard_timeout_specs.push(spec.compact());
@@ -2220,7 +2222,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                             && tm.hard_timeout_specs.is_empty()
                         {
                             tm.status = "UNSAT_LRAT".to_string();
-                            println!(
+                            outln!(
                                 "[{}] *** [CERTIFIED 100% UNSAT+LRAT] {}: {} verified | CPU={:.1}s ***",
                                 utc_now_iso(),
                                 tid,
@@ -2368,7 +2370,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                             && tm.hard_timeout_specs.is_empty()
                         {
                             tm.status = "UNSAT_LRAT".to_string();
-                            println!(
+                            outln!(
                                 "[{}] *** [CERTIFIED 100% UNSAT+LRAT] {}: {} verified | CPU={:.1}s ***",
                                 utc_now_iso(),
                                 spec.target_id,
@@ -2448,7 +2450,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                                 if let Some(cf) = cancel_flags.get(&spec.target_id) {
                                     cf.store(true, Ordering::SeqCst);
                                 }
-                                println!(
+                                outln!(
                                     "[{}] *** [VERIFIED SAT WITNESS] {} ({}) in {:.2}s -> {} ***",
                                     utc_now_iso(),
                                     spec.target_id,
@@ -2697,7 +2699,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             );
             let el = t_start.elapsed().as_secs_f64().max(0.001);
             let (s_tok, v_tok) = cpu_pool.snapshot();
-            println!(
+            outln!(
                 "[{}] [t={:6.1}s/{:.0}s eff={:5.2}/{} tokens=S:{}+V:{}/{} solved={} ({:.0}/hr) fallbacks={}]",
                 utc_now_iso(),
                 el,
@@ -2769,7 +2771,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
 
     let el = t_start.elapsed().as_secs_f64().max(0.001);
     controller.print_status_lines(&cfg.targets);
-    println!(
+    outln!(
         "[{}] Rust Orchestrator exited cleanly | state={} | wall={:.2}s | cpu={:.1}s | eff_par={:.2}/{} | solved={} | fallbacks={} | explore_jobs={} ({:.1}s)",
         utc_now_iso(),
         campaign_state,
@@ -2783,4 +2785,21 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         controller.total_explore_cpu_sec,
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod signal_tests {
+    use super::*;
+
+    #[test]
+    fn stop_signals_set_flag_instead_of_terminating() {
+        for sig in STOP_SIGNALS {
+            install_signal_handlers();
+            assert!(!GLOBAL_STOP_SIG.load(Ordering::SeqCst));
+            // Default disposition would kill the test process; the handler must catch it.
+            assert_eq!(unsafe { libc::raise(sig) }, 0);
+            assert!(GLOBAL_STOP_SIG.load(Ordering::SeqCst), "signal {sig} did not set the stop flag");
+        }
+        GLOBAL_STOP_SIG.store(false, Ordering::SeqCst);
+    }
 }

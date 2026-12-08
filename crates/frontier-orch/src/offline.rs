@@ -792,13 +792,13 @@ fn audit_one_target(
     label: &str,
     solver_filter: Option<&str>,
 ) -> Result<Value, String> {
-    println!(
+    outln!(
         "\n=== [eval-offline] Auditing {} (strict dispatch-time causality) ===",
         label
     );
     let (events, data_meta) = reconstruct_events(repo_root, campaign_dir, tid, solver_filter);
     let n = events.len();
-    println!(
+    outln!(
         "  Reconstructed {} leaves (verified={}, recubed={}, tail={})",
         n,
         data_meta["n_verified_leaves"],
@@ -895,7 +895,7 @@ fn audit_one_target(
 
     let ab_us = ab_ns as f64 / (n.max(1) as f64) / 1000.0;
     let bcp_us = bcp_ns as f64 / (n.max(1) as f64) / 1000.0;
-    println!(
+    outln!(
         "  Rust feature latency: Tree+Alg={:.3} us ({:.5} ms/leaf) | Native BCP-0={:.1} us ({:.4} ms/leaf)",
         ab_us,
         ab_us / 1000.0,
@@ -936,7 +936,7 @@ fn audit_one_target(
         let (r_ridge, _, _) =
             eval_rolling_online(rows, &y_log, &z_tail, &z_recube, &t_launch, &t_finish, 250, false);
 
-        println!(
+        outln!(
             "  [{}] 30/70 GBDT: R2={:.3}, rho={:.3}, tail_AUC={:.3} ({:.1}ms) | Rolling GBDT: R2={:.3}, rho={:.3}, tail_AUC={:.3}, recube_AUC={:.3} (3-model refit={:.1}ms)",
             name,
             s30["regression_gbdt"]["r2"].as_f64().unwrap_or(0.0),
@@ -966,7 +966,7 @@ fn audit_one_target(
     if let Some(abc_cf) = cf_map.get("ABC_plus_bcp0") {
         let er = &abc_cf["direct_children_cost_model"]["best_early_recube"];
         let dt = &abc_cf["direct_children_cost_model"]["best_dynamic_timeout"];
-        println!(
+        outln!(
             "  [Counterfactual ABC+BCP0] best early_recube: net={:+.2}% (tau={}, TP={}, FP={}) | best dyn_timeout: net={:+.2}% (t={}s, tau={}, TP={}, FP={})",
             er["net_pct_of_baseline"].as_f64().unwrap_or(0.0),
             er["tau"],
@@ -1039,7 +1039,7 @@ pub fn run_eval_offline(
 
     atomic_write_json(out_path, &report, false)
         .map_err(|e| format!("Failed writing {}: {}", out_path.display(), e))?;
-    println!(
+    outln!(
         "\nSaved Phase 1 offline audit to {} in {:.2}s",
         out_path.display(),
         t0.elapsed().as_secs_f64()

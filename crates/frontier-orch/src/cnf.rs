@@ -1,4 +1,5 @@
 use crate::types::BaseBranchMeta;
+use std::os::unix::process::CommandExt;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{BufWriter, Write};
@@ -509,6 +510,7 @@ impl BaseCnfCache {
                 .join(",");
             let bridge = self.repo_root.join("tools/export_target_base_cnf.py");
             let out = Command::new("python3")
+                .process_group(0) // own process group: a terminal Ctrl-C reaches only the orchestrator
                 .arg(&bridge)
                 .arg("export")
                 .arg("--target-id")
@@ -557,6 +559,7 @@ impl BaseCnfCache {
         if !(body_path.exists() && meta_path.exists()) {
             let bridge = self.repo_root.join("tools/export_target_base_cnf.py");
             let out = Command::new("python3")
+                .process_group(0) // own process group: a terminal Ctrl-C reaches only the orchestrator
                 .arg(&bridge)
                 .arg("export")
                 .arg("--target-id")

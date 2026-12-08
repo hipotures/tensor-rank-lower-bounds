@@ -927,7 +927,7 @@ impl TargetControllerState {
         let r2_gated = val_r2 < TIER2_R2_GATE;
         let tail_gated = val_tail_auc < TIER2_TAIL_AUC_GATE;
         let tier_label = self.tier_status_label(min_leaves);
-        println!(
+        outln!(
             "[REFIT] {} tier={} n={} fit_ms={:.1} reg_r2={:.3} reg_mae={:.3} tail_auc={:.3} tail_gate={} top_feats=({})",
             tid,
             tier_label,
@@ -1608,7 +1608,7 @@ impl AdaptiveController {
         }
 
         if self.opts.log_decisions {
-            println!(
+            outln!(
                 "[DECIDE] {}:{} arm={} timeout={:.0}s depth={} pred_cpu={:.2}s p_to={:.3} bcp0_vars={}",
                 tid,
                 spec.branch_tag,
@@ -1847,7 +1847,7 @@ impl AdaptiveController {
                         (0, 0)
                     }
                 };
-                println!(
+                outln!(
                     "[EXPLORE] {}:{} arm={} vs {} base_cpu={:.2}s cand_cpu={:.2}s log_r={:+.3} wins={}/{}",
                     tid,
                     spec.branch_tag,
@@ -1918,7 +1918,7 @@ impl AdaptiveController {
 
         // Immediate guardrail check & stdout reporting
         if outcome.fallback_triggered {
-            println!(
+            outln!(
                 "[GUARDRAIL] {} arm={} action=REVERT_ANCHOR reason=leaf_fallback({})",
                 tid, decision.arm_id, outcome.status
             );
@@ -1937,7 +1937,7 @@ impl AdaptiveController {
             if !is_revive {
                 self.guardrail_demotions += 1;
             }
-            println!(
+            outln!(
                 "[GUARDRAIL] {} arm={} action={} reason={}",
                 tid, g_arm, action, reason
             );
@@ -2113,7 +2113,7 @@ impl AdaptiveController {
             } else {
                 "warming".to_string()
             };
-            println!(
+            outln!(
                 "[CTRL] {} tier={} arms={{{}}} explore={}({:.1}s) refits={} guardrails={}",
                 tid,
                 tier_label,
@@ -2270,7 +2270,7 @@ impl AdaptiveController {
                                     if is_fb {
                                         v.demote_is_fallback = true;
                                     } else {
-                                        println!(
+                                        outln!(
                                             "[GUARDRAIL] {} arm={} action=REVIVED reason=resume_clear_legacy_demotion",
                                             tid, k
                                         );
