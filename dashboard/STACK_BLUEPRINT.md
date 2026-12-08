@@ -99,7 +99,7 @@ and returns the canonical JSON shape:
   "mode": "full|append_or_update_tail", "cursor_ts": 1796711700, "data_rev": 42 }
 ```
 
-`horizontal` draws category charts as horizontal bars (categories top-to-bottom in data order).
+`horizontal` draws category charts as horizontal bars (categories top-to-bottom in data order); lists longer than 8 rows (20 in the zoom dialog) show a scrollable window whose position survives refreshes.
 A chart whose new rows revise older buckets (CPU spread over a job's run time) also sets a
 server-side `lookback_sec`; diffs then re-send that much extra history, keeping equivalence exact.
 

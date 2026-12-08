@@ -157,12 +157,22 @@
     const extraOf = Object.fromEntries(m.series.map((s) => [s.name, s.extra_dims || []]));
     // Named categories always show every label (never thinned out by ECharts).
     const catAxis = { type: 'category', data: cats, name: m.x_axis.name, nameLocation: 'end', nameGap: 4, axisLabel: { interval: 0, hideOverlap: false } };
+    // Long horizontal category lists: show the first N rows, scroll the rest with a thin slider
+    // (wheel scrolls too in the zoom dialog; in a cell the wheel keeps scrolling the page).
+    const visible = opts.zoomed ? 20 : 8;
+    const scrollCats = horizontal && cats.length > visible;
+    const first = scrollCats ? Math.max(0, Math.min(opts.catStart || 0, cats.length - visible)) : 0;
+    const win = { yAxisIndex: 0, startValue: first, endValue: first + visible - 1, zoomLock: true, filterMode: 'filter' };
+    const catWindow = !scrollCats ? [] : [
+      { type: 'inside', ...win, zoomOnMouseWheel: false, moveOnMouseWheel: !!opts.zoomed, moveOnTouch: true },
+      { type: 'slider', ...win, right: 6, width: 10, showDetail: false, brushSelect: false, showDataShadow: false },
+    ];
     return {
       // Always a single scrolling row, so legends never wrap onto axis names in narrow cells.
       // Right inset leaves room for the cell's expand button.
       legend: { type: 'scroll', data: m.series.map((s) => s.name), right: opts.zoomed ? 8 : 40 },
       grid: horizontal
-        ? { left: 8, right: 24, top: m.y_axes.some((a) => a.position === 'right') ? 72 : 50, bottom: 34, containLabel: true }
+        ? { left: 8, right: scrollCats ? 34 : 24, top: m.y_axes.some((a) => a.position === 'right') ? 72 : 50, bottom: 34, containLabel: true }
         : { right: 50 + maxRightOffset, bottom: opts.zoomed && isTime ? 64 : 26 },
       tooltip: {
         trigger: 'axis', confine: true, axisPointer: { type: isTime ? 'line' : 'shadow' },
@@ -180,7 +190,7 @@
       xAxis: isTime ? { type: 'time' } : horizontal ? valueAxes : catAxis,
       // Horizontal: category labels are self-explanatory; an axis name would collide with the top value axis.
       yAxis: horizontal ? { ...catAxis, name: '', inverse: true } : valueAxes,
-      dataZoom: !isTime ? []
+      dataZoom: !isTime ? catWindow
         : opts.zoomed
           ? [{ type: 'inside', filterMode: 'none' }, { type: 'slider', filterMode: 'none', bottom: 12, height: 20, showDetail: false, brushSelect: false }]
           : [{ type: 'inside', filterMode: 'none' }],
@@ -188,10 +198,17 @@
     };
   }
 
+  // First visible category row of a scrolled horizontal chart, so refreshes keep the scroll position.
+  function catStart(chart) {
+    let dz;
+    try { dz = chart.getOption().dataZoom; } catch { return 0; } // fresh chart: no option yet
+    return dz && dz[0] && dz[0].yAxisIndex != null && [].concat(dz[0].yAxisIndex)[0] === 0 ? dz[0].startValue || 0 : 0;
+  }
+
   function render(id) {
     const m = S.models.get(id), chart = S.charts.get(id);
     if (!m || !chart) return;
-    chart.setOption(buildOption(m), { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] });
+    chart.setOption(buildOption(m, { catStart: catStart(chart) }), { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] });
     const notes = document.querySelector('[data-notes="' + id + '"]');
     if (notes) notes.textContent = (m.notes || []).join(' · ');
     if (S.zoom && S.zoom.id === id) renderZoom();
@@ -215,7 +232,9 @@
   function renderZoom() {
     const m = S.models.get(S.zoom.id);
     if (!m) return;
-    S.zoom.chart.setOption(buildOption(m, { zoomed: true }), { replaceMerge: ['series', 'xAxis', 'yAxis'] });
+    const horizontal = m.x_axis.type !== 'time' && m.horizontal;
+    S.zoom.chart.setOption(buildOption(m, { zoomed: true, catStart: catStart(S.zoom.chart) }),
+      { replaceMerge: ['series', 'xAxis', 'yAxis'].concat(horizontal ? ['dataZoom'] : []) });
     $('#zoom-notes').textContent = (m.notes || []).join(' · ');
   }
 
