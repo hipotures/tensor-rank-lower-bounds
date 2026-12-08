@@ -327,4 +327,8 @@ pub struct ArmDecision {
     pub early_recube: bool,
     pub expected_cpu_sec: f64,
     pub p_timeout: f64,
+    #[serde(default)]
+    pub specialist_cap_sec: Option<f64>,
+    #[serde(default)]
+    pub handoff_arm: Option<ArmConfig>,
 }

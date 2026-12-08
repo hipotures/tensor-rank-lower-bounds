@@ -127,9 +127,9 @@ enum Commands {
         /// Per-worker raw proof size cap (GB) before re-cubing
         #[arg(long, default_value_t = 2.5)]
         max_raw_lrat_gb: f64,
-        /// Maximum adaptive re-cube recursion depth
-        #[arg(long, default_value_t = 12)]
-        max_rec_level: usize,
+        /// Maximum adaptive re-cube recursion depth (default: 24 when --recube-depth is auto or 2, else 12)
+        #[arg(long)]
+        max_rec_level: Option<usize>,
         /// Adaptive re-cube lookahead depth: auto (adaptive {2,3,4} in active mode, 2 otherwise) or fixed 2|3|4
         #[arg(long, default_value = "auto")]
         recube_depth: String,
@@ -197,6 +197,16 @@ fn resolve_path(root: &std::path::Path, p: PathBuf) -> PathBuf {
         p
     } else {
         root.join(p)
+    }
+}
+
+pub fn resolve_max_rec_level(explicit: Option<usize>, depth_policy: RecubeDepthPolicy) -> usize {
+    if let Some(v) = explicit {
+        return v;
+    }
+    match depth_policy {
+        RecubeDepthPolicy::Auto | RecubeDepthPolicy::Fixed(2) => 24,
+        RecubeDepthPolicy::Fixed(_) => 12,
     }
 }
 
@@ -287,6 +297,7 @@ fn main() {
                 } else {
                     1
                 });
+                let eff_max_rec_level = resolve_max_rec_level(max_rec_level, depth_policy);
                 let parsed_arms: Option<Vec<String>> = controller_arms.map(|csv| {
                     csv.split(',')
                         .map(|s| s.trim().to_string())
@@ -326,7 +337,7 @@ fn main() {
                     hard_timeout,
                     drat_trim_timeout,
                     max_raw_lrat_gb,
-                    max_rec_level,
+                    max_rec_level: eff_max_rec_level,
                     recube_depth_policy: depth_policy,
                     status_interval,
                     state_interval,
@@ -632,6 +643,8 @@ mod tests {
             early_recube: false,
             expected_cpu_sec: 5.0,
             p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
         };
         for _ in 0..3 {
             ctrl.record_outcome(
@@ -931,6 +944,8 @@ mod tests {
             early_recube: false,
             expected_cpu_sec: 5.0,
             p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
         };
         let feat = [0.0f64; N_TOTAL_FEATURES];
         ctrl.record_outcome(
@@ -984,6 +999,8 @@ mod tests {
             early_recube: false,
             expected_cpu_sec: 5.0,
             p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
         };
 
         // Feed 90 leaves with constant features and alternating/unpredictable labels -> val_r2 <= 0
@@ -1041,6 +1058,8 @@ mod tests {
             early_recube: false,
             expected_cpu_sec: 5.0,
             p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
         };
         let dummy_spec = LeafSpec {
             target_id: "gate_f2".to_string(),
@@ -1148,6 +1167,8 @@ mod tests {
             early_recube: false,
             expected_cpu_sec: 5.0,
             p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
         };
 
         // Feed 140 leaves with a clean monotonic relationship between cube length (spec.cube_lits)
@@ -1220,6 +1241,8 @@ mod tests {
             early_recube: false,
             expected_cpu_sec: 1.0,
             p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
         };
         ctrl.record_outcome(
             "spec_f2",
@@ -1281,6 +1304,7 @@ mod tests {
         );
 
         // 1) Calibrated (r2 >= 0.15) + fast leaf (pred_cpu <= 3.0s) -> cadical_unsat ALLOWED
+        //    with tight specialist cap in [15, 25]s and Kissat handoff arm!
         let (dec_fast, _) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, 200, "auto");
         assert!(
             dec_fast.expected_cpu_sec <= controller::F2_CADICAL_MAX_PRED_CPU,
@@ -1288,6 +1312,36 @@ mod tests {
             dec_fast.expected_cpu_sec
         );
         assert_eq!(dec_fast.arm_id, "cadical_unsat");
+        let cap = dec_fast
+            .specialist_cap_sec
+            .expect("F2 cadical_unsat specialist must set specialist_cap_sec");
+        assert!(
+            (15.0..=25.0).contains(&cap),
+            "expected specialist cap in [15, 25]s, got {}",
+            cap
+        );
+        let ho = dec_fast
+            .handoff_arm
+            .as_ref()
+            .expect("F2 cadical_unsat specialist must set Kissat handoff_arm");
+        assert_eq!(ho.solver, SolverKind::Kissat);
+
+        // Verify record_specialist_handoff logs honestly without incrementing fallback_runs
+        ctrl.record_specialist_handoff(
+            "spec_f2",
+            2,
+            &fast_spec,
+            "cadical_unsat",
+            &ho.arm_id,
+            dec_fast.expected_cpu_sec,
+            cap,
+            cap,
+            8.0,
+            "UNSAT",
+        );
+        let cad_tel = &ctrl.telemetry_json()["targets"]["spec_f2"]["arms"]["cadical_unsat"];
+        assert_eq!(cad_tel["fallback_runs"], 0);
+        assert_eq!(cad_tel["demoted"], false);
 
         // 2) Calibrated (r2 >= 0.15) + medium/hard leaf (pred_cpu > 3.0s) -> cadical_unsat BLOCKED
         let (dec_hard, _) = ctrl.decide("spec_f2", 2, &hard_spec, &bd, 200, "auto");
@@ -1396,5 +1450,251 @@ mod tests {
         assert_eq!(t["exploit_leaves_done"], 180);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_max_rec_level_default_for_depth2_and_auto() {
+        assert_eq!(resolve_max_rec_level(None, RecubeDepthPolicy::Auto), 24);
+        assert_eq!(resolve_max_rec_level(None, RecubeDepthPolicy::Fixed(2)), 24);
+        assert_eq!(resolve_max_rec_level(None, RecubeDepthPolicy::Fixed(3)), 12);
+        assert_eq!(resolve_max_rec_level(None, RecubeDepthPolicy::Fixed(4)), 12);
+        assert_eq!(resolve_max_rec_level(Some(16), RecubeDepthPolicy::Auto), 16);
+        assert_eq!(
+            resolve_max_rec_level(Some(30), RecubeDepthPolicy::Fixed(2)),
+            30
+        );
+    }
+
+    #[test]
+    fn test_cooldown_demotion_probation_revival_and_resume_clear() {
+        let mut opts = default_test_ctrl_opts(ControllerMode::Active);
+        opts.allowed_arms = Some(vec![
+            "kissat_unsat".to_string(),
+            "kissat_unsat_smallproof".to_string(),
+        ]);
+        let mut ctrl = AdaptiveController::new(opts);
+
+        let anchor_dec = types::ArmDecision {
+            arm_id: "kissat_unsat".to_string(),
+            solver: SolverKind::Kissat,
+            extra_solver_flags: vec!["--unsat".to_string()],
+            timeout_sec: 360.0,
+            recube_depth: 2,
+            is_explore: false,
+            early_recube: false,
+            expected_cpu_sec: 10.0,
+            p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
+        };
+        let sp_exp = types::ArmDecision {
+            arm_id: "kissat_unsat_smallproof".to_string(),
+            solver: SolverKind::Kissat,
+            extra_solver_flags: vec![
+                "--unsat".to_string(),
+                "--vivifyeffort=250".to_string(),
+                "--reduceint=500".to_string(),
+            ],
+            timeout_sec: 30.0,
+            recube_depth: 2,
+            is_explore: true,
+            early_recube: false,
+            expected_cpu_sec: 10.0,
+            p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
+        };
+        let feat = [0.0f64; N_TOTAL_FEATURES];
+        let spec_lvl5 = LeafSpec {
+            target_id: "cool_f2".to_string(),
+            branch_id: 0,
+            branch_tag: "cool_f2_b000_R5_c000".to_string(),
+            a_orbit_idx: None,
+            b_orbit_idx: None,
+            assume_minimal: true,
+            is_refutation: false,
+            refute_cubes: Vec::new(),
+            rec_level: 5,
+            cube_lits: vec![1],
+        };
+
+        // 1) 20 mild negative probes (-0.06) MUST NOT trigger demotion (needs >=30 & <-0.10)
+        for _ in 0..20 {
+            ctrl.record_outcome(
+                "cool_f2",
+                2,
+                &spec_lvl5,
+                &feat,
+                &sp_exp,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: 10.65,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 100,
+                    recubed: false,
+                    fallback_triggered: false,
+                    n_children_spawned: 0,
+                },
+                Some(10.0),
+                Some("kissat_unsat"),
+            );
+        }
+        assert_eq!(
+            ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat_smallproof"]
+                ["demoted"],
+            false
+        );
+
+        // 2) 30 statistically negative probes (~ -0.35) DO trigger temporary cooldown
+        for _ in 0..30 {
+            ctrl.record_outcome(
+                "cool_f2",
+                2,
+                &spec_lvl5,
+                &feat,
+                &sp_exp,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: 14.2,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 100,
+                    recubed: false,
+                    fallback_triggered: false,
+                    n_children_spawned: 0,
+                },
+                Some(10.0),
+                Some("kissat_unsat"),
+            );
+        }
+        let sp_tel =
+            &ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat_smallproof"];
+        assert_eq!(sp_tel["demoted"], true);
+        assert_eq!(sp_tel["demote_is_fallback"], false);
+
+        // Before cooldown expires (only 1 exploit leaf), sample_explore_job returns None
+        ctrl.record_outcome(
+            "cool_f2",
+            2,
+            &spec_lvl5,
+            &feat,
+            &anchor_dec,
+            &LeafOutcome {
+                status: "UNSAT".to_string(),
+                solve_cpu_sec: 10.0,
+                drat_trim_sec: 0.0,
+                lrat_check_sec: 0.0,
+                zstd_sec: 0.0,
+                conflicts: 100,
+                recubed: false,
+                fallback_triggered: false,
+                n_children_spawned: 0,
+            },
+            None,
+            None,
+        );
+        assert!(ctrl.sample_explore_job("cool_f2", 200, 8).is_none());
+
+        // 3) Advance 200 exploit leaves -> cooldown expires -> Explore runs probation probes -> REVIVED!
+        for i in 0..200 {
+            let mut sp = spec_lvl5.clone();
+            sp.branch_tag = format!("cool_f2_b000_R5_c{:03}", i + 1);
+            ctrl.record_outcome(
+                "cool_f2",
+                2,
+                &sp,
+                &feat,
+                &anchor_dec,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: 10.0,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 100,
+                    recubed: false,
+                    fallback_triggered: false,
+                    n_children_spawned: 0,
+                },
+                None,
+                None,
+            );
+        }
+        for _ in 0..2 {
+            let job = ctrl
+                .sample_explore_job("cool_f2", 200, 8)
+                .expect("Cooled-down arm should be picked for Explore probation after 200 leaves");
+            assert_eq!(job.1.arm_id, "kissat_unsat_smallproof");
+            ctrl.record_outcome(
+                "cool_f2",
+                2,
+                &job.0,
+                &job.4,
+                &job.1,
+                &LeafOutcome {
+                    status: "UNSAT".to_string(),
+                    solve_cpu_sec: 6.0,
+                    drat_trim_sec: 0.0,
+                    lrat_check_sec: 0.0,
+                    zstd_sec: 0.0,
+                    conflicts: 80,
+                    recubed: false,
+                    fallback_triggered: false,
+                    n_children_spawned: 0,
+                },
+                Some(job.2),
+                Some(&job.3),
+            );
+        }
+        assert_eq!(
+            ctrl.telemetry_json()["targets"]["cool_f2"]["arms"]["kissat_unsat_smallproof"]
+                ["demoted"],
+            false,
+            "Arm should automatically revive after positive probation probes"
+        );
+
+        // 4) On resume via load_state_json, legacy non-fallback demotion is cleared while fallback demotion stays
+        let legacy_snap = serde_json::json!({
+            "version": 1,
+            "targets": {
+                "kg3_f2_r12": {
+                    "q": 2,
+                    "exploit_leaves_done": 1605,
+                    "avg_child_cpu": 50.0,
+                    "arm_stats": {
+                        "kissat_unsat_smallproof": {
+                            "arm_id": "kissat_unsat_smallproof",
+                            "demoted": true,
+                            "demote_reason": "neg_paired_log_r=-0.0517(n=20)",
+                            "fallback_runs": 0,
+                            "total_runs": 886,
+                            "paired_wins": 223,
+                            "paired_total": 309
+                        },
+                        "kissat_unsat_noelim": {
+                            "arm_id": "kissat_unsat_noelim",
+                            "demoted": true,
+                            "demote_reason": "fallback_rate=100.0%(3/3)",
+                            "fallback_runs": 3,
+                            "total_runs": 3
+                        }
+                    }
+                }
+            }
+        });
+        let mut ctrl_resumed = AdaptiveController::new(default_test_ctrl_opts(ControllerMode::Active));
+        ctrl_resumed.load_state_json(&legacy_snap);
+        let r_arms = &ctrl_resumed.telemetry_json()["targets"]["kg3_f2_r12"]["arms"];
+        assert_eq!(
+            r_arms["kissat_unsat_smallproof"]["demoted"], false,
+            "Legacy non-fallback demotion must be cleared on resume"
+        );
+        assert_eq!(
+            r_arms["kissat_unsat_noelim"]["demoted"], true,
+            "Soundness fallback demotion must remain banned on resume"
+        );
     }
 }

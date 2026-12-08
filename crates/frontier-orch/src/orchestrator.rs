@@ -287,6 +287,14 @@ struct SolveJob {
     paired_base_arm: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+struct SpecialistHandoff {
+    orig_arm_id: String,
+    cap_sec: f64,
+    specialist_cpu_sec: f64,
+    specialist_conflicts: u64,
+}
+
 struct VerifyJob {
     job_id: u64,
     spec: LeafSpec,
@@ -304,6 +312,7 @@ struct VerifyJob {
     conflicts: u64,
     cancel_flag: Arc<AtomicBool>,
     t0: Instant,
+    handoff: Option<SpecialistHandoff>,
 }
 
 enum CompletedEvent {
@@ -328,6 +337,7 @@ enum CompletedEvent {
         fallback_triggered: bool,
         paired_base_cpu: Option<f64>,
         paired_base_arm: Option<String>,
+        handoff: Option<SpecialistHandoff>,
     },
     Sat {
         job_id: u64,
@@ -341,6 +351,7 @@ enum CompletedEvent {
         witness_file: String,
         paired_base_cpu: Option<f64>,
         paired_base_arm: Option<String>,
+        handoff: Option<SpecialistHandoff>,
     },
     Recubed {
         job_id: u64,
@@ -358,6 +369,7 @@ enum CompletedEvent {
         conflicts: u64,
         solve_cpu_sec: f64,
         total_cpu_sec: f64,
+        handoff: Option<SpecialistHandoff>,
     },
     NonTerminal {
         job_id: u64,
@@ -371,6 +383,7 @@ enum CompletedEvent {
         fallback_triggered: bool,
         paired_base_cpu: Option<f64>,
         paired_base_arm: Option<String>,
+        handoff: Option<SpecialistHandoff>,
     },
 }
 
@@ -488,6 +501,7 @@ fn execute_recube_inline(
                     witness_file: w_file,
                     paired_base_cpu: None,
                     paired_base_arm: None,
+                    handoff: None,
                 };
             }
         }
@@ -593,6 +607,7 @@ fn execute_recube_inline(
         conflicts: conflicts + ref_raw.conflicts,
         solve_cpu_sec: solve_cpu,
         total_cpu_sec: solve_cpu + mc_sec + ref_cpu,
+        handoff: None,
     }
 }
 
@@ -619,7 +634,7 @@ fn solve_worker_loop(
 ) {
     let max_raw_bytes = (cfg.max_raw_lrat_gb * (1024.0 * 1024.0 * 1024.0)) as u64;
 
-    while let Ok(job) = rx_solve.recv() {
+    while let Ok(mut job) = rx_solve.recv() {
         let t0 = Instant::now();
         if job.cancel_flag.load(Ordering::Relaxed) {
             let _ = tx_done.send(CompletedEvent::NonTerminal {
@@ -634,6 +649,7 @@ fn solve_worker_loop(
                 fallback_triggered: false,
                 paired_base_cpu: job.paired_base_cpu,
                 paired_base_arm: job.paired_base_arm,
+                handoff: None,
             });
             continue;
         }
@@ -654,6 +670,7 @@ fn solve_worker_loop(
                 fallback_triggered: false,
                 paired_base_cpu: job.paired_base_cpu,
                 paired_base_arm: job.paired_base_arm,
+                handoff: None,
             });
             continue;
         }
@@ -678,6 +695,7 @@ fn solve_worker_loop(
                     fallback_triggered: true,
                     paired_base_cpu: job.paired_base_cpu,
                     paired_base_arm: job.paired_base_arm,
+                    handoff: None,
                 });
                 continue;
             }
@@ -694,7 +712,7 @@ fn solve_worker_loop(
             SolverKind::Kissat => "drat",
             SolverKind::Cadical => "lrat",
         };
-        let proof_path = cfg.tmp_dir.join(format!("{}.{}", stem, proof_ext));
+        let mut proof_path = cfg.tmp_dir.join(format!("{}.{}", stem, proof_ext));
         let lrat_path = cfg.tmp_dir.join(format!("{}.lrat", stem));
 
         let ref_extra: Vec<Vec<i32>> = if job.spec.is_refutation {
@@ -722,6 +740,7 @@ fn solve_worker_loop(
                     fallback_triggered: true,
                     paired_base_cpu: job.paired_base_cpu,
                     paired_base_arm: job.paired_base_arm,
+                    handoff: None,
                 });
                 continue;
             }
@@ -745,19 +764,80 @@ fn solve_worker_loop(
             continue;
         }
 
-        let raw = run_solver_monitored(
+        let first_timeout = job
+            .decision
+            .specialist_cap_sec
+            .unwrap_or(job.decision.timeout_sec);
+        let mut raw = run_solver_monitored(
             &tools,
             job.decision.solver,
             &job.decision.extra_solver_flags,
             &cnf_path,
             &proof_path,
             n_vars,
-            job.decision.timeout_sec,
+            first_timeout,
             deadline,
             &job.cancel_flag,
             &global_stop,
             max_raw_bytes,
         );
+
+        // Fast specialist escape hatch (e.g. F2 cadical_unsat hitting 15-25s cap):
+        // Do NOT recube and do NOT mark as proof-soundness fallback — hand off immediately
+        // to the best active Kissat arm for the remaining timeout budget.
+        let mut handoff_info: Option<SpecialistHandoff> = None;
+        if !job.decision.is_explore
+            && job.decision.specialist_cap_sec.is_some()
+            && raw.status == SolveStatus::Timeout
+            && !job.cancel_flag.load(Ordering::Relaxed)
+            && !global_stop.load(Ordering::Relaxed)
+        {
+            if let Some(handoff_arm) = job.decision.handoff_arm.take() {
+                let _ = fs::remove_file(&proof_path);
+                let orig_arm = job.decision.arm_id.clone();
+                let spec_cpu = raw.solver_sec;
+                let spec_conf = raw.conflicts;
+                let rem_timeout = (job.decision.timeout_sec - spec_cpu).max(30.0);
+                println!(
+                    "[SPECIALIST_HANDOFF] {}:{} {} -> {} cap={:.1}s pred_cpu={:.2}s rem_timeout={:.0}s",
+                    job.spec.target_id,
+                    job.spec.branch_tag,
+                    orig_arm,
+                    handoff_arm.arm_id,
+                    first_timeout,
+                    job.decision.expected_cpu_sec,
+                    rem_timeout,
+                );
+                handoff_info = Some(SpecialistHandoff {
+                    orig_arm_id: orig_arm,
+                    cap_sec: first_timeout,
+                    specialist_cpu_sec: spec_cpu,
+                    specialist_conflicts: spec_conf,
+                });
+                job.decision.arm_id = handoff_arm.arm_id;
+                job.decision.solver = handoff_arm.solver;
+                job.decision.extra_solver_flags = handoff_arm.extra_flags;
+                job.decision.specialist_cap_sec = None;
+                let next_ext = match job.decision.solver {
+                    SolverKind::Kissat => "drat",
+                    SolverKind::Cadical => "lrat",
+                };
+                proof_path = cfg.tmp_dir.join(format!("{}.{}", stem, next_ext));
+                raw = run_solver_monitored(
+                    &tools,
+                    job.decision.solver,
+                    &job.decision.extra_solver_flags,
+                    &cnf_path,
+                    &proof_path,
+                    n_vars,
+                    rem_timeout,
+                    deadline,
+                    &job.cancel_flag,
+                    &global_stop,
+                    max_raw_bytes,
+                );
+            }
+        }
 
         match raw.status {
             SolveStatus::Sat => {
@@ -776,6 +856,7 @@ fn solve_worker_loop(
                         fallback_triggered: false,
                         paired_base_cpu: job.paired_base_cpu,
                         paired_base_arm: job.paired_base_arm,
+                        handoff: handoff_info,
                     });
                     continue;
                 }
@@ -805,6 +886,7 @@ fn solve_worker_loop(
                             witness_file: w_file,
                             paired_base_cpu: job.paired_base_cpu,
                             paired_base_arm: job.paired_base_arm,
+                            handoff: handoff_info,
                         });
                     }
                     Err(e) => {
@@ -821,6 +903,7 @@ fn solve_worker_loop(
                             fallback_triggered: true,
                             paired_base_cpu: job.paired_base_cpu,
                             paired_base_arm: job.paired_base_arm,
+                            handoff: handoff_info,
                         });
                     }
                 }
@@ -862,6 +945,7 @@ fn solve_worker_loop(
                             fallback_triggered: false,
                             paired_base_cpu: job.paired_base_cpu,
                             paired_base_arm: job.paired_base_arm,
+                            handoff: None,
                         });
                         continue;
                     }
@@ -914,6 +998,7 @@ fn solve_worker_loop(
                             fallback_triggered: false,
                             paired_base_cpu: job.paired_base_cpu,
                             paired_base_arm: job.paired_base_arm,
+                            handoff: None,
                         });
                     } else {
                         let is_benign = ver_status == "BUDGET_STOP" || ver_status == "CANCELLED_SAT";
@@ -933,6 +1018,7 @@ fn solve_worker_loop(
                             fallback_triggered: !is_benign,
                             paired_base_cpu: job.paired_base_cpu,
                             paired_base_arm: job.paired_base_arm,
+                            handoff: None,
                         });
                     }
                 } else {
@@ -960,6 +1046,7 @@ fn solve_worker_loop(
                         conflicts: raw.conflicts,
                         cancel_flag: job.cancel_flag,
                         t0,
+                        handoff: handoff_info,
                     };
                     if tx_verify.send(vj).is_err() {
                         break;
@@ -987,6 +1074,7 @@ fn solve_worker_loop(
                     fallback_triggered: false,
                     paired_base_cpu: job.paired_base_cpu,
                     paired_base_arm: job.paired_base_arm,
+                    handoff: handoff_info,
                 });
             }
 
@@ -1007,7 +1095,7 @@ fn solve_worker_loop(
                     && !global_stop.load(Ordering::Relaxed);
 
                 if can_recube {
-                    let ev = execute_recube_inline(
+                    let mut ev = execute_recube_inline(
                         &tools,
                         &bd,
                         &cfg,
@@ -1020,6 +1108,9 @@ fn solve_worker_loop(
                         &global_stop,
                         max_raw_bytes,
                     );
+                    if let CompletedEvent::Recubed { ref mut handoff, .. } = ev {
+                        *handoff = handoff_info;
+                    }
                     let _ = tx_done.send(ev);
                 } else {
                     let _ = fs::remove_file(&cnf_path);
@@ -1043,6 +1134,7 @@ fn solve_worker_loop(
                         fallback_triggered: false,
                         paired_base_cpu: job.paired_base_cpu,
                         paired_base_arm: job.paired_base_arm,
+                        handoff: handoff_info,
                     });
                 }
             }
@@ -1062,6 +1154,7 @@ fn solve_worker_loop(
                     fallback_triggered: true,
                     paired_base_cpu: job.paired_base_cpu,
                     paired_base_arm: job.paired_base_arm,
+                    handoff: handoff_info,
                 });
             }
         }
@@ -1126,6 +1219,7 @@ fn verify_worker_loop(
                 fallback_triggered: false,
                 paired_base_cpu: None,
                 paired_base_arm: None,
+                handoff: vj.handoff,
             });
             continue;
         }
@@ -1171,6 +1265,7 @@ fn verify_worker_loop(
                 fallback_triggered: false,
                 paired_base_cpu: None,
                 paired_base_arm: None,
+                handoff: vj.handoff,
             });
             continue;
         }
@@ -1240,6 +1335,7 @@ fn verify_worker_loop(
                 fallback_triggered: fell_back,
                 paired_base_cpu: None,
                 paired_base_arm: None,
+                handoff: vj.handoff,
             });
         } else {
             let _ = tx_done.send(CompletedEvent::NonTerminal {
@@ -1254,6 +1350,7 @@ fn verify_worker_loop(
                 fallback_triggered: true,
                 paired_base_cpu: None,
                 paired_base_arm: None,
+                handoff: vj.handoff,
             });
         }
     }
@@ -1980,16 +2077,33 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     fallback_triggered,
                     paired_base_cpu,
                     paired_base_arm,
+                    handoff,
                 } => {
                     let is_exp = in_flight_explore.remove(&job_id);
                     if !is_exp {
                         in_flight_exploit.remove(&job_id);
                     }
                     let tot_cpu = solve_cpu_sec + drat_trim_sec + lrat_check_sec + zstd_sec;
-                    session_cpu += tot_cpu;
-                    session_conflicts += conflicts;
+                    let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
+                    let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
+                    session_cpu += tot_cpu + extra_ho_cpu;
+                    session_conflicts += conflicts + extra_ho_conf;
                     if fallback_triggered {
                         session_fallbacks += 1;
+                    }
+                    if let Some(ref ho) = handoff {
+                        controller.record_specialist_handoff(
+                            &spec.target_id,
+                            q,
+                            &spec,
+                            &ho.orig_arm_id,
+                            &decision.arm_id,
+                            decision.expected_cpu_sec,
+                            ho.cap_sec,
+                            ho.specialist_cpu_sec,
+                            tot_cpu,
+                            "UNSAT",
+                        );
                     }
 
                     controller.record_outcome(
@@ -2021,8 +2135,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                         if tm.status == "SAT" {
                             continue;
                         }
-                        tm.total_conflicts += conflicts;
-                        tm.total_cpu_sec = ((tm.total_cpu_sec + tot_cpu) * 1000.0).round() / 1000.0;
+                        tm.total_conflicts += conflicts + extra_ho_conf;
+                        tm.total_cpu_sec =
+                            ((tm.total_cpu_sec + tot_cpu + extra_ho_cpu) * 1000.0).round() / 1000.0;
                         let vset = verified_sets.entry(spec.target_id.clone()).or_default();
                         if vset.insert(spec.branch_tag.clone()) {
                             tm.verified_tags.push(spec.branch_tag.clone());
@@ -2086,13 +2201,30 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     witness_file,
                     paired_base_cpu,
                     paired_base_arm,
+                    handoff,
                 } => {
                     let is_exp = in_flight_explore.remove(&job_id);
                     if !is_exp {
                         in_flight_exploit.remove(&job_id);
                     }
-                    session_cpu += cpu_sec;
-                    session_conflicts += conflicts;
+                    let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
+                    let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
+                    session_cpu += cpu_sec + extra_ho_cpu;
+                    session_conflicts += conflicts + extra_ho_conf;
+                    if let Some(ref ho) = handoff {
+                        controller.record_specialist_handoff(
+                            &spec.target_id,
+                            q,
+                            &spec,
+                            &ho.orig_arm_id,
+                            &decision.arm_id,
+                            decision.expected_cpu_sec,
+                            ho.cap_sec,
+                            ho.specialist_cpu_sec,
+                            cpu_sec,
+                            "SAT",
+                        );
+                    }
                     controller.record_outcome(
                         &spec.target_id,
                         q,
@@ -2155,10 +2287,27 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     conflicts,
                     solve_cpu_sec,
                     total_cpu_sec,
+                    handoff,
                 } => {
                     in_flight_exploit.remove(&job_id);
-                    session_cpu += total_cpu_sec;
-                    session_conflicts += conflicts;
+                    let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
+                    let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
+                    session_cpu += total_cpu_sec + extra_ho_cpu;
+                    session_conflicts += conflicts + extra_ho_conf;
+                    if let Some(ref ho) = handoff {
+                        controller.record_specialist_handoff(
+                            &spec.target_id,
+                            q,
+                            &spec,
+                            &ho.orig_arm_id,
+                            &decision.arm_id,
+                            decision.expected_cpu_sec,
+                            ho.cap_sec,
+                            ho.specialist_cpu_sec,
+                            total_cpu_sec,
+                            "RECUBED",
+                        );
+                    }
 
                     controller.register_recube_parent(
                         &spec.target_id,
@@ -2197,9 +2346,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                             continue;
                         }
                         tm.recubed_count += 1;
-                        tm.total_conflicts += conflicts;
+                        tm.total_conflicts += conflicts + extra_ho_conf;
                         tm.total_cpu_sec =
-                            ((tm.total_cpu_sec + total_cpu_sec) * 1000.0).round() / 1000.0;
+                            ((tm.total_cpu_sec + total_cpu_sec + extra_ho_cpu) * 1000.0).round() / 1000.0;
                         let edge = RecubeTreeEdge {
                             parent_tag: spec.branch_tag.clone(),
                             branch_id: spec.branch_id,
@@ -2254,10 +2403,27 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     fallback_triggered,
                     paired_base_cpu,
                     paired_base_arm,
+                    handoff,
                 } => {
                     let is_exp = in_flight_explore.remove(&job_id);
                     if !is_exp {
                         in_flight_exploit.remove(&job_id);
+                    }
+                    if let Some(ref ho) = handoff {
+                        session_cpu += ho.specialist_cpu_sec;
+                        session_conflicts += ho.specialist_conflicts;
+                        controller.record_specialist_handoff(
+                            &spec.target_id,
+                            q,
+                            &spec,
+                            &ho.orig_arm_id,
+                            &decision.arm_id,
+                            decision.expected_cpu_sec,
+                            ho.cap_sec,
+                            ho.specialist_cpu_sec,
+                            cpu_sec,
+                            &status,
+                        );
                     }
                     session_cpu += cpu_sec;
                     session_conflicts += conflicts;

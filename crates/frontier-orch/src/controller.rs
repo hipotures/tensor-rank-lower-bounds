@@ -17,7 +17,10 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const BANDIT_GAMMA: f64 = 0.995;
-const SLIDING_PAIR_WINDOW: usize = 20;
+const SLIDING_PAIR_WINDOW: usize = 30;
+const DEMOTE_MIN_WINDOW: usize = 30;
+const DEMOTE_MEAN_THRESHOLD: f64 = -0.10;
+const COOLDOWN_EXPLOIT_LEAVES: usize = 200;
 const MAX_TRAIN_BUFFER: usize = 4000;
 const REFIT_WINDOW: usize = 800;
 const RECENCY_HALF_LIFE_LEAVES: f64 = 250.0;
@@ -25,6 +28,8 @@ pub const TIER2_R2_GATE: f64 = 0.05;
 pub const TIER2_TAIL_AUC_GATE: f64 = 0.65;
 pub const F2_CADICAL_R2_MIN: f64 = 0.15;
 pub const F2_CADICAL_MAX_PRED_CPU: f64 = 3.0;
+pub const F2_SPECIALIST_CAP_MIN: f64 = 15.0;
+pub const F2_SPECIALIST_CAP_MAX: f64 = 25.0;
 
 /// Complete catalog of verified arms (excluding unstable `cadical_unsat_factor`).
 pub fn known_arm_catalog() -> Vec<ArmConfig> {
@@ -270,6 +275,9 @@ pub struct ArmStats {
     pub fallback_runs: u64,
     pub timeout_runs: u64,
     pub demoted: bool,
+    pub demote_is_fallback: bool,
+    pub demoted_at_exploit: usize,
+    pub demoted_at_level: usize,
     pub demote_reason: Option<String>,
     pub disc_n: f64,
     pub disc_sum_r: f64,
@@ -277,6 +285,7 @@ pub struct ArmStats {
     pub disc_cost_n: f64,
     pub disc_sum_log_cost: f64,
     pub recent_paired_r: VecDeque<f64>,
+    pub probation_paired_r: VecDeque<f64>,
     pub paired_wins: u64,
     pub paired_total: u64,
 }
@@ -292,6 +301,9 @@ impl ArmStats {
             fallback_runs: 0,
             timeout_runs: 0,
             demoted: false,
+            demote_is_fallback: false,
+            demoted_at_exploit: 0,
+            demoted_at_level: 0,
             demote_reason: None,
             disc_n: 0.0,
             disc_sum_r: 0.0,
@@ -299,6 +311,7 @@ impl ArmStats {
             disc_cost_n: 0.0,
             disc_sum_log_cost: 0.0,
             recent_paired_r: VecDeque::with_capacity(SLIDING_PAIR_WINDOW + 1),
+            probation_paired_r: VecDeque::with_capacity(11),
             paired_wins: 0,
             paired_total: 0,
         }
@@ -338,6 +351,12 @@ impl ArmStats {
             self.recent_paired_r.pop_front();
         }
         self.recent_paired_r.push_back(r_clamped);
+        if self.demoted && !self.demote_is_fallback {
+            if self.probation_paired_r.len() >= 10 {
+                self.probation_paired_r.pop_front();
+            }
+            self.probation_paired_r.push_back(r_clamped);
+        }
     }
 
     fn sample_thompson(&self, rng: &mut StdRng) -> f64 {
@@ -503,14 +522,47 @@ impl TargetControllerState {
             .collect()
     }
 
+    fn current_median_level(&self) -> usize {
+        if self.train_buf.is_empty() {
+            return 0;
+        }
+        let recent_start = self.train_buf.len().saturating_sub(32);
+        let mut recent_lvls: Vec<usize> = self
+            .train_buf
+            .iter()
+            .skip(recent_start)
+            .map(|s| s.rec_level)
+            .collect();
+        recent_lvls.sort_unstable();
+        recent_lvls
+            .get(recent_lvls.len() / 2)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    fn is_eligible_for_probation(&self, st: &ArmStats) -> bool {
+        if !st.demoted || st.demote_is_fallback || st.is_anchor {
+            return false;
+        }
+        let leaves_elapsed = self.exploit_leaves_done.saturating_sub(st.demoted_at_exploit);
+        let level_shifted =
+            self.train_buf.len() >= 16 && self.current_median_level() != st.demoted_at_level;
+        leaves_elapsed >= COOLDOWN_EXPLOIT_LEAVES || level_shifted
+    }
+
     fn check_guardrails(&mut self, arm_id: &str) -> Option<(String, String)> {
+        let cur_exploit = self.exploit_leaves_done;
+        let cur_level = self.current_median_level();
         let Some(st) = self.arm_stats.get_mut(arm_id) else {
             return None;
         };
-        if st.is_anchor || st.demoted {
+        if st.is_anchor {
             return None;
         }
-        if (st.total_runs >= 10 && st.fallback_rate() > 0.03) || st.fallback_runs >= 3 {
+        // Strict immediate permanent demotion for proof/soundness fallbacks (>3% or >=3)
+        if !st.demote_is_fallback
+            && ((st.total_runs >= 10 && st.fallback_rate() > 0.03) || st.fallback_runs >= 3)
+        {
             let reason = format!(
                 "fallback_rate={:.1}%({}/{})",
                 100.0 * st.fallback_rate(),
@@ -518,20 +570,66 @@ impl TargetControllerState {
                 st.total_runs
             );
             st.demoted = true;
+            st.demote_is_fallback = true;
             st.demote_reason = Some(reason.clone());
+            st.probation_paired_r.clear();
             self.guardrails_triggered += 1;
             return Some(("DEMOTED".to_string(), reason));
         }
-        if st.recent_paired_r.len() >= 8 {
-            let mean_r = st.recent_paired_r.iter().sum::<f64>() / st.recent_paired_r.len() as f64;
-            if mean_r < -0.05 {
+
+        // If arm is currently in temporary cooldown, check probation revival / re-cooldown
+        if st.demoted {
+            if st.demote_is_fallback {
+                return None;
+            }
+            if st.probation_paired_r.len() >= 2 {
+                let p_n = st.probation_paired_r.len() as f64;
+                let p_mean = st.probation_paired_r.iter().sum::<f64>() / p_n;
+                if p_mean > 0.0 {
+                    let reason = format!(
+                        "probation_log_r={:+.4}(n={})",
+                        p_mean,
+                        st.probation_paired_r.len()
+                    );
+                    st.demoted = false;
+                    st.demote_reason = None;
+                    st.recent_paired_r = st.probation_paired_r.clone();
+                    st.probation_paired_r.clear();
+                    return Some(("REVIVED".to_string(), reason));
+                } else if st.probation_paired_r.len() >= 4 && p_mean < -0.05 {
+                    // Probation failed: extend cooldown for another cycle
+                    st.demoted_at_exploit = cur_exploit;
+                    st.demoted_at_level = cur_level;
+                    st.probation_paired_r.clear();
+                }
+            }
+            return None;
+        }
+
+        // Wider window (>=30) + statistical significance gate for temporary performance cooldown
+        if st.recent_paired_r.len() >= DEMOTE_MIN_WINDOW {
+            let n = st.recent_paired_r.len() as f64;
+            let mean_r = st.recent_paired_r.iter().sum::<f64>() / n;
+            let var = st
+                .recent_paired_r
+                .iter()
+                .map(|&x| (x - mean_r).powi(2))
+                .sum::<f64>()
+                / (n - 1.0).max(1.0);
+            let stderr = (var / n).sqrt();
+            if mean_r < DEMOTE_MEAN_THRESHOLD && (mean_r + 1.0 * stderr) < 0.0 {
                 let reason = format!(
-                    "neg_paired_log_r={:+.4}(n={})",
+                    "cooldown_neg_paired_log_r={:+.4}+/-{:.4}(n={})",
                     mean_r,
+                    stderr,
                     st.recent_paired_r.len()
                 );
                 st.demoted = true;
+                st.demote_is_fallback = false;
+                st.demoted_at_exploit = cur_exploit;
+                st.demoted_at_level = cur_level;
                 st.demote_reason = Some(reason.clone());
+                st.probation_paired_r.clear();
                 self.guardrails_triggered += 1;
                 return Some(("REVERT_ANCHOR".to_string(), reason));
             }
@@ -1322,6 +1420,8 @@ impl AdaptiveController {
                 early_recube: false,
                 expected_cpu_sec: 0.0,
                 p_timeout: 0.0,
+                specialist_cap_sec: None,
+                handoff_arm: None,
             };
             return (dec, [0.0; N_TOTAL_FEATURES]);
         }
@@ -1379,21 +1479,13 @@ impl AdaptiveController {
         let use_tier2_routing = ts.is_tier2_routing_active(tier2_min);
         let tail_calibrated = ts.is_tail_model_calibrated(tier2_min);
 
+        let mut best_kissat_arm: Option<ArmConfig> = None;
         let chosen_arm: ArmConfig = if use_tier2_routing {
             let active = ts.active_arms();
             let mut best = active[0].clone();
             let mut best_pred = f64::INFINITY;
+            let mut best_kissat_pred = f64::INFINITY;
             for arm in active {
-                // Strict specialist guard: on F2, CaDiCaL is ONLY allowed for predicted fast leaves
-                // (<= 3.0s) when the Tier-2 regressor is well-calibrated (reg_r2 >= 0.15).
-                if q == 2
-                    && arm.solver == SolverKind::Cadical
-                    && !arm.is_anchor
-                    && (ts.last_reg_r2 < F2_CADICAL_R2_MIN
-                        || expected_cpu_sec > F2_CADICAL_MAX_PRED_CPU)
-                {
-                    continue;
-                }
                 let delta = if let Some(dm) = ts.arm_delta_models.get(&arm.arm_id) {
                     dm.predict_one(&features).clamp(-1.5, 1.5)
                 } else {
@@ -1405,6 +1497,20 @@ impl AdaptiveController {
                     -r
                 };
                 let score = exp_log_cpu + delta;
+                if arm.solver == SolverKind::Kissat && score < best_kissat_pred {
+                    best_kissat_pred = score;
+                    best_kissat_arm = Some(arm.clone());
+                }
+                // Strict specialist guard: on F2, CaDiCaL is ONLY allowed for predicted fast leaves
+                // (<= 3.0s) when the Tier-2 regressor is well-calibrated (reg_r2 >= 0.15).
+                if q == 2
+                    && arm.solver == SolverKind::Cadical
+                    && !arm.is_anchor
+                    && (ts.last_reg_r2 < F2_CADICAL_R2_MIN
+                        || expected_cpu_sec > F2_CADICAL_MAX_PRED_CPU)
+                {
+                    continue;
+                }
                 if score < best_pred {
                     best_pred = score;
                     best = arm.clone();
@@ -1442,6 +1548,13 @@ impl AdaptiveController {
 
         let total_timeouts = ts.total_timeouts;
         let ebf = ts.effective_branching_factor();
+        let kissat_fallback = best_kissat_arm.or_else(|| {
+            ts.active_arms()
+                .into_iter()
+                .find(|a| a.solver == SolverKind::Kissat)
+                .cloned()
+                .or_else(|| Some(anchor_arm_for_field(2)))
+        });
         let eff_p_timeout = if tail_calibrated { p_timeout } else { 0.0 };
         let adapted_depth = self.resolve_recube_depth(pending_count, spec.rec_level, eff_p_timeout);
         let adapted_timeout = if tail_calibrated && total_timeouts >= 15 && p_timeout >= 0.55 {
@@ -1457,6 +1570,20 @@ impl AdaptiveController {
             && spec.rec_level + 2 < max_rec_lvl
             && ebf < 1.0;
 
+        // Fast specialist escape hatch on F2: cap CaDiCaL at clamp(5 * pred_cpu, 15, 25)s
+        // and hand off cleanly to best active Kissat arm if exceeded.
+        let (specialist_cap_sec, handoff_arm) = if q == 2
+            && chosen_arm.solver == SolverKind::Cadical
+            && !chosen_arm.is_anchor
+        {
+            let cap = (5.0 * expected_cpu_sec)
+                .clamp(F2_SPECIALIST_CAP_MIN, F2_SPECIALIST_CAP_MAX)
+                .min(adapted_timeout);
+            (Some(cap), kissat_fallback)
+        } else {
+            (None, None)
+        };
+
         let recommended = ArmDecision {
             arm_id: chosen_arm.arm_id.clone(),
             solver: chosen_arm.solver,
@@ -1467,6 +1594,8 @@ impl AdaptiveController {
             early_recube,
             expected_cpu_sec: (expected_cpu_sec * 100.0).round() / 100.0,
             p_timeout: (p_timeout * 10000.0).round() / 10000.0,
+            specialist_cap_sec,
+            handoff_arm,
         };
 
         self.total_decisions += 1;
@@ -1529,6 +1658,8 @@ impl AdaptiveController {
                 early_recube: false,
                 expected_cpu_sec: recommended.expected_cpu_sec,
                 p_timeout: recommended.p_timeout,
+                specialist_cap_sec: None,
+                handoff_arm: None,
             };
             return (baseline_dec, features);
         }
@@ -1551,28 +1682,53 @@ impl AdaptiveController {
         let ts = self.targets.get_mut(tid)?;
         let cand = ts.explore_pool.pop_front()?;
 
-        let active: Vec<ArmConfig> = ts
-            .active_arms()
-            .into_iter()
-            .filter(|a| {
-                a.arm_id != cand.exploit_arm_id
-                    && !(ts.q == 2
-                        && a.solver == SolverKind::Cadical
-                        && !a.is_anchor
-                        && cand.exploit_c_eff > 5.0)
-            })
-            .cloned()
-            .collect();
-        if active.is_empty() {
-            return None;
-        }
+        let is_cand_allowed = |a: &ArmConfig| -> bool {
+            a.arm_id != cand.exploit_arm_id
+                && !(ts.q == 2
+                    && a.solver == SolverKind::Cadical
+                    && !a.is_anchor
+                    && cand.exploit_c_eff > 5.0)
+        };
 
-        let chosen = active.into_iter().min_by_key(|a| {
-            ts.arm_stats
-                .get(&a.arm_id)
-                .map(|s| s.paired_total)
-                .unwrap_or(0)
-        })?;
+        // First check if any cooled-down arm is eligible for an Explore probation probe
+        let probation_arm: Option<ArmConfig> = ts
+            .arms
+            .iter()
+            .filter(|a| {
+                is_cand_allowed(a)
+                    && ts
+                        .arm_stats
+                        .get(&a.arm_id)
+                        .map(|st| ts.is_eligible_for_probation(st))
+                        .unwrap_or(false)
+            })
+            .min_by_key(|a| {
+                ts.arm_stats
+                    .get(&a.arm_id)
+                    .map(|s| s.probation_paired_r.len())
+                    .unwrap_or(0)
+            })
+            .cloned();
+
+        let chosen = if let Some(pa) = probation_arm {
+            pa
+        } else {
+            let active: Vec<ArmConfig> = ts
+                .active_arms()
+                .into_iter()
+                .filter(|a| is_cand_allowed(a))
+                .cloned()
+                .collect();
+            if active.is_empty() {
+                return None;
+            }
+            active.into_iter().min_by_key(|a| {
+                ts.arm_stats
+                    .get(&a.arm_id)
+                    .map(|s| s.paired_total)
+                    .unwrap_or(0)
+            })?
+        };
 
         let explore_timeout = (2.5 * cand.exploit_c_eff).min(120.0).max(5.0);
         let dec = ArmDecision {
@@ -1585,6 +1741,8 @@ impl AdaptiveController {
             early_recube: false,
             expected_cpu_sec: cand.exploit_c_eff,
             p_timeout: 0.0,
+            specialist_cap_sec: None,
+            handoff_arm: None,
         };
         Some((
             cand.spec,
@@ -1762,28 +1920,31 @@ impl AdaptiveController {
             );
         }
 
-        let mut demoted_event: Option<(String, String, String)> = None;
+        let mut guardrail_event: Option<(String, String, String)> = None;
         if let Some((action, reason)) = ts.check_guardrails(&decision.arm_id) {
-            demoted_event = Some((decision.arm_id.clone(), action, reason));
+            guardrail_event = Some((decision.arm_id.clone(), action, reason));
         } else if let Some(b_arm) = paired_base_arm {
             if let Some((action, reason)) = ts.check_guardrails(b_arm) {
-                demoted_event = Some((b_arm.to_string(), action, reason));
+                guardrail_event = Some((b_arm.to_string(), action, reason));
             }
         }
-        if let Some((d_arm, action, reason)) = demoted_event {
-            self.guardrail_demotions += 1;
+        if let Some((g_arm, action, reason)) = guardrail_event {
+            let is_revive = action == "REVIVED";
+            if !is_revive {
+                self.guardrail_demotions += 1;
+            }
             println!(
                 "[GUARDRAIL] {} arm={} action={} reason={}",
-                tid, d_arm, action, reason
+                tid, g_arm, action, reason
             );
             if let Some(ref lp) = self.opts.events_log_path {
                 let _ = append_jsonl(
                     lp,
                     &json!({
-                        "event": "guardrail_demote",
+                        "event": if is_revive { "guardrail_revive" } else { "guardrail_demote" },
                         "ts": utc_now_iso(),
                         "target_id": tid,
-                        "arm_id": d_arm,
+                        "arm_id": g_arm,
                         "action": action,
                         "reason": reason,
                     }),
@@ -1813,6 +1974,65 @@ impl AdaptiveController {
                     "fallback": outcome.fallback_triggered,
                     "paired_base_cpu": paired_base_cpu,
                     "paired_base_arm": paired_base_arm,
+                }),
+            );
+        }
+    }
+
+    /// Record a fast-specialist cap handoff (e.g. F2 `cadical_unsat` hitting its 15-25s cap
+    /// and handing off cleanly to Kissat). Does NOT increment `fallback_runs` and does NOT
+    /// pollute the base cost regressor.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_specialist_handoff(
+        &mut self,
+        tid: &str,
+        q: u32,
+        spec: &LeafSpec,
+        orig_arm_id: &str,
+        handoff_arm_id: &str,
+        pred_cpu_sec: f64,
+        cap_sec: f64,
+        specialist_cpu_sec: f64,
+        handoff_cpu_sec: f64,
+        handoff_status: &str,
+    ) {
+        if self.opts.mode == ControllerMode::Off || spec.is_refutation {
+            return;
+        }
+        let allowed = self.opts.allowed_arms.clone();
+        let ts = self
+            .targets
+            .entry(tid.to_string())
+            .or_insert_with(|| TargetControllerState::new(q, allowed.as_deref()));
+
+        if let Some(st) = ts.arm_stats.get_mut(orig_arm_id) {
+            st.total_runs += 1;
+            st.exploit_runs += 1;
+            st.timeout_runs += 1;
+            // If Kissat solved faster than CaDiCaL's cap, log honest paired loss (non-fallback)
+            if (handoff_status == "UNSAT" || handoff_status == "SAT") && handoff_cpu_sec > 0.0 {
+                let r = ((handoff_cpu_sec + 0.05) / (specialist_cpu_sec * 1.15 + 0.05)).ln();
+                if r < 0.0 {
+                    st.update_paired_reward(r, 1.5);
+                }
+            }
+        }
+        if let Some(ref lp) = self.opts.events_log_path {
+            let _ = append_jsonl(
+                lp,
+                &json!({
+                    "event": "specialist_handoff",
+                    "ts": utc_now_iso(),
+                    "target_id": tid,
+                    "branch_tag": spec.branch_tag,
+                    "rec_level": spec.rec_level,
+                    "orig_arm": orig_arm_id,
+                    "handoff_arm": handoff_arm_id,
+                    "pred_cpu_sec": (pred_cpu_sec * 100.0).round() / 100.0,
+                    "cap_sec": (cap_sec * 100.0).round() / 100.0,
+                    "specialist_cpu_sec": (specialist_cpu_sec * 1000.0).round() / 1000.0,
+                    "handoff_cpu_sec": (handoff_cpu_sec * 1000.0).round() / 1000.0,
+                    "handoff_status": handoff_status,
                 }),
             );
         }
@@ -1920,6 +2140,7 @@ impl AdaptiveController {
                             "paired_total": st.paired_total,
                             "mean_paired_log_speedup": (st.mean_reward() * 10000.0).round() / 10000.0,
                             "demoted": st.demoted,
+                            "demote_is_fallback": st.demote_is_fallback,
                             "demote_reason": st.demote_reason,
                         }),
                     );
@@ -2030,8 +2251,32 @@ impl AdaptiveController {
                     if let Ok(parsed) =
                         serde_json::from_value::<HashMap<String, ArmStats>>(ast.clone())
                     {
-                        for (k, v) in parsed {
+                        for (k, mut v) in parsed {
                             if ts.arm_stats.contains_key(&k) {
+                                // On resume, clear any old non-fallback permanent demotions so arms like
+                                // kissat_unsat_smallproof immediately re-enter active/probation use.
+                                if v.demoted {
+                                    let is_fb = v.demote_is_fallback
+                                        || v.demote_reason
+                                            .as_deref()
+                                            .map(|r| r.contains("fallback"))
+                                            .unwrap_or(false)
+                                        || v.fallback_runs >= 3
+                                        || (v.total_runs >= 10 && v.fallback_rate() > 0.03);
+                                    if is_fb {
+                                        v.demote_is_fallback = true;
+                                    } else {
+                                        println!(
+                                            "[GUARDRAIL] {} arm={} action=REVIVED reason=resume_clear_legacy_demotion",
+                                            tid, k
+                                        );
+                                        v.demoted = false;
+                                        v.demote_is_fallback = false;
+                                        v.demote_reason = None;
+                                        v.recent_paired_r.clear();
+                                        v.probation_paired_r.clear();
+                                    }
+                                }
                                 ts.arm_stats.insert(k, v);
                             }
                         }
