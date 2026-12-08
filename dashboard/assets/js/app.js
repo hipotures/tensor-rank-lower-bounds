@@ -95,7 +95,7 @@
   window.FrontierDash = { mergeDelta };
 
   // ---------- generic panel renderer ----------
-  function buildOption(m) {
+  function buildOption(m, opts = {}) {
     const isTime = m.x_axis.type === 'time';
     const horizontal = !isTime && !!m.horizontal;
     let cats = null;
@@ -159,10 +159,11 @@
     const catAxis = { type: 'category', data: cats, name: m.x_axis.name, nameLocation: 'end', nameGap: 4, axisLabel: { interval: 0, hideOverlap: false } };
     return {
       // Always a single scrolling row, so legends never wrap onto axis names in narrow cells.
-      legend: { type: 'scroll', data: m.series.map((s) => s.name) },
+      // Right inset leaves room for the cell's expand button.
+      legend: { type: 'scroll', data: m.series.map((s) => s.name), right: opts.zoomed ? 8 : 40 },
       grid: horizontal
         ? { left: 8, right: 24, top: m.y_axes.some((a) => a.position === 'right') ? 72 : 50, bottom: 34, containLabel: true }
-        : { right: 50 + maxRightOffset },
+        : { right: 50 + maxRightOffset, bottom: opts.zoomed && isTime ? 64 : 26 },
       tooltip: {
         trigger: 'axis', confine: true, axisPointer: { type: isTime ? 'line' : 'shadow' },
         formatter: (items) => {
@@ -179,7 +180,10 @@
       xAxis: isTime ? { type: 'time' } : horizontal ? valueAxes : catAxis,
       // Horizontal: category labels are self-explanatory; an axis name would collide with the top value axis.
       yAxis: horizontal ? { ...catAxis, name: '', inverse: true } : valueAxes,
-      dataZoom: isTime ? [{ type: 'inside', filterMode: 'none' }] : [],
+      dataZoom: !isTime ? []
+        : opts.zoomed
+          ? [{ type: 'inside', filterMode: 'none' }, { type: 'slider', filterMode: 'none', bottom: 12, height: 20, showDetail: false, brushSelect: false }]
+          : [{ type: 'inside', filterMode: 'none' }],
       series,
     };
   }
@@ -190,6 +194,37 @@
     chart.setOption(buildOption(m), { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] });
     const notes = document.querySelector('[data-notes="' + id + '"]');
     if (notes) notes.textContent = (m.notes || []).join(' · ');
+    if (S.zoom && S.zoom.id === id) renderZoom();
+  }
+
+  // ---------- zoom: one chart enlarged in a modal dialog ----------
+  const EXPAND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">'
+    + '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>';
+
+  function openZoom(id) {
+    const m = S.models.get(id);
+    const dlg = $('#zoom');
+    if (!m || !dlg) return;
+    closeZoom();
+    $('#zoom-title').textContent = m.title;
+    dlg.showModal();
+    S.zoom = { id, chart: TM.init($('#zoom-chart')) };
+    renderZoom();
+  }
+
+  function renderZoom() {
+    const m = S.models.get(S.zoom.id);
+    if (!m) return;
+    S.zoom.chart.setOption(buildOption(m, { zoomed: true }), { replaceMerge: ['series', 'xAxis', 'yAxis'] });
+    $('#zoom-notes').textContent = (m.notes || []).join(' · ');
+  }
+
+  function closeZoom() {
+    if (!S.zoom) return;
+    TM.dispose(S.zoom.chart);
+    S.zoom = null;
+    const dlg = $('#zoom');
+    if (dlg.open) dlg.close();
   }
 
   // ---------- layout: one panel per group, one cell per chart ----------
@@ -214,8 +249,11 @@
         body);
       for (const [i, c] of g.charts.entries()) {
         const box = el('div', { class: 'tm-chart', 'data-chart': c.id });
+        const zoom = el('button', { type: 'button', class: 'tm-icon-btn tm-cell__zoom', 'aria-label': 'Expand chart: ' + c.title });
+        zoom.innerHTML = EXPAND_ICON;
+        zoom.addEventListener('click', () => openZoom(c.id));
         const cell = el('div', { class: 'tm-cell' }, i > 0 ? el('div', { class: 'tm-cell__title', text: c.title }) : null,
-          el('div', { class: 'tm-cell__notes', 'data-notes': c.id }), box);
+          el('div', { class: 'tm-cell__notes', 'data-notes': c.id }), zoom, box);
         body.append(cell);
       }
       root.append(panel);
@@ -346,6 +384,10 @@
       tick();
     });
     $('#refresh').addEventListener('click', () => { S.countdown = DIFF_EVERY_SEC; guarded(diff); });
+    const dlg = $('#zoom');
+    $('#zoom-close').addEventListener('click', closeZoom);
+    dlg.addEventListener('close', closeZoom); // Esc
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) closeZoom(); }); // backdrop
     TM.register();
     await guarded(async () => { await loadRuns(); await snapshot(); });
     setInterval(tick, 1000);
