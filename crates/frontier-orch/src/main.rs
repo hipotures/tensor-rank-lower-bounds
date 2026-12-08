@@ -923,6 +923,17 @@ mod tests {
         assert!(last_h["host"]["host_mem_total_gb"].as_f64().unwrap() > 0.0);
         assert!(last_h["host"]["tree_rss_mb"].as_f64().unwrap() > 0.0);
         assert!(last_h["host"]["tree_procs"].as_u64().unwrap() >= 1);
+        for k in [
+            "eff_par", "solve_tokens", "verify_tokens", "max_cpu_slots", "pending", "verified",
+            "recubed", "solved_per_hour", "fallbacks", "hard_timeouts", "lrat_archive_gb",
+            "free_disk_gb", "free_tmp_gb", "host_loadavg_1m", "proc_tree_rss_mb", "target_id",
+            "tier_status", "arms", "reg_r2", "tail_auc", "ebf", "explore_count",
+            "explore_cpu_sec", "guardrails", "elapsed_sec",
+        ] {
+            assert!(last_h.get(k).is_some(), "status_history line missing flat field `{k}`");
+        }
+        assert!(last_h["host_loadavg_1m"].as_f64().unwrap() >= 0.0);
+        assert!(last_h["proc_tree_rss_mb"].as_f64().unwrap() > 0.0);
         let leftover: Vec<_> = fs::read_dir(&tmp_dir)
             .unwrap()
             .flatten()
@@ -1710,6 +1721,39 @@ mod tests {
             r_arms["kissat_unsat_noelim"]["demoted"], true,
             "Soundness fallback demotion must remain banned on resume"
         );
+    }
+
+    #[test]
+    fn test_add_flat_status_fields() {
+        let mut p = serde_json::json!({
+            "active_target": "t1",
+            "effective_parallelism": 7.5,
+            "active_solve_tokens": 6,
+            "active_verify_tokens": 2,
+            "session_fallbacks": 1,
+            "host": {"load_1m": 3.5, "tree_rss_mb": 900.0},
+            "targets": {"t1": {"pending": 10, "total_verified": 20, "recubed": 3, "hard_timeout": 0}},
+            "adaptive_controller": {
+                "explore_jobs": 4, "explore_cpu_sec": 12.5, "guardrail_demotions": 2,
+                "targets": {"t1": {
+                    "tier_status": "2(active)", "last_val_reg_r2": 0.4,
+                    "last_val_tail_auc": 0.8, "effective_branching_factor": 1.2,
+                    "arms": {"a": {"exploit_runs": 5, "paired_wins": 2, "paired_total": 3,
+                                   "mean_paired_log_speedup": 0.1, "demoted": false}}
+                }}
+            }
+        });
+        orchestrator::add_flat_status_fields(&mut p);
+        assert_eq!(p["target_id"], "t1");
+        assert_eq!(p["eff_par"], 7.5);
+        assert_eq!(p["solve_tokens"], 6);
+        assert_eq!(p["verified"], 20);
+        assert_eq!(p["host_loadavg_1m"], 3.5);
+        assert_eq!(p["ebf"], 1.2);
+        assert_eq!(p["arms"]["a"]["mean_log_r"], 0.1);
+        assert_eq!(p["guardrails"], 2);
+        // nested originals are preserved
+        assert_eq!(p["targets"]["t1"]["pending"], 10);
     }
 
     #[test]

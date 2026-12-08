@@ -164,6 +164,85 @@ pub fn dir_size_bytes(path: &Path) -> u64 {
     total
 }
 
+/// Add flat, dashboard-friendly alias fields to a status payload (in place).
+///
+/// The nested payload (`host`, `adaptive_controller`, `targets`) stays untouched;
+/// these top-level keys only duplicate the most-charted values for the active
+/// target so consumers (e.g. the SQLite telemetry dashboard) can read them with a
+/// single `json_extract(payload_json, '$.field')`.
+pub fn add_flat_status_fields(payload: &mut Value) {
+    let get = |p: &Value, path: &[&str]| -> Value {
+        let mut cur = p;
+        for k in path {
+            match cur.get(*k) {
+                Some(v) => cur = v,
+                None => return Value::Null,
+            }
+        }
+        cur.clone()
+    };
+    let tid = payload.get("active_target").and_then(Value::as_str).map(str::to_string);
+    let tgt = |field: &str| -> Value {
+        match &tid {
+            Some(t) => get(payload, &["targets", t, field]),
+            None => Value::Null,
+        }
+    };
+    let ctl = |field: &str| -> Value {
+        match &tid {
+            Some(t) => get(payload, &["adaptive_controller", "targets", t, field]),
+            None => Value::Null,
+        }
+    };
+    let arms = match ctl("arms") {
+        Value::Object(m) => {
+            let mut out = serde_json::Map::new();
+            for (arm, st) in m {
+                out.insert(
+                    arm,
+                    json!({
+                        "exploit_runs": st.get("exploit_runs").cloned().unwrap_or(Value::Null),
+                        "explore_runs": st.get("explore_runs").cloned().unwrap_or(Value::Null),
+                        "paired_wins": st.get("paired_wins").cloned().unwrap_or(Value::Null),
+                        "paired_total": st.get("paired_total").cloned().unwrap_or(Value::Null),
+                        "mean_log_r": st.get("mean_paired_log_speedup").cloned().unwrap_or(Value::Null),
+                        "demoted": st.get("demoted").cloned().unwrap_or(Value::Null),
+                        "is_anchor": st.get("is_anchor").cloned().unwrap_or(Value::Null),
+                    }),
+                );
+            }
+            Value::Object(out)
+        }
+        _ => Value::Null,
+    };
+    let flat = json!({
+        "target_id": tid,
+        "eff_par": get(payload, &["effective_parallelism"]),
+        "solve_tokens": get(payload, &["active_solve_tokens"]),
+        "verify_tokens": get(payload, &["active_verify_tokens"]),
+        "fallbacks": get(payload, &["session_fallbacks"]),
+        "pending": tgt("pending"),
+        "verified": tgt("total_verified"),
+        "recubed": tgt("recubed"),
+        "hard_timeouts": tgt("hard_timeout"),
+        "host_loadavg_1m": get(payload, &["host", "load_1m"]),
+        "proc_tree_rss_mb": get(payload, &["host", "tree_rss_mb"]),
+        "tier_status": ctl("tier_status"),
+        "reg_r2": ctl("last_val_reg_r2"),
+        "tail_auc": ctl("last_val_tail_auc"),
+        "ebf": ctl("effective_branching_factor"),
+        "arms": arms,
+        "explore_count": get(payload, &["adaptive_controller", "explore_jobs"]),
+        "explore_cpu_sec": get(payload, &["adaptive_controller", "explore_cpu_sec"]),
+        "guardrails": get(payload, &["adaptive_controller", "guardrail_demotions"]),
+    });
+    if let (Value::Object(dst), Value::Object(src)) = (payload, flat) {
+        for (k, v) in src {
+            dst.insert(k, v);
+        }
+    }
+}
+
 /// Sample lightweight Linux `/proc` host telemetry (load average, host RAM,
 /// and RSS of the orchestrator + all descendant solver/verify subprocesses).
 pub fn sample_host_metrics() -> Value {
@@ -1863,7 +1942,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             }
         }
         let ts_now = utc_now_iso();
-        let payload = json!({
+        let mut payload = json!({
             "ts": ts_now,
             "timestamp_utc": ts_now,
             "pid": std::process::id(),
@@ -1897,6 +1976,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             "adaptive_controller": controller.telemetry_json(),
             "targets": Value::Object(t_sum),
         });
+        add_flat_status_fields(&mut payload);
         let _ = atomic_write_json(&status_path, &payload, false);
         let _ = append_jsonl(&status_history_path, &payload);
     };
