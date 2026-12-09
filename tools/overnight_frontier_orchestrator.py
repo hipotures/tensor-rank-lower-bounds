@@ -52,7 +52,14 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "code"))
 
-from peeling import apply_verified_lossy_chain
+from peeling import (
+    apply_peel_step,
+    apply_verified_lossy_chain,
+    build_rect_matmul_tensor,
+    find_corner_peels,
+    recursive_lossless_peel,
+    verify_peel_step,
+)
 from sat_tensor_rank import (
     CADICAL_BIN,
     KISSAT_BIN,
@@ -61,6 +68,8 @@ from sat_tensor_rank import (
     _canonical_mode_perm,
     build_orbit_branch_specs,
     build_orbit_branch_specs_from_gens,
+    build_verified_aut_generators,
+    compute_modeA_orbits,
     decode_factors,
     discover_small_tensor_auts,
     encode_f2_rank,
@@ -74,6 +83,8 @@ from sat_tensor_rank import (
 )
 from structured_tensors import (
     IntTensor,
+    MUL_OPS,
+    T_OPS,
     build_structured_tensor,
     concise_reduction,
     permute_tensor,
@@ -114,9 +125,177 @@ TARGET_PRIORITY = {
     "st3_f3_r7": 600,
     "kt4_d1_f2_r11": 400,
     "wt3_f3_r7": 200,
-    "ss3_f2_r11": 150,
-    "kg3_f2_r13": 100,
 }
+
+_STRUCTURED_TARGET_RE = re.compile(
+    r"^(?P<op>[a-z]{2})(?P<n>[1-9]\d*)(?:_(?P<peel>ll|pp|d[1-9]\d*))?"
+    r"_f(?P<q>[23])_r(?P<rank>[1-9]\d*)(?:_m(?P<am>[01]))?$"
+)
+_RECT_TARGET_RE = re.compile(
+    r"^(?:mm|rect_?)?(?P<n1>[1-9]\d*)x(?P<n2>[1-9]\d*)x(?P<n3>[1-9]\d*)"
+    r"(?:_(?P<peel>ll|pp|d[1-9]\d*))?_f(?P<q>[23])_r(?P<rank>[1-9]\d*)(?:_m(?P<am>[01]))?$"
+)
+
+
+def _parse_generic_target_id(target_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Parse any target_id of the form:
+      - `<op><n>[_<peel>]_f<q>_r<rank>[_m<0|1>]` for any op in MUL_OPS | T_OPS
+      - `[mm|rect_]<n1>x<n2>x<n3>[_<peel>]_f<q>_r<rank>[_m<0|1>]` for rectangular MM
+    where `<peel>` is optional (`ll`, `pp`, or `d<k>`), `q` in {2, 3}, `rank >= 1`,
+    and optional `_m0`/`_m1` explicitly overrides `assume_minimal`.
+    """
+    m = _STRUCTURED_TARGET_RE.match(target_id)
+    if m:
+        op = m.group("op")
+        n = int(m.group("n"))
+        if (op not in MUL_OPS and op not in T_OPS) or n < 2:
+            return None
+        return {
+            "kind": "structured",
+            "op": op,
+            "n": n,
+            "peel": m.group("peel"),
+            "q": int(m.group("q")),
+            "rank": int(m.group("rank")),
+            "am": None if m.group("am") is None else bool(int(m.group("am"))),
+        }
+    m = _RECT_TARGET_RE.match(target_id)
+    if m:
+        return {
+            "kind": "rect",
+            "dims_mm": (int(m.group("n1")), int(m.group("n2")), int(m.group("n3"))),
+            "peel": m.group("peel"),
+            "q": int(m.group("q")),
+            "rank": int(m.group("rank")),
+            "am": None if m.group("am") is None else bool(int(m.group("am"))),
+        }
+    return None
+
+
+def _is_prev_rank_certified_unsat(parsed: Dict[str, Any]) -> bool:
+    """Return True iff the exact same tensor core at rank (r - 1) has a certified UNSAT_LRAT state."""
+    prev_r = int(parsed["rank"]) - 1
+    if prev_r < 1:
+        return True
+    q = int(parsed["q"])
+    peel = parsed["peel"]
+    if parsed["kind"] == "structured":
+        stem = f"{parsed['op']}{parsed['n']}"
+        stems = [f"{stem}_{peel}" if peel else stem]
+        if peel == "pp" and parsed["op"] in ("st", "wt") and parsed["n"] == 3 and q == 3:
+            stems.append(stem)  # Run 016/020 alias: st3_f3_r7 / wt3_f3_r7
+    else:
+        n1, n2, n3 = parsed["dims_mm"]
+        base = f"{n1}x{n2}x{n3}"
+        stems = [f"{p}{base}_{peel}" if peel else f"{p}{base}" for p in ("", "mm", "rect", "rect_")]
+
+    candidates: Set[str] = set()
+    for st in stems:
+        candidates.add(f"{st}_f{q}_r{prev_r}")
+        candidates.add(f"{st}_f{q}_r{prev_r}_m0")
+        candidates.add(f"{st}_f{q}_r{prev_r}_m1")
+
+    runs_dir = REPO_ROOT / "runs"
+    if runs_dir.exists():
+        for state_path in runs_dir.glob("*/state.json"):
+            try:
+                data = json.loads(state_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            targets = data.get("targets") or {}
+            for cid in candidates:
+                tm = targets.get(cid)
+                if isinstance(tm, dict) and tm.get("status") in ("UNSAT_LRAT", "UNSAT_LRAT_CERTIFIED"):
+                    return True
+    return False
+
+
+def _apply_generic_peel(T: IntTensor, q: int, peel: Optional[str], op: Optional[str], n: Optional[int]) -> Tuple[IntTensor, Optional[Any], int]:
+    """Return (Tc, lifts_or_None, peel_cost) for unpeeled, lossless (`ll`), `pp`, or `d<k>`."""
+    if peel is None:
+        Tc, lifts = concise_reduction(T, q)
+        return Tc, lifts, 0
+    if peel == "ll":
+        ch = apply_verified_lossy_chain(T, q, [], initial_lossless=True)
+        return ch["Tc_core"], None, int(ch["total_cost"])
+    if peel == "pp" and op in ("st", "wt") and n == 3 and q == 3:
+        ch = apply_verified_lossy_chain(T, q, [(1, 5), (0, 0)], initial_lossless=True)
+        return ch["Tc_core"], None, int(ch["total_cost"])
+    if peel == "d1" and op == "kt" and n == 4 and q == 2:
+        ch = apply_verified_lossy_chain(T, q, [(0, 0)], initial_lossless=True)
+        return ch["Tc_core"], None, int(ch["total_cost"])
+
+    n_steps = 2 if peel == "pp" else int(peel[1:])
+    cur = T.mod(q)
+    cur, total_cost, _certs, _ = recursive_lossless_peel(cur, q)
+    for _ in range(n_steps):
+        cands = find_corner_peels(cur, q, lossless_only=False)
+        if not cands:
+            raise ValueError(f"No valid corner peel available for {T.name} mod {q} (peel={peel})")
+        best = max(cands, key=lambda p: (p.rank_r0, int(p.is_lossless), -p.mode_x, -p.idx_x))
+        assert verify_peel_step(cur, best), f"Peel verification failed on {T.name} mod {q}"
+        total_cost += int(best.rank_r0)
+        cur = apply_peel_step(cur, best)
+        cur, ll_c, _ll_certs, _ = recursive_lossless_peel(cur, q)
+        total_cost += int(ll_c)
+    Tc, _ = concise_reduction(cur, q)
+    return Tc, None, int(total_cost)
+
+
+def _build_generic_branch_specs(
+    parsed: Dict[str, Any],
+    Tc: IntTensor,
+    lifts: Optional[Any],
+    mp: Tuple[int, int, int],
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Build sound orbit branch specs for an arbitrary tensor, falling back cleanly for huge dA."""
+    q = int(parsed["q"])
+    Tp = permute_tensor(Tc, mp)
+    dA, dB, dC = Tp.dims
+    n_proj_A = (q ** dA - 1) // (q - 1)
+    n_proj_B = (q ** dB - 1) // (q - 1)
+
+    if n_proj_A > 1024:
+        return (
+            [{
+                "a_orbit_idx": None,
+                "b_orbit_idx": None,
+                "fixed_A0": None,
+                "fixed_B0": None,
+                "forbidden_A_vecs": [],
+                "forbidden_B_vecs": [],
+                "a_orbit_size": None,
+                "b_orbit_size": None,
+            }],
+            {
+                "n_aut_gens": 0,
+                "group_closure_size": 0,
+                "effective_group_order": 1,
+                "mode_swap_active": False,
+                "n_a_orbits": 0,
+                "a_orbit_sizes": [],
+                "n_total_branches": 1,
+                "orbit_branching_skipped": True,
+            },
+        )
+
+    gens: List[Any] = []
+    if parsed["kind"] == "structured" and parsed["peel"] is None and lifts is not None and parsed["n"] <= 5:
+        gens = build_verified_aut_generators(parsed["op"], parsed["n"], q, Tc, lifts, mp)
+    elif dA + dB + dC <= 24:
+        gens = discover_small_tensor_auts(Tp, q)
+
+    orbits_A = compute_modeA_orbits(dA, q, gens)
+    split_B = list(range(min(len(orbits_A), 4))) if (len(orbits_A) <= 8 and n_proj_B <= 512) else []
+    max_group = 30000 if dA <= 4 else 8192
+    return build_orbit_branch_specs_from_gens(
+        Tc, q, mp, gens,
+        split_B_orbit_indices=split_B,
+        max_b_orbits_per_a=128,
+        max_group_elements=max_group,
+        use_mode_swap=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1497,7 +1676,8 @@ class TargetContext:
         aut_meta: Dict[str, Any],
         lifts: Optional[Any] = None,
         orig_op: Optional[str] = None,
-        orig_n: Optional[int] = None,
+        orig_n: Optional[Any] = None,
+        default_assume_minimal: bool = True,
     ) -> None:
         self.target_id = target_id
         self.q = q
@@ -1512,6 +1692,7 @@ class TargetContext:
         self.lifts = lifts
         self.orig_op = orig_op
         self.orig_n = orig_n
+        self.default_assume_minimal = default_assume_minimal
 
 
 def _build_initial_cubes_for_branch(
@@ -1628,6 +1809,7 @@ def load_or_build_target_context(
             lifts=c.get("lifts"),
             orig_op=c.get("orig_op"),
             orig_n=c.get("orig_n"),
+            default_assume_minimal=bool(c.get("default_assume_minimal", True)),
         )
 
     if target_id == "ss3_f2_r10":
@@ -1717,58 +1899,42 @@ def load_or_build_target_context(
             implied_full_lb_if_unsat=13, Tc=Tc, mode_perm=mp,
             branch_specs=specs, aut_meta=meta, lifts=None, orig_op="kt", orig_n=4,
         )
-    elif target_id == "ss3_f2_r11":
-        # Soundness of assume_minimal=True at r=11: ss3_f2_r10 was certified UNSAT_LRAT
-        # in Run 016 (4,429 leaves+refs), proving R_{F_2}(ss_3) >= 11.
-        r16_state = REPO_ROOT / "runs/2026-12-07-overnight-frontier-campaign/state.json"
-        if r16_state.exists():
-            st16 = json.loads(r16_state.read_text(encoding="utf-8"))
-            assert st16["targets"]["ss3_f2_r10"]["status"] == "UNSAT_LRAT", (
-                "Prerequisite ss3_f2_r10 not certified UNSAT_LRAT!"
-            )
-        T = build_structured_tensor("ss", 3)
-        Tc, lifts = concise_reduction(T, 2)
-        mp = _canonical_mode_perm(Tc.dims)
-        specs, meta = build_orbit_branch_specs(
-            "ss", 3, 2, Tc, lifts, mp,
-            split_B_orbit_indices=[0, 1, 2, 3],
-            max_b_orbits_per_a=128,
-            max_group_elements=8192,
-            use_mode_swap=True,
-        )
-        ctx = TargetContext(
-            target_id="ss3_f2_r11", q=2, core_rank=11, peel_cost=0,
-            implied_full_lb_if_unsat=12, Tc=Tc, mode_perm=mp,
-            branch_specs=specs, aut_meta=meta, lifts=lifts, orig_op="ss", orig_n=3,
-        )
-
-    elif target_id == "kg3_f2_r13":
-        # Soundness of assume_minimal=True at r=13: kg3_f2_r12 was certified UNSAT_LRAT
-        # in Run 016/017 (22,352 leaves+refs), proving R_{F_2}(kg_3) >= 13.
-        r16_state = REPO_ROOT / "runs/2026-12-07-overnight-frontier-campaign/state.json"
-        if r16_state.exists():
-            st16 = json.loads(r16_state.read_text(encoding="utf-8"))
-            assert st16["targets"]["kg3_f2_r12"]["status"] == "UNSAT_LRAT", (
-                "Prerequisite kg3_f2_r12 not certified UNSAT_LRAT!"
-            )
-        T = build_structured_tensor("kg", 3)
-        Tc, lifts = concise_reduction(T, 2)
-        mp = _canonical_mode_perm(Tc.dims)
-        specs, meta = build_orbit_branch_specs(
-            "kg", 3, 2, Tc, lifts, mp,
-            split_B_orbit_indices=[0],
-            max_b_orbits_per_a=128,
-            max_group_elements=30000,
-            use_mode_swap=True,
-        )
-        ctx = TargetContext(
-            target_id="kg3_f2_r13", q=2, core_rank=13, peel_cost=0,
-            implied_full_lb_if_unsat=14, Tc=Tc, mode_perm=mp,
-            branch_specs=specs, aut_meta=meta, lifts=lifts, orig_op="kg", orig_n=3,
-        )
-
     else:
-        raise ValueError(f"Unknown target_id: {target_id}")
+        parsed = _parse_generic_target_id(target_id)
+        if parsed is None:
+            raise ValueError(
+                f"Unknown target_id: {target_id}. Expected <op><n>[_<ll|pp|dK>]_f<2|3>_r<R>[_m<0|1>] "
+                f"(op in {sorted(set(MUL_OPS) | set(T_OPS))}) or [mm]<n1>x<n2>x<n3>[_<peel>]_f<2|3>_r<R>[_m<0|1>]."
+            )
+        q = int(parsed["q"])
+        rank = int(parsed["rank"])
+        if parsed["kind"] == "structured":
+            T = build_structured_tensor(parsed["op"], parsed["n"])
+            Tc, lifts, peel_cost = _apply_generic_peel(T, q, parsed["peel"], parsed["op"], parsed["n"])
+            orig_op: Optional[str] = parsed["op"]
+            orig_n: Optional[Any] = parsed["n"]
+        else:
+            n1, n2, n3 = parsed["dims_mm"]
+            T = build_rect_matmul_tensor(n1, n2, n3)
+            Tc, lifts, peel_cost = _apply_generic_peel(T, q, parsed["peel"], None, None)
+            orig_op = "rect"
+            orig_n = [n1, n2, n3]
+
+        mp = _canonical_mode_perm(Tc.dims)
+        specs, meta = _build_generic_branch_specs(parsed, Tc, lifts, mp)
+        if parsed["am"] is not None:
+            default_am = bool(parsed["am"])
+        elif rank <= max(Tc.dims):
+            default_am = True
+        else:
+            default_am = _is_prev_rank_certified_unsat(parsed)
+
+        ctx = TargetContext(
+            target_id=target_id, q=q, core_rank=rank, peel_cost=peel_cost,
+            implied_full_lb_if_unsat=peel_cost + rank + 1, Tc=Tc, mode_perm=mp,
+            branch_specs=specs, aut_meta=meta, lifts=lifts, orig_op=orig_op, orig_n=orig_n,
+            default_assume_minimal=default_am,
+        )
 
     atomic_write_json(cache_file, {
         "target_id": ctx.target_id,
@@ -1785,6 +1951,7 @@ def load_or_build_target_context(
         "lifts": ctx.lifts,
         "orig_op": ctx.orig_op,
         "orig_n": ctx.orig_n,
+        "default_assume_minimal": ctx.default_assume_minimal,
     })
     return ctx
 
@@ -1869,42 +2036,18 @@ def initialize_target_state(
             "hard_timeout_specs": [],
         }
 
-    if target_id in ("kg3_f2_r12", "kg3_f2_r13"):
-        # 5 base branches (< 16 cores) -> immediately pre-cube each at depth 4 (~80 cubes + 5 refs)
+    am = bool(ctx.default_assume_minimal)
+    if len(ctx.branch_specs) < 16:
+        # Few base branches (< 16 cores) -> immediately pre-cube each at depth 4 so all workers saturate
         pending: List[Dict[str, Any]] = []
         for bid in range(len(ctx.branch_specs)):
             tasks, edge = _build_initial_cubes_for_branch(
-                ctx, bid, assume_minimal=True, depth=4, tmp_dir=tmp_dir
+                ctx, bid, assume_minimal=am, depth=4, tmp_dir=tmp_dir
             )
             pending.extend(tasks)
             append_jsonl(tree_log, edge)
-        return {
-            "target_id": target_id,
-            "status": "ACTIVE",
-            "q": ctx.q,
-            "core_rank": ctx.core_rank,
-            "peel_cost": ctx.peel_cost,
-            "implied_full_lb_if_unsat": ctx.implied_full_lb_if_unsat,
-            "core_dims": list(ctx.Tc.dims),
-            "mode_perm": list(ctx.mode_perm),
-            "n_base_branches": len(ctx.branch_specs),
-            "aut_meta": ctx.aut_meta,
-            "imported_from": None,
-            "imported_verified_count": 0,
-            "new_verified_count": 0,
-            "recubed_count": 0,
-            "hard_timeout_count": 0,
-            "total_conflicts": 0,
-            "total_cpu_sec": 0.0,
-            "lrat_zst_bytes": 0,
-            "witness_file": None,
-            "verified_tags": [],
-            "pending_specs": pending,
-            "hard_timeout_specs": [],
-        }
-
-    if target_id in ("kt4_d1_f2_r11", "ss3_f2_r11"):
-        # 31 / 37 base branches (> 16 cores): launch directly; adaptive re-cubing splits any straggler!
+    else:
+        # >= 16 base branches: launch directly; adaptive re-cubing splits any straggler!
         pending = []
         for bid, sp in enumerate(ctx.branch_specs):
             pending.append({
@@ -1913,38 +2056,37 @@ def initialize_target_state(
                 "branch_tag": f"{target_id}_b{bid:03d}",
                 "a_orbit_idx": sp.get("a_orbit_idx"),
                 "b_orbit_idx": sp.get("b_orbit_idx"),
-                "assume_minimal": True,
+                "assume_minimal": am,
                 "is_refutation": False,
                 "refute_cubes": [],
                 "rec_level": 0,
                 "cube_lits": [],
             })
-        return {
-            "target_id": target_id,
-            "status": "ACTIVE",
-            "q": ctx.q,
-            "core_rank": ctx.core_rank,
-            "peel_cost": ctx.peel_cost,
-            "implied_full_lb_if_unsat": ctx.implied_full_lb_if_unsat,
-            "core_dims": list(ctx.Tc.dims),
-            "mode_perm": list(ctx.mode_perm),
-            "n_base_branches": len(ctx.branch_specs),
-            "aut_meta": ctx.aut_meta,
-            "imported_from": None,
-            "imported_verified_count": 0,
-            "new_verified_count": 0,
-            "recubed_count": 0,
-            "hard_timeout_count": 0,
-            "total_conflicts": 0,
-            "total_cpu_sec": 0.0,
-            "lrat_zst_bytes": 0,
-            "witness_file": None,
-            "verified_tags": [],
-            "pending_specs": pending,
-            "hard_timeout_specs": [],
-        }
 
-    raise ValueError(f"Unsupported target: {target_id}")
+    return {
+        "target_id": target_id,
+        "status": "ACTIVE",
+        "q": ctx.q,
+        "core_rank": ctx.core_rank,
+        "peel_cost": ctx.peel_cost,
+        "implied_full_lb_if_unsat": ctx.implied_full_lb_if_unsat,
+        "core_dims": list(ctx.Tc.dims),
+        "mode_perm": list(ctx.mode_perm),
+        "n_base_branches": len(ctx.branch_specs),
+        "aut_meta": ctx.aut_meta,
+        "imported_from": None,
+        "imported_verified_count": 0,
+        "new_verified_count": 0,
+        "recubed_count": 0,
+        "hard_timeout_count": 0,
+        "total_conflicts": 0,
+        "total_cpu_sec": 0.0,
+        "lrat_zst_bytes": 0,
+        "witness_file": None,
+        "verified_tags": [],
+        "pending_specs": pending,
+        "hard_timeout_specs": [],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1994,7 +2136,10 @@ def save_witness(
 
     # If unpeeled (peel_cost == 0) and lifts available, lift & independently verify on full T!
     if ctx.peel_cost == 0 and ctx.lifts is not None and ctx.orig_op is not None and ctx.orig_n is not None:
-        T_full = build_structured_tensor(ctx.orig_op, ctx.orig_n)
+        if ctx.orig_op == "rect":
+            T_full = build_rect_matmul_tensor(*ctx.orig_n)
+        else:
+            T_full = build_structured_tensor(ctx.orig_op, ctx.orig_n)
         factors_full = lift_factors(factors_c, ctx.lifts, ctx.q)
         assert verify_decomposition(T_full, factors_full, ctx.q), (
             f"Independent full-tensor verification FAILED for {ctx.target_id}!"
@@ -2024,7 +2169,7 @@ def run_orchestrator(args: argparse.Namespace) -> int:
 
     target_order = [t.strip() for t in args.targets.split(",") if t.strip()]
     for t in target_order:
-        if t not in TARGET_PRIORITY:
+        if t not in TARGET_PRIORITY and _parse_generic_target_id(t) is None:
             raise ValueError(f"Unknown target in --targets: {t}")
 
     # Clean stale ephemeral scratch files on startup
