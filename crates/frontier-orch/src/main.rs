@@ -2171,6 +2171,23 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
     }
 
     #[test]
+    fn test_shutdown_cut_verification_requeues_instead_of_failing() {
+        use orchestrator::shutdown_stop_label;
+        // Explicit stop statuses always re-queue.
+        assert_eq!(shutdown_stop_label("BUDGET_STOP", false).as_deref(), Some("BUDGET_STOP"));
+        assert_eq!(shutdown_stop_label("CANCELLED_SAT", false).as_deref(), Some("CANCELLED_SAT"));
+        // Success is never a stop.
+        assert_eq!(shutdown_stop_label("OK", true), None);
+        // Run 019 end: drat-trim cut by the budget (timeout/failed inside the grace window)
+        // must re-queue the leaf, not mark it VERIFY_FAILED / hard timeout.
+        for st in ["DRAT_TRIM_TIMEOUT", "DRAT_TRIM_FAILED", "LRAT_CHECK_FAILED", "LRAT_CHECK_TIMEOUT"] {
+            assert_eq!(shutdown_stop_label(st, true).as_deref(), Some("BUDGET_STOP"), "{st}");
+            // Before shutdown the same failure is a genuine one (fallback path).
+            assert_eq!(shutdown_stop_label(st, false), None, "{st}");
+        }
+    }
+
+    #[test]
     fn test_recube_tree_edge_cuber_backward_compat_and_smallproof_anchor() {
         // Default F_2 anchor must be kissat_unsat_smallproof
         let f2_anchor = controller::anchor_arm_for_field(2);

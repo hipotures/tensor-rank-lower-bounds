@@ -1420,6 +1420,20 @@ fn solve_worker_loop(
     }
 }
 
+/// A verification step that fails while the run is stopping (Ctrl-C / SIGTERM, or the wall
+/// budget has already passed) was cut short by the shutdown, not refuted by a checker: the
+/// leaf is re-queued (`BUDGET_STOP`) instead of becoming a fallback / hard timeout. Nothing is
+/// accepted on this path, so it never affects soundness; a genuine failure before shutdown
+/// still takes the fallback path.
+pub(crate) fn shutdown_stop_label(status: &str, stopping: bool) -> Option<String> {
+    match status {
+        "BUDGET_STOP" | "CANCELLED_SAT" => Some(status.to_string()),
+        "OK" => None,
+        _ if stopping => Some("BUDGET_STOP".to_string()),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn verify_worker_loop(
     rx_verify: Receiver<VerifyJob>,
@@ -1431,6 +1445,7 @@ fn verify_worker_loop(
     global_stop: Arc<AtomicBool>,
 ) {
     let max_raw_bytes = (cfg.max_raw_lrat_gb * (1024.0 * 1024.0 * 1024.0)) as u64;
+    let stopping = || global_stop.load(Ordering::Relaxed) || Instant::now() >= deadline;
 
     while let Ok(vj) = rx_verify.recv() {
         // Priority acquisition from shared CPU token pool (capped at max_verify_concurrent)
@@ -1455,8 +1470,8 @@ fn verify_worker_loop(
                 max_raw_bytes,
             );
             dt_sec = s;
-            if dt_st == "BUDGET_STOP" || dt_st == "CANCELLED_SAT" {
-                stop_label = Some(dt_st);
+            if let Some(sl) = shutdown_stop_label(&dt_st, stopping()) {
+                stop_label = Some(sl);
             } else if dt_st != "OK" {
                 need_fallback = true;
             }
@@ -1500,12 +1515,16 @@ fn verify_worker_loop(
             let _ = fs::remove_file(&vj.lrat_path);
             if ver.ok {
                 ver_opt = Some(ver);
-            } else if ver.status == "BUDGET_STOP" || ver.status == "CANCELLED_SAT" {
-                // Clean budget/SAT stop during lrat-check: re-enqueue, NOT a fallback!
-                benign_stop = Some(ver.status);
+            } else if let Some(bs) = shutdown_stop_label(&ver.status, stopping()) {
+                // Budget/SAT stop during lrat-check: re-enqueue, NOT a fallback!
+                benign_stop = Some(bs);
             } else if vj.decision.solver == SolverKind::Kissat {
                 need_fallback = true;
             }
+        }
+        // Never start a fallback re-solve once the run is stopping.
+        if benign_stop.is_none() && need_fallback && stopping() {
+            benign_stop = Some("BUDGET_STOP".to_string());
         }
 
         if let Some(bs) = benign_stop {
@@ -1597,16 +1616,18 @@ fn verify_worker_loop(
                 handoff: vj.handoff,
             });
         } else {
+            // A fallback cut short by the shutdown re-queues the leaf as well.
+            let stopped = stopping();
             let _ = tx_done.send(CompletedEvent::NonTerminal {
                 job_id: vj.job_id,
                 spec: vj.spec,
                 q: vj.q,
                 decision: vj.decision,
                 features: vj.features,
-                status: "VERIFY_FAILED".to_string(),
+                status: if stopped { "BUDGET_STOP" } else { "VERIFY_FAILED" }.to_string(),
                 conflicts,
                 cpu_sec: solve_cpu + dt_sec,
-                fallback_triggered: true,
+                fallback_triggered: !stopped,
                 paired_base_cpu: None,
                 paired_base_arm: None,
                 handoff: vj.handoff,
