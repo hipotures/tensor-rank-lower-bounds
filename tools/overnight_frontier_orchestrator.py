@@ -114,6 +114,8 @@ TARGET_PRIORITY = {
     "st3_f3_r7": 600,
     "kt4_d1_f2_r11": 400,
     "wt3_f3_r7": 200,
+    "ss3_f2_r11": 150,
+    "kg3_f2_r13": 100,
 }
 
 
@@ -1715,6 +1717,56 @@ def load_or_build_target_context(
             implied_full_lb_if_unsat=13, Tc=Tc, mode_perm=mp,
             branch_specs=specs, aut_meta=meta, lifts=None, orig_op="kt", orig_n=4,
         )
+    elif target_id == "ss3_f2_r11":
+        # Soundness of assume_minimal=True at r=11: ss3_f2_r10 was certified UNSAT_LRAT
+        # in Run 016 (4,429 leaves+refs), proving R_{F_2}(ss_3) >= 11.
+        r16_state = REPO_ROOT / "runs/2026-12-07-overnight-frontier-campaign/state.json"
+        if r16_state.exists():
+            st16 = json.loads(r16_state.read_text(encoding="utf-8"))
+            assert st16["targets"]["ss3_f2_r10"]["status"] == "UNSAT_LRAT", (
+                "Prerequisite ss3_f2_r10 not certified UNSAT_LRAT!"
+            )
+        T = build_structured_tensor("ss", 3)
+        Tc, lifts = concise_reduction(T, 2)
+        mp = _canonical_mode_perm(Tc.dims)
+        specs, meta = build_orbit_branch_specs(
+            "ss", 3, 2, Tc, lifts, mp,
+            split_B_orbit_indices=[0, 1, 2, 3],
+            max_b_orbits_per_a=128,
+            max_group_elements=8192,
+            use_mode_swap=True,
+        )
+        ctx = TargetContext(
+            target_id="ss3_f2_r11", q=2, core_rank=11, peel_cost=0,
+            implied_full_lb_if_unsat=12, Tc=Tc, mode_perm=mp,
+            branch_specs=specs, aut_meta=meta, lifts=lifts, orig_op="ss", orig_n=3,
+        )
+
+    elif target_id == "kg3_f2_r13":
+        # Soundness of assume_minimal=True at r=13: kg3_f2_r12 was certified UNSAT_LRAT
+        # in Run 016/017 (22,352 leaves+refs), proving R_{F_2}(kg_3) >= 13.
+        r16_state = REPO_ROOT / "runs/2026-12-07-overnight-frontier-campaign/state.json"
+        if r16_state.exists():
+            st16 = json.loads(r16_state.read_text(encoding="utf-8"))
+            assert st16["targets"]["kg3_f2_r12"]["status"] == "UNSAT_LRAT", (
+                "Prerequisite kg3_f2_r12 not certified UNSAT_LRAT!"
+            )
+        T = build_structured_tensor("kg", 3)
+        Tc, lifts = concise_reduction(T, 2)
+        mp = _canonical_mode_perm(Tc.dims)
+        specs, meta = build_orbit_branch_specs(
+            "kg", 3, 2, Tc, lifts, mp,
+            split_B_orbit_indices=[0],
+            max_b_orbits_per_a=128,
+            max_group_elements=30000,
+            use_mode_swap=True,
+        )
+        ctx = TargetContext(
+            target_id="kg3_f2_r13", q=2, core_rank=13, peel_cost=0,
+            implied_full_lb_if_unsat=14, Tc=Tc, mode_perm=mp,
+            branch_specs=specs, aut_meta=meta, lifts=lifts, orig_op="kg", orig_n=3,
+        )
+
     else:
         raise ValueError(f"Unknown target_id: {target_id}")
 
@@ -1817,7 +1869,7 @@ def initialize_target_state(
             "hard_timeout_specs": [],
         }
 
-    if target_id == "kg3_f2_r12":
+    if target_id in ("kg3_f2_r12", "kg3_f2_r13"):
         # 5 base branches (< 16 cores) -> immediately pre-cube each at depth 4 (~80 cubes + 5 refs)
         pending: List[Dict[str, Any]] = []
         for bid in range(len(ctx.branch_specs)):
@@ -1851,8 +1903,8 @@ def initialize_target_state(
             "hard_timeout_specs": [],
         }
 
-    if target_id == "kt4_d1_f2_r11":
-        # 31 base branches (> 16 cores): launch directly; adaptive re-cubing splits any straggler!
+    if target_id in ("kt4_d1_f2_r11", "ss3_f2_r11"):
+        # 31 / 37 base branches (> 16 cores): launch directly; adaptive re-cubing splits any straggler!
         pending = []
         for bid, sp in enumerate(ctx.branch_specs):
             pending.append({
