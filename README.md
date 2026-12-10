@@ -4,32 +4,32 @@ Computational, SAT/LRAT-certified, and algebraic lower bounds (plus verified SAT
 
 $$R_{\mathbb{R}}(T_{\mathbb{O}}) \ge (8 - k) + R_{\mathbb{R}}(S_k).$$
 
-## Verified SAT Witnesses (Rank Upper Bounds & Exact Pinning)
+## Verified SAT Witnesses (Upper Bounds & Exact Pinning)
 
-Every witness below has been decoded and independently verified via `verify_decomposition` against the exact target tensor (and lifted to the full tensor whenever `peel_cost == 0`):
+Every witness below is decoded and independently verified via `verify_decomposition` against the target tensor (and lifted to the full tensor whenever `peel_cost == 0`):
 
-| Target | Field | Core Dims | Peel Cost | Verified Rank | Meaning / Sharpness | Source | Witness File |
-|---|---|---|---:|---:|---|---|---|
-| `st3_pp_f3_r8` | $\mathbb{F}_3$ | `4×4×6` | 2 | **8** | Pins exact depth-2 core rank $R_{\mathbb{F}_3}(\mathrm{st}_3'') = 8$ (matches Run 018 `st3_f3_r7` UNSAT $\Rightarrow$ depth-2 bound $R_{\mathbb{F}_3}(\mathrm{st}_3) \ge 10$ is sharp) | Run 021 (`frontier-orch`, `4.51s`, `b001_L0_c011`) | [`witness_st3_pp_f3_r8.json`](runs/2026-12-10-run021-f3-r8/witnesses/witness_st3_pp_f3_r8.json) |
-| `wt3_pp_f3_r8` | $\mathbb{F}_3$ | `4×4×6` | 2 | **8** | Pins exact depth-2 core rank $R_{\mathbb{F}_3}(\mathrm{wt}_3'') = 8$ (matches Run 020 `wt3_f3_r7` UNSAT $\Rightarrow$ depth-2 bound $R_{\mathbb{F}_3}(\mathrm{wt}_3) \ge 10$ is sharp) | Run 021 (`frontier-orch`, `4.86s`, `b001_L0_c011`) | [`witness_wt3_pp_f3_r8.json`](runs/2026-12-10-run021-f3-r8/witnesses/witness_wt3_pp_f3_r8.json) |
-| `kk3_f2_r8` | $\mathbb{F}_2$ | `3×3×9` | 0 | **8** | Characteristic-2 drop: $R_{\mathbb{F}_2}(\mathrm{kk}_3) = 8 < 9 = R_{\mathbb{F}_3}(\mathrm{kk}_3) = R_{\mathbb{Q}}(\mathrm{kk}_3)$ | Run 006 SAT witness | [`kk3_f2_r8.json`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kk3_f2_r8.json) |
-| `kt4_d2_f2_r10` | $\mathbb{F}_2$ | `4×5×8` | 2 | **10** | Pins exact depth-2 core rank $R_{\mathbb{F}_2}(\mathrm{kt}_4'') = 10$ (depth-2 bound $R_{\mathbb{F}_2}(\mathrm{kt}_4) \ge 12$ is sharp; broken via depth-1 core in Run 019) | CaDiCaL 3.1.0 | [`kt4_d2_f2_r10.json`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kt4_d2_f2_r10.json) |
-| `kt4_d2_f3_r10` | $\mathbb{F}_3$ | `4×5×9` | 2 | **10** | Pins $R_{\mathbb{F}_3}(\mathrm{kt}_4'') \le 10$ (rules out depth-2 core for $R_{\mathbb{Q}}(\mathrm{kt}_4) \ge 13$) | Run 009 Kissat 4.0.4 | [`kt4_d2_f3_r10.json`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kt4_d2_f3_r10.json) |
-| `ss2_f3_r5` | $\mathbb{F}_3$ | `3×3×4` | 0 | **5** | $n=2$ char-2 separation: $R_{\mathbb{F}_3}(\mathrm{ss}_2) = 5 < 6 = R_{\mathbb{F}_2}(\mathrm{ss}_2)$ | CaDiCaL 3.1.0 | [`ss2_f3_r5.json`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/ss2_f3_r5.json) |
-| `st3_f3_r10` | $\mathbb{F}_3$ | `6×6×6` | 0 | **10** | Combined with Run 018 `st3_f3_r7` UNSAT: exact rank $R_{\mathbb{F}_3}(\mathrm{st}_3) = 10 < 11 = R_{\mathbb{F}_2}(\mathrm{st}_3)$ | $\mathbb{Z}[1/2]$ scheme mod 3 | [`st3_f3_r10.json`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/st3_f3_r10.json) |
-| `uk3_f3_r10` | $\mathbb{F}_3$ | `6×3×9` | 0 | **10** | $n=3$ char-2 separation: $R_{\mathbb{F}_3}(\mathrm{uk}_3) = 10 < 11 = R_{\mathbb{F}_2}(\mathrm{uk}_3)$ | $\mathbb{Z}[1/2]$ scheme mod 3 | [`uk3_f3_r10.json`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/uk3_f3_r10.json) |
+| Target | Core (Field, Peel) | Rank | Mathematical Significance | Witness |
+|---|---|---:|---|---|
+| `st3_pp_f3_r8` | `4×4×6` (𝔽₃, cost 2) | **8** | Exact core rank = 8; depth-2 bound `≥ 10` is sharp | [Run 021 · 4.5s](runs/2026-12-10-run021-f3-r8/witnesses/witness_st3_pp_f3_r8.json) |
+| `wt3_pp_f3_r8` | `4×4×6` (𝔽₃, cost 2) | **8** | Exact core rank = 8; depth-2 bound `≥ 10` is sharp | [Run 021 · 4.9s](runs/2026-12-10-run021-f3-r8/witnesses/witness_wt3_pp_f3_r8.json) |
+| `kk3_f2_r8` | `3×3×9` (𝔽₂, cost 0) | **8** | Char-2 drop: `R_𝔽₂(kk3) = 8 < 9 = R_𝔽₃ = R_ℚ` | [Run 006 · JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kk3_f2_r8.json) |
+| `kt4_d2_f2_r10` | `4×5×8` (𝔽₂, cost 2) | **10** | Exact depth-2 core rank = 10 (bound `≥ 12` sharp) | [CaDiCaL · JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kt4_d2_f2_r10.json) |
+| `kt4_d2_f3_r10` | `4×5×9` (𝔽₃, cost 2) | **10** | Depth-2 core rank `≤ 10` (rules out `d2` for `≥ 13`) | [Run 009 · JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kt4_d2_f3_r10.json) |
+| `ss2_f3_r5` | `3×3×4` (𝔽₃, cost 0) | **5** | Char-2 separation: `R_𝔽₃(ss2) = 5 < 6 = R_𝔽₂(ss2)` | [CaDiCaL · JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/ss2_f3_r5.json) |
+| `st3_f3_r10` | `6×6×6` (𝔽₃, cost 0) | **10** | Exact rank `R_𝔽₃(st3) = 10 < 11 = R_𝔽₂(st3)` | [mod 3 · JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/st3_f3_r10.json) |
+| `uk3_f3_r10` | `6×3×9` (𝔽₃, cost 0) | **10** | Char-2 separation: `R_𝔽₃(uk3) = 10 < 11 = R_𝔽₂(uk3)` | [mod 3 · JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/uk3_f3_r10.json) |
 
 ## Certified Frontier SAT/LRAT Lower Bounds (Runs 016–020)
 
-All frontier refutations below are 100% tree-complete and independently `lrat-check`-verified:
+All refutations below are 100% cube-tree-complete and independently `lrat-check`-verified:
 
-| Target | Field & Core Rank | Core Dims (Peel Cost) | Verified Leaves+Refs | Certified Lower Bound | Run / Archive |
-|---|---|---|---:|---|---|
-| `ss3_f2_r10` | $\mathbb{F}_2$, $r = 10$ | `6×6×9` (cost 0) | 4,429 | $R_{\mathbb{Z}}, R_{\mathbb{F}_2} \ge 11$ for `ss3`, `sw3`, `ww3` | [`runs/2026-12-07-overnight-frontier-campaign/`](runs/2026-12-07-overnight-frontier-campaign/report.md) |
-| `kg3_f2_r12` | $\mathbb{F}_2$, $r = 12$ | `3×9×9` (cost 0) | 22,352 | $R_{\mathbb{Z}}(\mathrm{kg}_3) \ge R_{\mathbb{F}_2}(\mathrm{kg}_3) \ge 13$ | [`runs/2026-12-07-overnight-frontier-campaign-part3/`](runs/2026-12-07-overnight-frontier-campaign-part3/report.md) |
-| `st3_f3_r7` | $\mathbb{F}_3$, $r'' = 7$ | `4×4×6` (cost 2) | 1,861 | $R_{\mathbb{F}_3}(\mathrm{st}_3) = 10$ (matches `st3_f3_r10`) | [`runs/2026-12-07-overnight-frontier-campaign-part3/`](runs/2026-12-07-overnight-frontier-campaign-part3/report.md) |
-| `kt4_d1_f2_r11` | $\mathbb{F}_2$, $r' = 11$ | `5×5×9` (cost 1) | 8,476 | $R_{\mathbb{Z}}(\mathrm{kt}_4) \ge R_{\mathbb{F}_2}(\mathrm{kt}_4) \ge 13$ | [`runs/2026-12-08-run019-rust-ml/`](runs/2026-12-08-run019-rust-ml/kt4_d1_f2_r11_closure_verification.json) |
-| `wt3_f3_r7` | $\mathbb{F}_3$, $r'' = 7$ | `4×4×6` (cost 2) | 2,221 | $R_{\mathbb{Z}}(\mathrm{wt}_3) \ge R_{\mathbb{F}_3}(\mathrm{wt}_3) \ge 10$ | [`runs/2026-12-09-run020-wt3-f3-r7/`](runs/2026-12-09-run020-wt3-f3-r7/status.json) |
+| Target | Core (Field, Peel) | Verified Leaves | Certified Bound | Archive |
+|---|---|---:|---|---|
+| `ss3_f2_r10` | `6×6×9` (𝔽₂, cost 0) | 4,429 | `R(ss3, sw3, ww3) ≥ 11` over 𝔽₂, ℤ | [Run 016](runs/2026-12-07-overnight-frontier-campaign/report.md) |
+| `kg3_f2_r12` | `3×9×9` (𝔽₂, cost 0) | 22,352 | `R(kg3) ≥ 13` over 𝔽₂, ℤ | [Run 018](runs/2026-12-07-overnight-frontier-campaign-part3/report.md) |
+| `st3_f3_r7` | `4×4×6` (𝔽₃, cost 2) | 1,861 | `R(st3) = 10` over 𝔽₃ (exact) | [Run 018](runs/2026-12-07-overnight-frontier-campaign-part3/report.md) |
+| `kt4_d1_f2_r11` | `5×5×9` (𝔽₂, cost 1) | 8,476 | `R(kt4) ≥ 13` over 𝔽₂, ℤ | [Run 019](runs/2026-12-08-run019-rust-ml/kt4_d1_f2_r11_closure_verification.json) |
+| `wt3_f3_r7` | `4×4×6` (𝔽₃, cost 2) | 2,221 | `R(wt3) ≥ 10` over 𝔽₃, ℤ | [Run 020](runs/2026-12-09-run020-wt3-f3-r7/status.json) |
 
 ## Repository Structure
 
