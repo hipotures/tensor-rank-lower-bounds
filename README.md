@@ -8,16 +8,16 @@ $$R_{\mathbb{R}}(T_{\mathbb{O}}) \ge (8 - k) + R_{\mathbb{R}}(S_k).$$
 
 Every witness below is decoded and independently verified via `verify_decomposition` against the target tensor (and lifted to the full tensor whenever `peel_cost == 0`):
 
-| Target | Core (Field, Peel) | Rank | Mathematical Significance | Witness |
-|---|---|---:|---|---|
-| `st3_pp_f3_r8` | `4×4×6` (𝔽₃, cost 2) | **8** | Exact core rank = 8; depth-2 bound `≥ 10` is sharp | [JSON](runs/2026-12-10-run021-f3-r8/witnesses/witness_st3_pp_f3_r8.json) |
-| `wt3_pp_f3_r8` | `4×4×6` (𝔽₃, cost 2) | **8** | Exact core rank = 8; depth-2 bound `≥ 10` is sharp | [JSON](runs/2026-12-10-run021-f3-r8/witnesses/witness_wt3_pp_f3_r8.json) |
-| `kk3_f2_r8` | `3×3×9` (𝔽₂, cost 0) | **8** | Char-2 drop: `R_𝔽₂(kk3) = 8 < 9 = R_𝔽₃ = R_ℚ` | [JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kk3_f2_r8.json) |
-| `kt4_d2_f2_r10` | `4×5×8` (𝔽₂, cost 2) | **10** | Exact depth-2 core rank = 10 (bound `≥ 12` sharp) | [JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kt4_d2_f2_r10.json) |
-| `kt4_d2_f3_r10` | `4×5×9` (𝔽₃, cost 2) | **10** | Depth-2 core rank `≤ 10` (rules out `d2` for `≥ 13`) | [JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kt4_d2_f3_r10.json) |
-| `ss2_f3_r5` | `3×3×4` (𝔽₃, cost 0) | **5** | Char-2 separation: `R_𝔽₃(ss2) = 5 < 6 = R_𝔽₂(ss2)` | [JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/ss2_f3_r5.json) |
-| `st3_f3_r10` | `6×6×6` (𝔽₃, cost 0) | **10** | Exact rank `R_𝔽₃(st3) = 10 < 11 = R_𝔽₂(st3)` | [JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/st3_f3_r10.json) |
-| `uk3_f3_r10` | `6×3×9` (𝔽₃, cost 0) | **10** | Char-2 separation: `R_𝔽₃(uk3) = 10 < 11 = R_𝔽₂(uk3)` | [JSON](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/uk3_f3_r10.json) |
+| Target | Core (Field, Peel) | Rank | Mathematical Significance |
+|---|---|---:|---|
+| [`st3_pp_f3_r8`](runs/2026-12-10-run021-f3-r8/witnesses/witness_st3_pp_f3_r8.json) | `4×4×6` (𝔽₃, cost 2) | **8** | Exact core rank = 8; depth-2 bound `≥ 10` is sharp |
+| [`wt3_pp_f3_r8`](runs/2026-12-10-run021-f3-r8/witnesses/witness_wt3_pp_f3_r8.json) | `4×4×6` (𝔽₃, cost 2) | **8** | Exact core rank = 8; depth-2 bound `≥ 10` is sharp |
+| [`kk3_f2_r8`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kk3_f2_r8.json) | `3×3×9` (𝔽₂, cost 0) | **8** | Char-2 drop: `R_𝔽₂(kk3) = 8 < 9 = R_𝔽₃ = R_ℚ` |
+| [`kt4_d2_f2_r10`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kt4_d2_f2_r10.json) | `4×5×8` (𝔽₂, cost 2) | **10** | Exact depth-2 core rank = 10 (bound `≥ 12` sharp) |
+| [`kt4_d2_f3_r10`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kt4_d2_f3_r10.json) | `4×5×9` (𝔽₃, cost 2) | **10** | Depth-2 core rank `≤ 10` (rules out `d2` for `≥ 13`) |
+| [`ss2_f3_r5`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/ss2_f3_r5.json) | `3×3×4` (𝔽₃, cost 0) | **5** | Char-2 separation: `R_𝔽₃(ss2) = 5 < 6 = R_𝔽₂(ss2)` |
+| [`st3_f3_r10`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/st3_f3_r10.json) | `6×6×6` (𝔽₃, cost 0) | **10** | Exact rank `R_𝔽₃(st3) = 10 < 11 = R_𝔽₂(st3)` |
+| [`uk3_f3_r10`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/uk3_f3_r10.json) | `6×3×9` (𝔽₃, cost 0) | **10** | Char-2 separation: `R_𝔽₃(uk3) = 10 < 11 = R_𝔽₂(uk3)` |
 
 ## Certified Frontier SAT/LRAT Lower Bounds (Runs 016–020)
 
