@@ -493,6 +493,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub closure_telemetry: bool,
     pub retain_all_lrat: bool,
     pub adaptive_binary_recube: bool,
     pub adaptive_timeout_max: Option<f64>,
@@ -2134,9 +2135,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     .values()
                     .filter(|s| s.target_id == *tid)
                     .count();
-                t_sum.insert(
-                    tid.clone(),
-                    json!({
+                let mut target_status = json!({
                         "status": tm.status,
                         "imported_verified": tm.imported_verified_count,
                         "new_verified": tm.new_verified_count,
@@ -2149,8 +2148,11 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                         "cpu_sec": (tm.total_cpu_sec * 10.0).round() / 10.0,
                         "lrat_zst_gb": ((tm.lrat_zst_bytes as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
                         "witness_file": tm.witness_file,
-                    }),
-                );
+                    });
+                if cfg.closure_telemetry {
+                    target_status["certified_closure"] = crate::closure::summarize(&cfg.run_dir, tm);
+                }
+                t_sum.insert(tid.clone(), target_status);
             } else {
                 if active_target.is_none() {
                     active_target = Some(tid.clone());

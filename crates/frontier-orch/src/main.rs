@@ -18,6 +18,7 @@ macro_rules! errln {
 
 mod bench;
 mod cnf;
+mod closure;
 mod controller;
 mod features;
 mod ml;
@@ -184,6 +185,9 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Report structural certified closure from existing tree and verified logs.
+        #[arg(long)]
+        closure_telemetry: bool,
         /// Retain every newly certified proof; stop after draining at the archive cap instead of pruning.
         /// In-flight proofs may exceed the cap. Increase the cap or set it to zero to resume.
         #[arg(long)]
@@ -340,6 +344,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            closure_telemetry,
             retain_all_lrat,
             adaptive_binary_recube,
             adaptive_timeout_max,
@@ -416,6 +421,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    closure_telemetry,
                     retain_all_lrat,
                     adaptive_binary_recube,
                     adaptive_timeout_max,
@@ -973,6 +979,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            closure_telemetry: false,
             retain_all_lrat: false,
             adaptive_binary_recube: false,
             adaptive_timeout_max: None,
