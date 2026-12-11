@@ -493,6 +493,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub adaptive_timeout_max: Option<f64>,
     pub adaptive_raw_lrat_max_gb: Option<f64>,
     pub retry_hard_timeouts: bool,
     pub archive_lrat: bool,
@@ -1833,6 +1834,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         events_log_path: ctrl_events_path,
         refits_log_path: ctrl_refits_path,
     });
+    controller.adaptive_timeout_max = cfg.adaptive_timeout_max;
     if let Some(ref cstate) = state.adaptive_controller {
         controller.load_state_json(cstate);
     }

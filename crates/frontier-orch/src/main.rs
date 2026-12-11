@@ -184,6 +184,9 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Experimental maximum extended solver budget in seconds under sustained frontier growth.
+        #[arg(long)]
+        adaptive_timeout_max: Option<f64>,
         /// Experimental upper bound for resource-aware per-job proof cap (GiB).
         /// The existing raw proof cap remains the floor; omitted means fixed cap.
         #[arg(long)]
@@ -330,6 +333,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            adaptive_timeout_max,
             adaptive_raw_lrat_max_gb,
             retry_hard_timeouts,
             no_archive_lrat,
@@ -403,6 +407,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    adaptive_timeout_max,
                     adaptive_raw_lrat_max_gb,
                     retry_hard_timeouts,
                     archive_lrat: !no_archive_lrat,
@@ -957,6 +962,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            adaptive_timeout_max: None,
             adaptive_raw_lrat_max_gb: None,
             retry_hard_timeouts: false,
             archive_lrat: false,
