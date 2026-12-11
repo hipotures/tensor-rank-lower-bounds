@@ -184,6 +184,10 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Experimental upper bound for resource-aware per-job proof cap (GiB).
+        /// The existing raw proof cap remains the floor; omitted means fixed cap.
+        #[arg(long)]
+        adaptive_raw_lrat_max_gb: Option<f64>,
         /// Requeue unresolved hard-timeout and error leaves once on resume.
         #[arg(long)]
         retry_hard_timeouts: bool,
@@ -326,6 +330,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            adaptive_raw_lrat_max_gb,
             retry_hard_timeouts,
             no_archive_lrat,
             max_lrat_archive_gb,
@@ -398,6 +403,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    adaptive_raw_lrat_max_gb,
                     retry_hard_timeouts,
                     archive_lrat: !no_archive_lrat,
                     max_lrat_archive_gb,
@@ -951,6 +957,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            adaptive_raw_lrat_max_gb: None,
             retry_hard_timeouts: false,
             archive_lrat: false,
             max_lrat_archive_gb: 0.0,

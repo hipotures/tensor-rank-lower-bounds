@@ -142,6 +142,50 @@ pub fn free_gb(path: &Path) -> f64 {
     ((bytes / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0
 }
 
+/// Conservative additional headroom estimate, not a reservation or an RSS limit.
+fn adaptive_proof_cap(base: f64, upper: Option<f64>, scratch: f64, ram: f64, slots: usize) -> f64 {
+    let Some(upper) = upper.filter(|v| v.is_finite() && *v > base) else {
+        return base;
+    };
+    if !scratch.is_finite() || !ram.is_finite() || slots == 0 {
+        return base;
+    }
+    // Allow simultaneous raw and converted proofs and leave host headroom.
+    let share = ((scratch - 4.0).max(0.0) / (2.0 * slots as f64))
+        .min((ram - 8.0).max(0.0) / (2.0 * slots as f64));
+    base.max(upper.min(share))
+}
+
+fn job_proof_cap_bytes(cfg: &RunConfig) -> u64 {
+    let base = cfg.max_raw_lrat_gb;
+    if cfg.adaptive_raw_lrat_max_gb.is_none() {
+        return (base * 1073741824.0) as u64;
+    }
+    // Unlike the dashboard's free_gb helper, unknown capacity must not grant headroom.
+    let scratch = std::ffi::CString::new(cfg.tmp_dir.to_string_lossy().as_bytes())
+        .ok()
+        .and_then(|path| {
+            let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+            (unsafe { libc::statvfs(path.as_ptr(), &mut st) } == 0)
+                .then(|| st.f_bavail as f64 * st.f_frsize as f64 / 1073741824.0)
+        }).unwrap_or(0.0);
+    let ram = fs::read_to_string("/proc/meminfo").ok()
+        .and_then(|s| s.lines().find_map(|l| {
+            l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<f64>().ok()
+        })).unwrap_or(0.0) / 1048576.0;
+    (adaptive_proof_cap(base, cfg.adaptive_raw_lrat_max_gb, scratch, ram,
+        cfg.max_cpu_slots.saturating_add(cfg.max_verify_concurrent)) * 1073741824.0) as u64
+}
+
+#[cfg(test)]
+#[test]
+fn adaptive_proof_cap_respects_floor_ceiling_and_headroom() {
+    assert_eq!(adaptive_proof_cap(3.0, None, 1000.0, 1000.0, 8), 3.0);
+    assert_eq!(adaptive_proof_cap(3.0, Some(7.0), 10.0, 1000.0, 8), 3.0);
+    assert_eq!(adaptive_proof_cap(3.0, Some(7.0), 1000.0, 1000.0, 8), 7.0);
+    assert_eq!(adaptive_proof_cap(3.0, Some(7.0), 84.0, 1000.0, 8), 5.0);
+}
+
 pub fn dir_size_bytes(path: &Path) -> u64 {
     if !path.exists() {
         return 0;
@@ -449,6 +493,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub adaptive_raw_lrat_max_gb: Option<f64>,
     pub retry_hard_timeouts: bool,
     pub archive_lrat: bool,
     pub max_lrat_archive_gb: f64,
@@ -495,6 +540,7 @@ struct VerifyJob {
     lrat_path: PathBuf,
     dest_zst_path: PathBuf,
     archive_lrat: bool,
+    max_raw_bytes: u64,
     n_vars: usize,
     solve_cpu_sec: f64,
     solve_wall_sec: f64,
@@ -917,8 +963,6 @@ fn solve_worker_loop(
     deadline: Instant,
     global_stop: Arc<AtomicBool>,
 ) {
-    let max_raw_bytes = (cfg.max_raw_lrat_gb * (1024.0 * 1024.0 * 1024.0)) as u64;
-
     while let Ok(mut job) = rx_solve.recv() {
         let t0 = Instant::now();
         if job.cancel_flag.load(Ordering::Relaxed) {
@@ -941,6 +985,10 @@ fn solve_worker_loop(
 
         // Acquire shared CPU token before spawning any CPU-bound subprocess (zero oversubscription!)
         let _cpu_guard = cpu_pool.acquire_solve();
+        let max_raw_bytes = job_proof_cap_bytes(&cfg);
+        if cfg.adaptive_raw_lrat_max_gb.is_some() && !job.decision.is_explore {
+            outln!("[PROOF_CAP] {} bytes={}", job.spec.branch_tag, max_raw_bytes);
+        }
 
         if global_stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
             let _ = tx_done.send(CompletedEvent::NonTerminal {
@@ -1336,6 +1384,7 @@ fn solve_worker_loop(
                         lrat_path,
                         dest_zst_path: dest_zst,
                         archive_lrat: job.archive_lrat,
+                        max_raw_bytes,
                         n_vars,
                         solve_cpu_sec: raw.solver_sec,
                         solve_wall_sec: raw.wall_sec,
@@ -1481,10 +1530,10 @@ fn verify_worker_loop(
     deadline: Instant,
     global_stop: Arc<AtomicBool>,
 ) {
-    let max_raw_bytes = (cfg.max_raw_lrat_gb * (1024.0 * 1024.0 * 1024.0)) as u64;
     let stopping = || global_stop.load(Ordering::Relaxed) || Instant::now() >= deadline;
 
     while let Ok(vj) = rx_verify.recv() {
+        let max_raw_bytes = vj.max_raw_bytes;
         // Priority acquisition from shared CPU token pool (capped at max_verify_concurrent)
         let _cpu_guard = cpu_pool.acquire_verify();
 
