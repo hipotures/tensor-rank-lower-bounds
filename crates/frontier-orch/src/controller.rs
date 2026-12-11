@@ -1808,7 +1808,8 @@ impl AdaptiveController {
             recent_recube_count >= 20 && ebf >= 1.0
                 && spec.rec_level >= 3 && tail_calibrated && p_timeout >= 0.55
         }) {
-            (base_to * 1.5).min(max_to)
+            let factor = if ebf >= 1.5 && p_timeout >= 0.80 { 2.0 } else { 1.5 };
+            (base_to * factor).min(max_to)
         } else if tail_calibrated && total_timeouts >= 15 && p_timeout >= 0.55 {
             (base_to * 0.5).max(120.0).min(base_to)
         } else {
