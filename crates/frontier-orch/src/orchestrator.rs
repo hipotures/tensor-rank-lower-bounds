@@ -520,6 +520,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub fresh_controller: bool,
     pub contraction_profile_auto: bool,
     pub actual_recube_cost: bool,
     pub sibling_aware_queue: bool,
@@ -1877,8 +1878,12 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     controller.explore_cpu_pct = cfg.explore_cpu_pct;
     controller.horizon_ml = cfg.horizon_ml;
     controller.actual_recube_cost = cfg.actual_recube_cost;
-    if let Some(ref cstate) = state.adaptive_controller {
-        controller.load_state_json(cstate);
+    if !cfg.fresh_controller {
+        if let Some(ref cstate) = state.adaptive_controller {
+            controller.load_state_json(cstate);
+        }
+    } else {
+        outln!("[CONTROLLER] Fresh performance history; proof state retained.");
     }
 
     let tools = ToolPaths::from_repo_root(&cfg.repo_root);
@@ -1988,7 +1993,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     );
 
     // Optional warm-start from historical verified_*.jsonl + recube_trees_*.jsonl (prints [REFIT] at launch!)
-    if cfg.controller_mode != ControllerMode::Off {
+    if cfg.controller_mode != ControllerMode::Off && !cfg.fresh_controller {
         let mut t_qs = HashMap::new();
         for (tid, tm) in &state.targets {
             t_qs.insert(tid.clone(), tm.q);

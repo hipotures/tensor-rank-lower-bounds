@@ -186,6 +186,9 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic"])]
         contraction_tight: String,
+        /// Start with fresh controller performance history, without changing proof state.
+        #[arg(long)]
+        fresh_controller: bool,
         /// Experimental controller cost uses actual spawned children, not requested split width.
         #[arg(long)]
         actual_recube_cost: bool,
@@ -358,6 +361,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            fresh_controller,
             actual_recube_cost,
             sibling_aware_queue,
             horizon_ml,
@@ -439,6 +443,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight != "off",
+                    fresh_controller,
                     contraction_profile_auto: contraction_tight == "auto",
                     actual_recube_cost,
                     sibling_aware_queue,
@@ -1002,6 +1007,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            fresh_controller: false,
             contraction_profile_auto: false,
             actual_recube_cost: false,
             sibling_aware_queue: false,
