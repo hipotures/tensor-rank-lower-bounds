@@ -21,6 +21,7 @@ mod cnf;
 mod closure;
 mod controller;
 mod features;
+mod horizon;
 mod ml;
 mod offline;
 mod orchestrator;
@@ -185,6 +186,10 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Experimental censored CPU-horizon models, with family-separated validation.
+        /// Active mode can route among calibrated same-backend arms.
+        #[arg(long)]
+        horizon_ml: bool,
         /// Experimental paired exploration CPU budget as a percentage of current-session CPU.
         #[arg(long)]
         explore_cpu_pct: Option<f64>,
@@ -347,6 +352,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            horizon_ml,
             explore_cpu_pct,
             closure_telemetry,
             retain_all_lrat,
@@ -425,6 +431,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    horizon_ml,
                     explore_cpu_pct,
                     closure_telemetry,
                     retain_all_lrat,
@@ -984,6 +991,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            horizon_ml: false,
             explore_cpu_pct: None,
             closure_telemetry: false,
             retain_all_lrat: false,

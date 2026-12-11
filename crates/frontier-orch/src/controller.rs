@@ -595,6 +595,7 @@ struct TargetControllerState {
     /// Cuber that produced each child tag (from recube tree edges); absent = legacy.
     child_cuber: HashMap<String, String>,
     exp_n: ExpNShadowStats,
+    horizon: crate::horizon::HorizonModels,
 }
 
 impl TargetControllerState {
@@ -639,6 +640,7 @@ impl TargetControllerState {
             last_val_neg: 0,
             child_cuber: HashMap::new(),
             exp_n: ExpNShadowStats::default(),
+            horizon: crate::horizon::HorizonModels::default(),
         }
     }
 
@@ -1159,6 +1161,7 @@ pub struct AdaptiveController {
     pub adaptive_timeout_max: Option<f64>,
     pub adaptive_binary_recube: bool,
     pub explore_cpu_pct: Option<f64>,
+    pub horizon_ml: bool,
     targets: HashMap<String, TargetControllerState>,
     last_refit_time: Instant,
     rng: StdRng,
@@ -1178,6 +1181,7 @@ impl AdaptiveController {
             adaptive_timeout_max: None,
             adaptive_binary_recube: false,
             explore_cpu_pct: None,
+            horizon_ml: false,
             targets: HashMap::new(),
             last_refit_time: Instant::now(),
             rng: StdRng::seed_from_u64(0xA11CE_2026),
@@ -1684,7 +1688,7 @@ impl AdaptiveController {
         let tail_calibrated = ts.is_tail_model_calibrated(tier2_min);
 
         let mut best_kissat_arm: Option<ArmConfig> = None;
-        let chosen_arm: ArmConfig = if use_tier2_routing {
+        let mut chosen_arm: ArmConfig = if use_tier2_routing {
             let active = ts.active_arms();
             let mut best = active[0].clone();
             let mut best_pred = f64::INFINITY;
@@ -1749,6 +1753,30 @@ impl AdaptiveController {
             }
             best
         };
+
+        // Compare probabilities at one fixed CPU horizon, never across different
+        // solver backends or through an uncalibrated model. Legacy guardrails
+        // remain authoritative. F2 CaDiCaL specialist routing is unchanged.
+        if self.horizon_ml && self.opts.mode == ControllerMode::Active
+            && !(q == 2 && chosen_arm.solver == SolverKind::Cadical)
+        {
+            let horizon = if expected_cpu_sec <= 30.0 { 60 }
+                else if expected_cpu_sec <= 120.0 { 120 } else { 240 };
+            if let Some(base_p) = ts.horizon.predict(&chosen_arm.arm_id, horizon, &features) {
+                let mut best_p = base_p;
+                for arm in ts.active_arms() {
+                    if arm.solver != chosen_arm.solver {
+                        continue;
+                    }
+                    if let Some(p) = ts.horizon.predict(&arm.arm_id, horizon, &features) {
+                        if p > best_p + 0.10 {
+                            chosen_arm = arm.clone();
+                            best_p = p;
+                        }
+                    }
+                }
+            }
+        }
 
         let total_timeouts = ts.total_timeouts;
         let recent_recube_count = ts.recent_recube_flags.len();
@@ -2290,6 +2318,29 @@ impl AdaptiveController {
         }
     }
 
+    /// Capture actual attempt costs, excluding mixed solver handoffs, synthetic
+    /// warm-start durations and the cost of descendants after splitting.
+    pub fn record_horizon_observation(
+        &mut self,
+        spec: &LeafSpec,
+        q: u32,
+        decision: &ArmDecision,
+        features: &[f64; N_TOTAL_FEATURES],
+        cpu_sec: f64,
+        certified: bool,
+    ) {
+        if !self.horizon_ml || self.opts.mode == ControllerMode::Off
+            || decision.is_explore || spec.is_refutation
+        {
+            return;
+        }
+        let family = infer_parent_tag(&spec.branch_tag);
+        let family = if family.is_empty() { spec.branch_tag.clone() } else { family };
+        self.ensure_target(&spec.target_id, q).horizon.observe(
+            &decision.arm_id, family, *features, cpu_sec, certified,
+        );
+    }
+
     pub fn maybe_refit(&mut self, force: bool) -> Option<Value> {
         if self.opts.mode == ControllerMode::Off {
             return None;
@@ -2299,6 +2350,7 @@ impl AdaptiveController {
         let every_leaves = self.opts.refit_every_leaves;
         let interval = self.opts.refit_interval_sec;
         let refits_log = self.opts.refits_log_path.clone();
+        let horizon_ml = self.horizon_ml;
 
         let min_time_refit_leaves = (every_leaves / 4).max(25);
         let mut results = serde_json::Map::new();
@@ -2310,7 +2362,11 @@ impl AdaptiveController {
             let count_trigger = ts.leaves_since_refit >= every_leaves;
             let time_trigger = elapsed >= interval && ts.leaves_since_refit >= min_time_refit_leaves;
             if force || needs_initial_fit || count_trigger || time_trigger {
-                if let Some(r) = ts.refit(tid, min_leaves) {
+                if let Some(mut r) = ts.refit(tid, min_leaves) {
+                    if horizon_ml {
+                        ts.horizon.refit();
+                        r["cpu_horizon"] = ts.horizon.telemetry();
+                    }
                     self.total_refit_ms += r["fit_ms"].as_f64().unwrap_or(0.0);
                     if let Some(ref rp) = refits_log {
                         let _ = append_jsonl(rp, &r);
@@ -2463,6 +2519,7 @@ impl AdaptiveController {
                     "last_val_reg_mae": (ts.last_reg_mae * 10000.0).round() / 10000.0,
                     "last_val_tail_auc": (ts.last_tail_auc * 10000.0).round() / 10000.0,
                     "last_top_feats": ts.last_top_feats,
+                    "cpu_horizon": if self.horizon_ml { ts.horizon.telemetry() } else { Value::Null },
                     "effective_branching_factor": (ts.effective_branching_factor() * 1000.0).round() / 1000.0,
                     "cuber_counts": cuber_counts_json(
                         ts.cuber_factor_lookahead,

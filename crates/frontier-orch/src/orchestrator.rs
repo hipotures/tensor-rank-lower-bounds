@@ -493,6 +493,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub horizon_ml: bool,
     pub explore_cpu_pct: Option<f64>,
     pub closure_telemetry: bool,
     pub retain_all_lrat: bool,
@@ -1844,6 +1845,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     controller.adaptive_timeout_max = cfg.adaptive_timeout_max;
     controller.adaptive_binary_recube = cfg.adaptive_binary_recube;
     controller.explore_cpu_pct = cfg.explore_cpu_pct;
+    controller.horizon_ml = cfg.horizon_ml;
     if let Some(ref cstate) = state.adaptive_controller {
         controller.load_state_json(cstate);
     }
@@ -2522,6 +2524,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     let tot_cpu = solve_cpu_sec + drat_trim_sec + lrat_check_sec + zstd_sec;
                     let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
                     let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
+                    if !is_exp && !fallback_triggered && handoff.is_none() {
+                        controller.record_horizon_observation(&spec, q, &decision, &features, tot_cpu, true);
+                    }
                     session_cpu += tot_cpu + extra_ho_cpu;
                     session_conflicts += conflicts + extra_ho_conf;
                     if fallback_triggered {
@@ -2733,6 +2738,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     controller.register_child_cuber(&spec.target_id, q, &child_tags, &cuber_used);
                     let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
                     let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
+                    if handoff.is_none() && (reason == "TIMEOUT" || reason == "LRAT_SIZE_CAP") {
+                        controller.record_horizon_observation(&spec, q, &decision, &features, solve_cpu_sec, false);
+                    }
                     session_cpu += total_cpu_sec + extra_ho_cpu;
                     session_conflicts += conflicts + extra_ho_conf;
                     if let Some(ref ho) = handoff {
@@ -2871,6 +2879,11 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     session_conflicts += conflicts;
                     if fallback_triggered {
                         session_fallbacks += 1;
+                    }
+                    if !is_exp && !fallback_triggered && handoff.is_none()
+                        && (status == "HARD_TIMEOUT" || status == "TIMEOUT" || status == "LRAT_SIZE_CAP")
+                    {
+                        controller.record_horizon_observation(&spec, q, &decision, &features, cpu_sec, false);
                     }
                     if status != "BUDGET_STOP" && status != "CANCELLED_SAT" {
                         controller.record_outcome(
