@@ -184,6 +184,10 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Retain every newly certified proof; stop after draining at the archive cap instead of pruning.
+        /// In-flight proofs may exceed the cap. Increase the cap or set it to zero to resume.
+        #[arg(long)]
+        retain_all_lrat: bool,
         /// Experimental binary recubing under sustained frontier growth (auto depth only).
         #[arg(long)]
         adaptive_binary_recube: bool,
@@ -336,6 +340,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            retain_all_lrat,
             adaptive_binary_recube,
             adaptive_timeout_max,
             adaptive_raw_lrat_max_gb,
@@ -411,6 +416,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    retain_all_lrat,
                     adaptive_binary_recube,
                     adaptive_timeout_max,
                     adaptive_raw_lrat_max_gb,
@@ -967,6 +973,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            retain_all_lrat: false,
             adaptive_binary_recube: false,
             adaptive_timeout_max: None,
             adaptive_raw_lrat_max_gb: None,

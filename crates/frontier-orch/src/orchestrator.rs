@@ -493,6 +493,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub retain_all_lrat: bool,
     pub adaptive_binary_recube: bool,
     pub adaptive_timeout_max: Option<f64>,
     pub adaptive_raw_lrat_max_gb: Option<f64>,
@@ -1763,6 +1764,9 @@ fn init_target_via_python(
 }
 
 pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
+    if cfg.retain_all_lrat && !cfg.archive_lrat {
+        return Err("--retain-all-lrat conflicts with --no-archive-lrat".into());
+    }
     install_signal_handlers();
 
     fs::create_dir_all(&cfg.run_dir).map_err(|e| e.to_string())?;
@@ -1993,7 +1997,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         .collect();
 
     let mut archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
-    if cfg.max_lrat_archive_gb > 0.0
+    if !cfg.retain_all_lrat && cfg.max_lrat_archive_gb > 0.0
         && archive_bytes_est > (cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64
     {
         let _ = enforce_lrat_archive_budget(
@@ -2062,6 +2066,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     let mut session_conflicts = 0u64;
     let mut session_fallbacks = 0u64;
     let mut disk_low = false;
+    let mut archive_limit_hit = false;
     let campaign_state: String;
 
     let mut last_status_ts = Instant::now();
@@ -2186,6 +2191,8 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             "free_tmp_gb": free_gb(&cfg.tmp_dir),
             "lrat_archive_gb": ((archive_bytes_est as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
             "archive_lrat": cfg.archive_lrat,
+            "retain_all_lrat": cfg.retain_all_lrat,
+            "max_lrat_archive_gb": cfg.max_lrat_archive_gb,
             "session_solved": session_solved,
             "solved_per_hour": ((session_solved as f64 * 3600.0 / elapsed) * 10.0).round() / 10.0,
             "session_conflicts": session_conflicts,
@@ -2237,6 +2244,11 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             if global_stop.load(Ordering::Relaxed)
                 || Instant::now() + Duration::from_secs(2) >= deadline
             {
+                break;
+            }
+            archive_limit_hit = cfg.retain_all_lrat && cfg.max_lrat_archive_gb > 0.0
+                && archive_bytes_est as f64 >= cfg.max_lrat_archive_gb * 1073741824.0;
+            if archive_limit_hit {
                 break;
             }
             let fd = free_gb(&cfg.lrat_dir);
@@ -2352,7 +2364,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 controller.decide(&tid, q, &spec, &bd, pend_after, &cfg.solver);
 
             let want_arch = cfg.archive_lrat
-                && (spec.is_refutation
+                && (cfg.retain_all_lrat || spec.is_refutation
                     || cfg.max_lrat_archive_gb <= 0.0
                     || (archive_bytes_est as f64)
                         < cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0) * 0.92);
@@ -2392,6 +2404,11 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             }
             if Instant::now() + Duration::from_secs(2) >= deadline {
                 campaign_state = "BUDGET_EXPIRED".to_string();
+                break;
+            }
+            if archive_limit_hit {
+                outln!("[ARCHIVE_LIMIT] Retaining all proofs; resume with a larger cap or zero.");
+                campaign_state = "ARCHIVE_LIMIT".to_string();
                 break;
             }
             if disk_low {
@@ -2895,7 +2912,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
                 last_archive_sync_ts = Instant::now();
             }
-            if cfg.max_lrat_archive_gb > 0.0
+            if !cfg.retain_all_lrat && cfg.max_lrat_archive_gb > 0.0
                 && archive_bytes_est > (cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64
             {
                 let _ = enforce_lrat_archive_budget(
