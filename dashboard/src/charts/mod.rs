@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
 pub mod branch_progress;
+pub mod certified_closure;
 pub mod cpu_pipeline;
 pub mod depth_levels;
 pub mod explore_speedup;
@@ -36,6 +37,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub fn registry() -> &'static [&'static dyn ChartSpec] {
     &[
         &frontier::Frontier,
+        &certified_closure::CertifiedClosure,
         &cpu_pipeline::CpuPipeline,
         &ml_routing::MlRouting,
         &explore_speedup::ExploreSpeedup,
