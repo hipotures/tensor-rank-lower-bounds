@@ -129,6 +129,7 @@ def write_cnf_for_node(
     rcubes: List[List[int]],
     cnf_path: Path,
     assume_minimal: bool = True,
+    encoding: Optional[str] = None,
 ) -> None:
     """Base branch encoding + cube unit clauses (+ negated cubes for a refutation), in the exact
     clause order both orchestrators use, so LRAT clause ids line up."""
@@ -150,6 +151,11 @@ def write_cnf_for_node(
     if is_ref:
         for c in rcubes:
             enc.cnf.add(*[-lit for lit in c])
+    if encoding is not None:
+        from experimental_kg3_tight_cnf import ENCODING, append_tight_clauses
+        if encoding != ENCODING or is_ref or not assume_minimal:
+            raise ValueError(f"Unsupported leaf encoding {encoding}")
+        append_tight_clauses(enc, Tc, sp, clits)
     enc.cnf.write_dimacs(cnf_path)
 
 
@@ -173,7 +179,8 @@ def replay_retained_lrat(
             cnf_p = tdp / f"{tag}.cnf"
             lrat_p = tdp / f"{tag}.lrat"
             t0 = time.time()
-            write_cnf_for_node(q, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p, assume_minimal=am)
+            write_cnf_for_node(q, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p,
+                               assume_minimal=am, encoding=ver_records[tag].get("cnf_encoding"))
             subprocess.run(["zstd", "-d", "-f", "-q", str(zf), "-o", str(lrat_p)], check=True)
             raw_sha = sha256_file(lrat_p)
             expected_raw = ver_records[tag]["raw_lrat_sha256"]
@@ -213,7 +220,8 @@ def replay_fresh_kissat(
             cnf_p = tdp / f"{tag}.cnf"
             drat_p = tdp / f"{tag}.drat"
             lrat_p = tdp / f"{tag}.lrat"
-            write_cnf_for_node(2, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p, assume_minimal=am)
+            write_cnf_for_node(2, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p,
+                               assume_minimal=am, encoding=ver_records[tag].get("cnf_encoding"))
             t0 = time.time()
             ks = subprocess.run(
                 [str(KISSAT_BIN), "--unsat", "-q", str(cnf_p), str(drat_p)],
@@ -264,7 +272,8 @@ def replay_fresh_cadical(
             bid, clits, is_ref, rcubes, am = node_lits[tag]
             cnf_p = tdp / f"{tag}.cnf"
             lrat_p = tdp / f"{tag}.lrat"
-            write_cnf_for_node(q, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p, assume_minimal=am)
+            write_cnf_for_node(q, Tc, core_rank, mp, specs[bid], clits, is_ref, rcubes, cnf_p,
+                               assume_minimal=am, encoding=ver_records[tag].get("cnf_encoding"))
             t0 = time.time()
             ca = subprocess.run(
                 [str(CADICAL_BIN), "--unsat", "--lrat", "--no-binary", "-q", str(cnf_p), str(lrat_p)],

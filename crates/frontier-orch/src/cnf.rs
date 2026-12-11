@@ -1,4 +1,4 @@
-use crate::types::BaseBranchMeta;
+use crate::types::{BaseBranchMeta, LeafSpec};
 use std::os::unix::process::CommandExt;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
@@ -916,10 +916,20 @@ impl BaseBranchData {
         cube_lits: &[i32],
         extra_clauses: &[Vec<i32>],
     ) -> std::io::Result<(usize, usize)> {
+        self.write_cnf(out_path, cube_lits, extra_clauses, self.meta.n_vars)
+    }
+
+    fn write_cnf(
+        &self,
+        out_path: &Path,
+        cube_lits: &[i32],
+        extra_clauses: &[Vec<i32>],
+        n_vars: usize,
+    ) -> std::io::Result<(usize, usize)> {
         let total_clauses = self.meta.n_base_clauses + cube_lits.len() + extra_clauses.len();
         let file = fs::File::create(out_path)?;
         let mut w = BufWriter::with_capacity(256 * 1024, file);
-        writeln!(w, "p cnf {} {}", self.meta.n_vars, total_clauses)?;
+        writeln!(w, "p cnf {} {}", n_vars, total_clauses)?;
         w.write_all(&self.body_bytes)?;
         for &lit in cube_lits {
             writeln!(w, "{} 0", lit)?;
@@ -934,7 +944,54 @@ impl BaseBranchData {
             w.write_all(b" 0\n")?;
         }
         w.flush()?;
-        Ok((self.meta.n_vars, total_clauses))
+        Ok((n_vars, total_clauses))
+    }
+}
+
+pub const KG3_TARGET: &str = "kg3_f2_r13_m1";
+pub const KG3_ENCODING: &str = "kg3-tight-v1";
+
+pub fn tight_leaf(spec: &LeafSpec) -> bool {
+    spec.target_id == KG3_TARGET && spec.assume_minimal && !spec.is_refutation
+}
+
+/// Each template starts with the 39 A literals, followed by B and C parity clauses.
+/// Only the selector IDs depend on the leaf. The base cache stays reusable for splits.
+pub struct Kg3Templates(Vec<Vec<Vec<i32>>>);
+
+impl Kg3Templates {
+    pub fn write_leaf(
+        &self,
+        base: &BaseBranchData,
+        path: &Path,
+        units: &[i32],
+    ) -> std::io::Result<(usize, usize)> {
+        let mut selectors = Vec::new();
+        let mut clauses = vec![Vec::new()];
+        for profile in &self.0 {
+            if units.iter().any(|&lit| {
+                let var = lit.unsigned_abs() as usize;
+                (1..=39).contains(&var) && profile[var - 1][0] == -lit
+            }) {
+                continue;
+            }
+            let selector = (base.meta.n_vars + selectors.len() + 1) as i32;
+            selectors.push(selector);
+            for template in profile {
+                let mut clause = Vec::with_capacity(template.len() + 1);
+                clause.push(-selector);
+                clause.extend_from_slice(template);
+                clauses.push(clause);
+            }
+        }
+        if selectors.is_empty() {
+            // Match kg3-tight-v1's explicit contradiction for LRAT replay.
+            let sentinel = (base.meta.n_vars + 1) as i32;
+            return base.write_cnf(path, units, &[vec![sentinel], vec![-sentinel]], sentinel as usize);
+        }
+        let n_vars = base.meta.n_vars + selectors.len();
+        clauses[0] = selectors;
+        base.write_cnf(path, units, &clauses, n_vars)
     }
 }
 
@@ -954,6 +1011,33 @@ impl BaseCnfCache {
             base_cache_dir,
             loaded: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn kg3_templates(&self) -> Result<Kg3Templates, String> {
+        self.preload_target_branches(KG3_TARGET, &[0, 1, 2, 3, 4], true)?;
+        let out = Command::new("python3")
+            .process_group(0)
+            .arg(self.repo_root.join("tools/experimental_kg3_tight_cnf.py"))
+            .arg("--templates")
+            .arg("--spec")
+            .arg(self.specs_cache_dir.join(format!("{}.json", KG3_TARGET)))
+            .arg("--base-cnf-cache")
+            .arg(&self.base_cache_dir)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("kg3 template export failed: {}", String::from_utf8_lossy(&out.stderr)));
+        }
+        let profiles: Vec<Vec<Vec<i32>>> =
+            serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+        if profiles.len() != 809 || profiles.iter().any(|profile| {
+            profile.len() < 39 || profile[..39].iter().enumerate().any(|(i, clause)| {
+                clause.len() != 1 || clause[0].unsigned_abs() as usize != i + 1
+            })
+        }) {
+            return Err("Unexpected kg3-tight-v1 profile layout".into());
+        }
+        Ok(Kg3Templates(profiles))
     }
 
     pub fn preload_target_branches(

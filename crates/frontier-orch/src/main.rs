@@ -177,6 +177,12 @@ enum Commands {
         /// Seconds between atomic state.json checkpoints
         #[arg(long, default_value_t = 60.0)]
         state_interval: f64,
+        /// Add rank-tight contraction constraints to ordinary kg3_f2_r13_m1 leaves.
+        #[arg(long)]
+        kg3_tight: bool,
+        /// Requeue unresolved hard-timeout and error leaves once on resume.
+        #[arg(long)]
+        retry_hard_timeouts: bool,
         /// Verify LRAT with lrat-check + SHA-256 then discard .lrat.zst instead of archiving
         #[arg(long, default_value_t = false)]
         no_archive_lrat: bool,
@@ -314,6 +320,8 @@ fn main() {
             recube_depth,
             status_interval,
             state_interval,
+            kg3_tight,
+            retry_hard_timeouts,
             no_archive_lrat,
             max_lrat_archive_gb,
             solver,
@@ -383,6 +391,8 @@ fn main() {
                     recube_depth_policy: depth_policy,
                     status_interval,
                     state_interval,
+                    kg3_tight,
+                    retry_hard_timeouts,
                     archive_lrat: !no_archive_lrat,
                     max_lrat_archive_gb,
                     solver,
@@ -933,6 +943,8 @@ mod tests {
             recube_depth_policy: RecubeDepthPolicy::Fixed(2),
             status_interval: 5.0,
             state_interval: 10.0,
+            kg3_tight: false,
+            retry_hard_timeouts: false,
             archive_lrat: false,
             max_lrat_archive_gb: 0.0,
             solver: "auto".to_string(),

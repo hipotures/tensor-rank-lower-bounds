@@ -1,4 +1,4 @@
-use crate::cnf::BaseCnfCache;
+use crate::cnf::{tight_leaf, BaseCnfCache, Kg3Templates, KG3_ENCODING, KG3_TARGET};
 use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
 use crate::solver::{
@@ -447,6 +447,8 @@ pub struct RunConfig {
     pub recube_depth_policy: RecubeDepthPolicy,
     pub status_interval: f64,
     pub state_interval: f64,
+    pub kg3_tight: bool,
+    pub retry_hard_timeouts: bool,
     pub archive_lrat: bool,
     pub max_lrat_archive_gb: f64,
     pub solver: String,
@@ -685,6 +687,27 @@ fn execute_recube_inline(
     let ref_cnf_path = cfg.tmp_dir.join(format!("{}_ref.cnf", pid_tag));
     let ref_lrat_path = cfg.tmp_dir.join(format!("{}_ref.lrat", pid_tag));
 
+    // A selector belongs only to its leaf. March and the split proof must use
+    // the original variable space so children remain valid across restarts.
+    if cfg.kg3_tight && tight_leaf(&job.spec) {
+        if let Err(e) = bd.write_leaf_cnf(cnf_path, &job.spec.cube_lits, &[]) {
+            errln!("[WRITE_ERR] {}: {}", job.spec.branch_tag, e);
+            return CompletedEvent::NonTerminal {
+                job_id: job.job_id,
+                spec: job.spec.clone(),
+                q: job.q,
+                decision: job.decision.clone(),
+                features: job.features,
+                status: "WRITE_ERR".into(),
+                conflicts,
+                cpu_sec: solve_cpu,
+                fallback_triggered: true,
+                paired_base_cpu: None,
+                paired_base_arm: None,
+                handoff: None,
+            };
+        }
+    }
     let (cubes, cuber_label, used_fallback, mc_sec) = select_recube_cubes(
         tools,
         bd,
@@ -788,6 +811,7 @@ fn execute_recube_inline(
         if ver.ok {
             ref_cpu += ver.lrat_check_sec + ver.zstd_sec;
             ref_verified = Some(VerifiedRecord {
+                cnf_encoding: None,
                 branch_tag: ref_tag.clone(),
                 branch_id: job.spec.branch_id,
                 is_refutation: true,
@@ -886,6 +910,7 @@ fn solve_worker_loop(
     tx_done: Sender<CompletedEvent>,
     tools: ToolPaths,
     cache: Arc<BaseCnfCache>,
+    templates: Option<Arc<Kg3Templates>>,
     cfg: Arc<RunConfig>,
     cpu_pool: Arc<CpuTokenPool>,
     deadline: Instant,
@@ -984,7 +1009,11 @@ fn solve_worker_loop(
             Vec::new()
         };
 
-        let (n_vars, _) = match bd.write_leaf_cnf(&cnf_path, &job.spec.cube_lits, &ref_extra) {
+        let written = match &templates {
+            Some(t) if tight_leaf(&job.spec) => t.write_leaf(&bd, &cnf_path, &job.spec.cube_lits),
+            _ => bd.write_leaf_cnf(&cnf_path, &job.spec.cube_lits, &ref_extra),
+        };
+        let (n_vars, _) = match written {
             Ok(x) => x,
             Err(_) => {
                 let _ = tx_done.send(CompletedEvent::NonTerminal {
@@ -1782,6 +1811,17 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         }
     }
 
+    let templates = if cfg.kg3_tight {
+        if !cfg.targets.iter().any(|tid| tid == KG3_TARGET) {
+            return Err(format!("--kg3-tight requires target {}", KG3_TARGET));
+        }
+        let templates = cache.kg3_templates()?;
+        outln!("[ENCODING] {} ordinary minimal leaves: {}", KG3_TARGET, KG3_ENCODING);
+        Some(Arc::new(templates))
+    } else {
+        None
+    };
+
     // Automatic JSONL crash-recovery sync + deduplicate pending vs verified
     for (tid, tm) in &mut state.targets {
         let mut vset: HashSet<String> = tm.verified_tags.iter().cloned().collect();
@@ -1806,6 +1846,14 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     tid
                 );
             }
+        }
+        if cfg.retry_hard_timeouts && cfg.targets.contains(tid)
+            && tm.status != "SAT" && tm.status != "UNSAT_LRAT"
+            && !tm.hard_timeout_specs.is_empty()
+        {
+            outln!("[RETRY] {} requeuing {} unresolved leaves", tid, tm.hard_timeout_specs.len());
+            tm.pending_specs.append(&mut tm.hard_timeout_specs);
+            tm.hard_timeout_count = 0;
         }
         let mut seen = HashSet::new();
         tm.pending_specs
@@ -1916,12 +1964,13 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         let tx_d = tx_done.clone();
         let tools_c = tools.clone();
         let cache_c = Arc::clone(&cache);
+        let templates_c = templates.clone();
         let cfg_c = Arc::clone(&cfg_arc);
         let pool_c = Arc::clone(&cpu_pool);
         let gs = Arc::clone(&global_stop);
         worker_handles.push(std::thread::spawn(move || {
             solve_worker_loop(
-                rx_s, tx_v, tx_d, tools_c, cache_c, cfg_c, pool_c, deadline, gs,
+                rx_s, tx_v, tx_d, tools_c, cache_c, templates_c, cfg_c, pool_c, deadline, gs,
             );
         }));
     }
@@ -2441,6 +2490,8 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                             archive_bytes_est += lrat_zst_bytes;
                             session_solved += 1;
                             let rec = VerifiedRecord {
+                                cnf_encoding: (cfg.kg3_tight && tight_leaf(&spec))
+                                    .then(|| KG3_ENCODING.to_string()),
                                 branch_tag: spec.branch_tag.clone(),
                                 branch_id: spec.branch_id,
                                 is_refutation: spec.is_refutation,
