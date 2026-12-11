@@ -186,6 +186,9 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Experimental controller cost uses actual spawned children, not requested split width.
+        #[arg(long)]
+        actual_recube_cost: bool,
         /// Experimental family-diverse scheduling among equal-depth ordinary leaves.
         #[arg(long)]
         sibling_aware_queue: bool,
@@ -355,6 +358,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            actual_recube_cost,
             sibling_aware_queue,
             horizon_ml,
             explore_cpu_pct,
@@ -435,6 +439,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    actual_recube_cost,
                     sibling_aware_queue,
                     horizon_ml,
                     explore_cpu_pct,
@@ -996,6 +1001,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            actual_recube_cost: false,
             sibling_aware_queue: false,
             horizon_ml: false,
             explore_cpu_pct: None,

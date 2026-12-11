@@ -1162,6 +1162,7 @@ pub struct AdaptiveController {
     pub adaptive_binary_recube: bool,
     pub explore_cpu_pct: Option<f64>,
     pub horizon_ml: bool,
+    pub actual_recube_cost: bool,
     targets: HashMap<String, TargetControllerState>,
     last_refit_time: Instant,
     rng: StdRng,
@@ -1182,6 +1183,7 @@ impl AdaptiveController {
             adaptive_binary_recube: false,
             explore_cpu_pct: None,
             horizon_ml: false,
+            actual_recube_cost: false,
             targets: HashMap::new(),
             last_refit_time: Instant::now(),
             rng: StdRng::seed_from_u64(0xA11CE_2026),
@@ -2032,8 +2034,16 @@ impl AdaptiveController {
 
         let measured_cpu = outcome.total_measured_cpu();
         let recube_penalty = if outcome.recubed {
-            let mult = (1usize << decision.recube_depth.min(5)) as f64;
-            0.5 * mult * ts.avg_child_cpu
+            let mult = if self.actual_recube_cost {
+                outcome.n_children_spawned as f64
+            } else {
+                (1usize << decision.recube_depth.min(5)) as f64
+            };
+            if self.actual_recube_cost {
+                mult * ts.avg_child_cpu
+            } else {
+                0.5 * mult * ts.avg_child_cpu
+            }
         } else {
             0.0
         };
