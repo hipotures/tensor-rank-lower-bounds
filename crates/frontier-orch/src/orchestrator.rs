@@ -156,10 +156,32 @@ fn adaptive_proof_cap(base: f64, upper: Option<f64>, scratch: f64, ram: f64, slo
     base.max(upper.min(share))
 }
 
-fn job_proof_cap_bytes(cfg: &RunConfig) -> u64 {
+/// Only one exceptional proof may borrow extra capacity across the solve
+/// and verification pipeline; dropping the permit releases it on every exit.
+struct ProofBoostPermit(Arc<AtomicBool>);
+
+impl ProofBoostPermit {
+    fn try_acquire(flag: &Arc<AtomicBool>) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok().map(|_| Self(Arc::clone(flag)))
+    }
+}
+
+impl Drop for ProofBoostPermit {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn job_proof_cap_bytes(
+    cfg: &RunConfig,
+    boost_slot: &Arc<AtomicBool>,
+    eligible: bool,
+) -> (u64, Option<ProofBoostPermit>) {
     let base = cfg.max_raw_lrat_gb;
-    if cfg.adaptive_raw_lrat_max_gb.is_none() {
-        return (base * 1073741824.0) as u64;
+    let base_bytes = (base * 1073741824.0) as u64;
+    if cfg.adaptive_raw_lrat_max_gb.is_none() || !eligible {
+        return (base_bytes, None);
     }
     // Unlike the dashboard's free_gb helper, unknown capacity must not grant headroom.
     let scratch = std::ffi::CString::new(cfg.tmp_dir.to_string_lossy().as_bytes())
@@ -173,8 +195,28 @@ fn job_proof_cap_bytes(cfg: &RunConfig) -> u64 {
         .and_then(|s| s.lines().find_map(|l| {
             l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<f64>().ok()
         })).unwrap_or(0.0) / 1048576.0;
-    (adaptive_proof_cap(base, cfg.adaptive_raw_lrat_max_gb, scratch, ram,
-        cfg.max_cpu_slots.saturating_add(cfg.max_verify_concurrent)) * 1073741824.0) as u64
+    // With only one boosted job, require four times its cap in currently
+    // available scratch/RAM after fixed reserves. Other jobs retain baseline
+    // caps. This is a conservative heuristic, not a physical reservation.
+    let proposed = (adaptive_proof_cap(base, cfg.adaptive_raw_lrat_max_gb, scratch, ram,
+        2) * 1073741824.0) as u64;
+    if proposed <= base_bytes {
+        return (base_bytes, None);
+    }
+    match ProofBoostPermit::try_acquire(boost_slot) {
+        Some(permit) => (proposed, Some(permit)),
+        None => (base_bytes, None),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn proof_boost_permit_is_exclusive_and_released() {
+    let flag = Arc::new(AtomicBool::new(false));
+    let permit = ProofBoostPermit::try_acquire(&flag).expect("first permit");
+    assert!(ProofBoostPermit::try_acquire(&flag).is_none());
+    drop(permit);
+    assert!(ProofBoostPermit::try_acquire(&flag).is_some());
 }
 
 #[cfg(test)]
@@ -578,6 +620,7 @@ struct VerifyJob {
     dest_zst_path: PathBuf,
     archive_lrat: bool,
     max_raw_bytes: u64,
+    _proof_boost: Option<ProofBoostPermit>,
     n_vars: usize,
     solve_cpu_sec: f64,
     solve_wall_sec: f64,
@@ -995,6 +1038,7 @@ fn solve_worker_loop(
     tools: ToolPaths,
     cache: Arc<BaseCnfCache>,
     templates: Option<Arc<Kg3Templates>>,
+    boost_slot: Arc<AtomicBool>,
     cfg: Arc<RunConfig>,
     cpu_pool: Arc<CpuTokenPool>,
     deadline: Instant,
@@ -1022,7 +1066,8 @@ fn solve_worker_loop(
 
         // Acquire shared CPU token before spawning any CPU-bound subprocess (zero oversubscription!)
         let _cpu_guard = cpu_pool.acquire_solve();
-        let max_raw_bytes = job_proof_cap_bytes(&cfg);
+        let (max_raw_bytes, proof_boost) = job_proof_cap_bytes(&cfg, &boost_slot,
+            !job.decision.is_explore && !job.spec.is_refutation && job.spec.rec_level >= 3);
         if cfg.adaptive_raw_lrat_max_gb.is_some() && !job.decision.is_explore {
             outln!("[PROOF_CAP] {} bytes={}", job.spec.branch_tag, max_raw_bytes);
         }
@@ -1422,6 +1467,7 @@ fn solve_worker_loop(
                         dest_zst_path: dest_zst,
                         archive_lrat: job.archive_lrat,
                         max_raw_bytes,
+                        _proof_boost: proof_boost,
                         n_vars,
                         solve_cpu_sec: raw.solver_sec,
                         solve_wall_sec: raw.wall_sec,
@@ -2068,6 +2114,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
 
     let cfg_arc = Arc::new(cfg.clone());
     let mut worker_handles = Vec::new();
+    let boost_slot = Arc::new(AtomicBool::new(false));
 
     for _ in 0..n_solve_threads {
         let rx_s = rx_solve.clone();
@@ -2076,12 +2123,13 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         let tools_c = tools.clone();
         let cache_c = Arc::clone(&cache);
         let templates_c = templates.clone();
+        let boost_c = Arc::clone(&boost_slot);
         let cfg_c = Arc::clone(&cfg_arc);
         let pool_c = Arc::clone(&cpu_pool);
         let gs = Arc::clone(&global_stop);
         worker_handles.push(std::thread::spawn(move || {
             solve_worker_loop(
-                rx_s, tx_v, tx_d, tools_c, cache_c, templates_c, cfg_c, pool_c, deadline, gs,
+                rx_s, tx_v, tx_d, tools_c, cache_c, templates_c, boost_c, cfg_c, pool_c, deadline, gs,
             );
         }));
     }
