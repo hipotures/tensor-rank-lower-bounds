@@ -1751,6 +1751,7 @@ impl AdaptiveController {
         };
 
         let total_timeouts = ts.total_timeouts;
+        let recent_recube_count = ts.recent_recube_flags.len();
         let ebf = ts.effective_branching_factor();
         let kissat_fallback = best_kissat_arm.or_else(|| {
             ts.active_arms()
@@ -1763,7 +1764,7 @@ impl AdaptiveController {
         let adapted_depth = if self.adaptive_binary_recube
             && self.opts.recube_depth_policy == RecubeDepthPolicy::Auto
             && pending_count >= 64 && spec.rec_level >= 3
-            && ts.recent_recube_flags.len() >= 20 && ebf >= 1.0
+            && recent_recube_count >= 20 && ebf >= 1.0
         {
             1
         } else {
@@ -1774,7 +1775,7 @@ impl AdaptiveController {
         let extension = self.adaptive_timeout_max
             .filter(|m| m.is_finite() && *m > base_to);
         let adapted_timeout = if let Some(max_to) = extension.filter(|_| {
-            ts.recent_recube_flags.len() >= 20 && ebf >= 1.0
+            recent_recube_count >= 20 && ebf >= 1.0
                 && spec.rec_level >= 3 && tail_calibrated && p_timeout >= 0.55
         }) {
             (base_to * 1.5).min(max_to)
