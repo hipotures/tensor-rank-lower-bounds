@@ -186,6 +186,33 @@ fn adaptive_proof_cap_respects_floor_ceiling_and_headroom() {
     assert_eq!(adaptive_proof_cap(3.0, Some(7.0), 84.0, 1000.0, 8), 5.0);
 }
 
+/// Prefer one probe from a family before launching many siblings. Bound the
+/// scan to keep dispatch overhead small; retain normal order on ties.
+fn sibling_queue_index(pending: &[LeafSpec], in_flight: &HashMap<u64, LeafSpec>) -> usize {
+    let Some(first) = pending.first() else { return 0; };
+    if first.is_refutation { return 0; }
+    let family_of = |spec: &LeafSpec| {
+        let p = crate::features::infer_parent_tag(&spec.branch_tag);
+        if p.is_empty() { spec.branch_tag.clone() } else { p }
+    };
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for spec in in_flight.values().filter(|s| s.target_id == first.target_id && !s.is_refutation) {
+        *counts.entry(family_of(spec)).or_default() += 1;
+    }
+    let mut best = 0;
+    let mut best_count = counts.get(&family_of(first)).copied().unwrap_or(0);
+    for (i, spec) in pending.iter().take(256).enumerate().skip(1) {
+        if spec.is_refutation || spec.rec_level != first.rec_level { break; }
+        let count = counts.get(&family_of(spec)).copied().unwrap_or(0);
+        if count < best_count {
+            best = i;
+            best_count = count;
+            if count == 0 { break; }
+        }
+    }
+    best
+}
+
 pub fn dir_size_bytes(path: &Path) -> u64 {
     if !path.exists() {
         return 0;
@@ -493,6 +520,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub sibling_aware_queue: bool,
     pub horizon_ml: bool,
     pub explore_cpu_pct: Option<f64>,
     pub closure_telemetry: bool,
@@ -2348,7 +2376,10 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                         continue;
                     }
                     if !tm.pending_specs.is_empty() {
-                        let spec = tm.pending_specs.remove(0);
+                        let index = if cfg.sibling_aware_queue {
+                            sibling_queue_index(&tm.pending_specs, &in_flight_exploit)
+                        } else { 0 };
+                        let spec = tm.pending_specs.remove(index);
                         let pend = tm.pending_specs.len();
                         next_job = Some((tid.clone(), tm.q, pend, spec));
                         break;

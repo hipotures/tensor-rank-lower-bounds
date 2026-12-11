@@ -186,6 +186,9 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Experimental family-diverse scheduling among equal-depth ordinary leaves.
+        #[arg(long)]
+        sibling_aware_queue: bool,
         /// Experimental censored CPU-horizon models, with family-separated validation.
         /// Active mode can route among calibrated same-backend arms.
         #[arg(long)]
@@ -352,6 +355,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            sibling_aware_queue,
             horizon_ml,
             explore_cpu_pct,
             closure_telemetry,
@@ -431,6 +435,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    sibling_aware_queue,
                     horizon_ml,
                     explore_cpu_pct,
                     closure_telemetry,
@@ -991,6 +996,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            sibling_aware_queue: false,
             horizon_ml: false,
             explore_cpu_pct: None,
             closure_telemetry: false,
