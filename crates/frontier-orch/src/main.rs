@@ -180,6 +180,10 @@ enum Commands {
         /// Add rank-tight contraction constraints to ordinary kg3_f2_r13_m1 leaves.
         #[arg(long)]
         kg3_tight: bool,
+        /// Experimental generic symbolic contraction encoding for ordinary F2 leaves.
+        /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
+        #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
+        contraction_tight: String,
         /// Requeue unresolved hard-timeout and error leaves once on resume.
         #[arg(long)]
         retry_hard_timeouts: bool,
@@ -321,6 +325,7 @@ fn main() {
             status_interval,
             state_interval,
             kg3_tight,
+            contraction_tight,
             retry_hard_timeouts,
             no_archive_lrat,
             max_lrat_archive_gb,
@@ -392,6 +397,7 @@ fn main() {
                     status_interval,
                     state_interval,
                     kg3_tight,
+                    contraction_tight: contraction_tight == "auto",
                     retry_hard_timeouts,
                     archive_lrat: !no_archive_lrat,
                     max_lrat_archive_gb,
@@ -944,6 +950,7 @@ mod tests {
             status_interval: 5.0,
             state_interval: 10.0,
             kg3_tight: false,
+            contraction_tight: false,
             retry_hard_timeouts: false,
             archive_lrat: false,
             max_lrat_archive_gb: 0.0,

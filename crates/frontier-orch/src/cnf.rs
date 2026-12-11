@@ -995,11 +995,49 @@ impl Kg3Templates {
     }
 }
 
+/// Versioned, deterministic symbolic F2 contraction encoding.
+pub const SYMBOLIC_ENCODING: &str = "f2-contraction-tight-v1";
+
+pub fn leaf_encoding(
+    spec: &LeafSpec,
+    q: u32,
+    legacy_kg3: bool,
+    symbolic: bool,
+) -> Option<&'static str> {
+    if spec.is_refutation {
+        None
+    } else if legacy_kg3 && tight_leaf(spec) {
+        Some(KG3_ENCODING)
+    } else if symbolic && q == 2 {
+        Some(SYMBOLIC_ENCODING)
+    } else {
+        None
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct SymbolicContraction {
+    n_vars: usize,
+    clauses: Vec<Vec<i32>>,
+}
+
+impl SymbolicContraction {
+    pub fn write_leaf(
+        &self,
+        base: &BaseBranchData,
+        path: &Path,
+        units: &[i32],
+    ) -> std::io::Result<(usize, usize)> {
+        base.write_cnf(path, units, &self.clauses, self.n_vars)
+    }
+}
+
 pub struct BaseCnfCache {
     repo_root: PathBuf,
     specs_cache_dir: PathBuf,
     base_cache_dir: PathBuf,
     loaded: Mutex<HashMap<(String, usize, bool), Arc<BaseBranchData>>>,
+    symbolic: Mutex<HashMap<(String, usize, bool), Arc<SymbolicContraction>>>,
 }
 
 impl BaseCnfCache {
@@ -1010,7 +1048,50 @@ impl BaseCnfCache {
             specs_cache_dir,
             base_cache_dir,
             loaded: Mutex::new(HashMap::new()),
+            symbolic: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Generate once per branch and minimality mode. The Python bridge checks
+    /// the exact base CNF before exporting; no subprocess is launched per leaf.
+    pub fn symbolic_contraction(
+        &self,
+        base: &BaseBranchData,
+    ) -> Result<Arc<SymbolicContraction>, String> {
+        let m = &base.meta;
+        if m.q != 2 {
+            return Err("Symbolic contraction encoding requires F2".into());
+        }
+        let key = (m.target_id.clone(), m.branch_id, m.assume_minimal);
+        let mut cache = self.symbolic.lock().map_err(|e| e.to_string())?;
+        if let Some(value) = cache.get(&key) {
+            return Ok(Arc::clone(value));
+        }
+        let out = Command::new("python3")
+            .process_group(0)
+            .arg(self.repo_root.join("tools/contraction_tight.py"))
+            .arg("--target-id").arg(&m.target_id)
+            .arg("--branch").arg(m.branch_id.to_string())
+            .arg("--assume-minimal").arg(if m.assume_minimal { "1" } else { "0" })
+            .arg("--cache-dir").arg(&self.specs_cache_dir)
+            .arg("--base-cnf-cache").arg(&self.base_cache_dir)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("Symbolic contraction export failed: {}", String::from_utf8_lossy(&out.stderr)));
+        }
+        let value: SymbolicContraction = serde_json::from_slice(&out.stdout)
+            .map_err(|e| e.to_string())?;
+        if value.n_vars < m.n_vars || value.n_vars > i32::MAX as usize
+            || value.clauses.iter().any(|c| c.is_empty() || c.iter().any(|l| {
+                *l == 0 || l.unsigned_abs() as usize > value.n_vars
+            }))
+        {
+            return Err("Invalid symbolic contraction clause layout".into());
+        }
+        let value = Arc::new(value);
+        cache.insert(key, Arc::clone(&value));
+        Ok(value)
     }
 
     pub fn kg3_templates(&self) -> Result<Kg3Templates, String> {

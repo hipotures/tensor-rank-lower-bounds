@@ -152,10 +152,16 @@ def write_cnf_for_node(
         for c in rcubes:
             enc.cnf.add(*[-lit for lit in c])
     if encoding is not None:
-        from experimental_kg3_tight_cnf import ENCODING, append_tight_clauses
-        if encoding != ENCODING or is_ref or not assume_minimal:
-            raise ValueError(f"Unsupported leaf encoding {encoding}")
-        append_tight_clauses(enc, Tc, sp, clits)
+        from contraction_tight import ENCODING as SYMBOLIC_ENCODING, append_symbolic_clauses
+        if is_ref:
+            raise ValueError(f"Unsupported refutation encoding {encoding}")
+        if encoding == SYMBOLIC_ENCODING and q == 2:
+            append_symbolic_clauses(enc, Tc)
+        else:
+            from experimental_kg3_tight_cnf import ENCODING, append_tight_clauses
+            if encoding != ENCODING or not assume_minimal:
+                raise ValueError(f"Unsupported leaf encoding {encoding}")
+            append_tight_clauses(enc, Tc, sp, clits)
     enc.cnf.write_dimacs(cnf_path)
 
 
