@@ -1,4 +1,4 @@
-use crate::cnf::{leaf_encoding, BaseCnfCache, Kg3Templates, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING};
+use crate::cnf::{leaf_encoding, BaseCnfCache, Kg3Templates, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING, AUTO_ENCODING};
 use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
 use crate::solver::{
@@ -520,6 +520,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub contraction_profile_auto: bool,
     pub actual_recube_cost: bool,
     pub sibling_aware_queue: bool,
     pub horizon_ml: bool,
@@ -771,7 +772,7 @@ fn execute_recube_inline(
 
     // A selector belongs only to its leaf. March and the split proof must use
     // the original variable space so children remain valid across restarts.
-    if leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight).is_some() {
+    if leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto).is_some() {
         if let Err(e) = bd.write_leaf_cnf(cnf_path, &job.spec.cube_lits, &[]) {
             errln!("[WRITE_ERR] {}: {}", job.spec.branch_tag, e);
             return CompletedEvent::NonTerminal {
@@ -1093,12 +1094,12 @@ fn solve_worker_loop(
             Vec::new()
         };
 
-        let encoding = leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight);
+        let encoding = leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto);
         let written = match encoding {
             Some(KG3_ENCODING) => templates.as_ref()
                 .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "Missing KG3 templates"))
                 .and_then(|t| t.write_leaf(&bd, &cnf_path, &job.spec.cube_lits)),
-            Some(SYMBOLIC_ENCODING) => cache.symbolic_contraction(&bd)
+            Some(id @ (SYMBOLIC_ENCODING | AUTO_ENCODING)) => cache.symbolic_contraction(&bd, id)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
                 .and_then(|t| t.write_leaf(&bd, &cnf_path, &job.spec.cube_lits)),
             _ => bd.write_leaf_cnf(&cnf_path, &job.spec.cube_lits, &ref_extra),
@@ -1923,7 +1924,8 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     };
 
     if cfg.contraction_tight {
-        outln!("[ENCODING] ordinary F2 leaves: {} (experimental)", SYMBOLIC_ENCODING);
+        outln!("[ENCODING] ordinary F2 leaves: {} (experimental)",
+            if cfg.contraction_profile_auto { AUTO_ENCODING } else { SYMBOLIC_ENCODING });
     }
 
     // Automatic JSONL crash-recovery sync + deduplicate pending vs verified
@@ -2620,7 +2622,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                             archive_bytes_est += lrat_zst_bytes;
                             session_solved += 1;
                             let rec = VerifiedRecord {
-                                cnf_encoding: leaf_encoding(&spec, q, cfg.kg3_tight, cfg.contraction_tight)
+                                cnf_encoding: leaf_encoding(&spec, q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto)
                                     .map(str::to_string),
                                 branch_tag: spec.branch_tag.clone(),
                                 branch_id: spec.branch_id,

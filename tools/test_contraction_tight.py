@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 
 from contraction_tight import (
-    CNFBuilder, directions, extra_clauses, nullspace, parity, rref, thresholds,
+    CNFBuilder, directions, extra_clauses, auto_extra_clauses, nullspace, parity, rref, thresholds,
 )
 from structured_tensors import IntTensor
 
@@ -82,6 +82,10 @@ class ContractionTests(unittest.TestCase):
             a[0][0], -a[0][1], b[0][0], -b[1][0], c[0][0], -c[1][0],
         ]))
         self.assertEqual(extra.clauses, extra_clauses(enc, tensor).clauses)
+        auto = auto_extra_clauses(enc, tensor, {}, False)
+        self.assertTrue(satisfiable(auto.clauses, [-a[0][0], a[0][1], b[0][1], -b[1][1], c[0][1], -c[1][1]]))
+        self.assertFalse(satisfiable(auto.clauses, [-a[0][0], a[0][1], b[1][1]]))
+        self.assertEqual(auto.clauses, auto_extra_clauses(enc, tensor, {}, False).clauses)
 
 
 if __name__ == "__main__":

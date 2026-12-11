@@ -184,7 +184,7 @@ enum Commands {
         kg3_tight: bool,
         /// Experimental generic symbolic contraction encoding for ordinary F2 leaves.
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
-        #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
+        #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic"])]
         contraction_tight: String,
         /// Experimental controller cost uses actual spawned children, not requested split width.
         #[arg(long)]
@@ -438,7 +438,8 @@ fn main() {
                     status_interval,
                     state_interval,
                     kg3_tight,
-                    contraction_tight: contraction_tight == "auto",
+                    contraction_tight: contraction_tight != "off",
+                    contraction_profile_auto: contraction_tight == "auto",
                     actual_recube_cost,
                     sibling_aware_queue,
                     horizon_ml,
@@ -1001,6 +1002,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            contraction_profile_auto: false,
             actual_recube_cost: false,
             sibling_aware_queue: false,
             horizon_ml: false,

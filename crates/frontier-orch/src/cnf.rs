@@ -997,19 +997,21 @@ impl Kg3Templates {
 
 /// Versioned, deterministic symbolic F2 contraction encoding.
 pub const SYMBOLIC_ENCODING: &str = "f2-contraction-tight-v1";
+pub const AUTO_ENCODING: &str = "f2-contraction-auto-v1";
 
 pub fn leaf_encoding(
     spec: &LeafSpec,
     q: u32,
     legacy_kg3: bool,
     symbolic: bool,
+    auto: bool,
 ) -> Option<&'static str> {
     if spec.is_refutation {
         None
     } else if legacy_kg3 && tight_leaf(spec) {
         Some(KG3_ENCODING)
     } else if symbolic && q == 2 {
-        Some(SYMBOLIC_ENCODING)
+        Some(if auto { AUTO_ENCODING } else { SYMBOLIC_ENCODING })
     } else {
         None
     }
@@ -1037,7 +1039,7 @@ pub struct BaseCnfCache {
     specs_cache_dir: PathBuf,
     base_cache_dir: PathBuf,
     loaded: Mutex<HashMap<(String, usize, bool), Arc<BaseBranchData>>>,
-    symbolic: Mutex<HashMap<(String, usize, bool), Arc<SymbolicContraction>>>,
+    symbolic: Mutex<HashMap<(String, usize, bool, String), Arc<SymbolicContraction>>>,
 }
 
 impl BaseCnfCache {
@@ -1057,12 +1059,13 @@ impl BaseCnfCache {
     pub fn symbolic_contraction(
         &self,
         base: &BaseBranchData,
+        encoding: &str,
     ) -> Result<Arc<SymbolicContraction>, String> {
         let m = &base.meta;
         if m.q != 2 {
             return Err("Symbolic contraction encoding requires F2".into());
         }
-        let key = (m.target_id.clone(), m.branch_id, m.assume_minimal);
+        let key = (m.target_id.clone(), m.branch_id, m.assume_minimal, encoding.to_string());
         let mut cache = self.symbolic.lock().map_err(|e| e.to_string())?;
         if let Some(value) = cache.get(&key) {
             return Ok(Arc::clone(value));
@@ -1072,6 +1075,7 @@ impl BaseCnfCache {
             .arg(self.repo_root.join("tools/contraction_tight.py"))
             .arg("--target-id").arg(&m.target_id)
             .arg("--branch").arg(m.branch_id.to_string())
+            .arg("--encoding").arg(encoding)
             .arg("--assume-minimal").arg(if m.assume_minimal { "1" } else { "0" })
             .arg("--cache-dir").arg(&self.specs_cache_dir)
             .arg("--base-cnf-cache").arg(&self.base_cache_dir)

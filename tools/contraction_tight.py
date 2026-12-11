@@ -12,7 +12,8 @@ to either require a new encoding identifier and a retained replay path.
 from __future__ import annotations
 
 import argparse
-from itertools import combinations
+from itertools import combinations, combinations_with_replacement
+from math import comb
 import json
 from pathlib import Path
 import sys
@@ -22,6 +23,9 @@ from sat_tensor_rank import CNFBuilder
 from structured_tensors import permute_tensor
 
 ENCODING = "f2-contraction-tight-v1"
+AUTO_ENCODING = "f2-contraction-auto-v1"
+MAX_ENUM_PROFILES = 20000
+MAX_ENUM_CLAUSES = 100000
 MAX_DIRECTIONS = 63
 
 
@@ -153,6 +157,103 @@ def extra_clauses(enc, tensor):
     return cnf
 
 
+def auto_extra_clauses(enc, tensor, branch, assume_minimal):
+    """Deterministic geometry-based choice, with a strict enumeration budget.
+
+    The base F2 encoder lex-orders the concatenated A/B columns, hence
+    the A profiles are nondecreasing from lex_start onward. Column zero
+    is separate if either factor is fixed. Include zero A vectors in
+    nonminimal encodings. Unhandled or expensive cases use symbolic v1.
+    This version's selection, limits and clause order are replay ABI.
+    """
+    if enc.q != 2:
+        raise ValueError("Automatic contraction encoding requires F2")
+    tp = permute_tensor(tensor, enc.perm)
+    da, db, dc = tp.dims
+    rank = enc.rank
+    if tuple(enc.dims_abc) != (da, db, dc):
+        raise ValueError("Tensor geometry and factor layout differ")
+    if not (1 <= da <= 4 and 1 <= rank <= 32):
+        return extra_clauses(enc, tensor)
+    # Integer order is row 0 as most-significant bit, matching base lex order.
+    alphabet = range(int(assume_minimal), 1 << da)
+    fixed_a = branch.get("fixed_A0")
+    separate = fixed_a is not None or branch.get("fixed_B0") is not None
+    if fixed_a is not None:
+        if len(fixed_a) != da:
+            raise ValueError("Unexpected fixed A column width")
+        first = [sum((int(v) & 1) << (da - 1 - i) for i, v in enumerate(fixed_a))]
+    else:
+        first = alphabet if separate else [None]
+    tail = rank - int(separate)
+    candidate_count = len(first) * comb(len(alphabet) + tail - 1, tail)
+    if candidate_count > MAX_ENUM_PROFILES:
+        return extra_clauses(enc, tensor)
+
+    def coordinates(value):
+        return sum(((value >> (da - 1 - i)) & 1) << i for i in range(da))
+
+    spaces = []
+    for u in directions(da):
+        rows = [0] * db
+        cols = [0] * dc
+        for (a, b, c), v in tp.entries.items():
+            if ((u >> a) & 1) and v % 2:
+                rows[b] ^= 1 << c
+                cols[c] ^= 1 << b
+        rho = len(rref(rows, dc)[1])
+        if rho:
+            spaces.append((u, rho, nullspace(cols, db), nullspace(rows, dc)))
+
+    cnf = CNFBuilder()
+    cnf.n_vars = enc.cnf.n_vars
+    one = cnf.new_var()
+    cnf.add(one)
+    selectors = []
+    parity_cache = {}
+    for leading in first:
+        for rest in combinations_with_replacement(alphabet, tail):
+            ordered = ((leading,) + rest) if separate else rest
+            profile = tuple(coordinates(v) for v in ordered)
+            active = [[i for i, v in enumerate(profile) if (u & v).bit_count() % 2]
+                      for u, _, _, _ in spaces]
+            if any(len(terms) < space[1] for terms, space in zip(active, spaces)):
+                continue
+            sel = cnf.new_var()
+            selectors.append(sel)
+            for a in range(da):
+                for i, v in enumerate(profile):
+                    lit = enc.A_vars[a][i]
+                    cnf.add(-sel, lit if (v >> a) & 1 else -lit)
+            for terms, (_, rho, bc, cc) in zip(active, spaces):
+                if len(terms) != rho:
+                    continue
+                for axis, factors, checks in ((1, enc.B_vars, bc), (2, enc.C_vars, cc)):
+                    for i in terms:
+                        for mask in checks:
+                            key = (axis, i, mask)
+                            if key not in parity_cache:
+                                parity_cache[key] = parity(cnf, [
+                                    factors[j][i] for j in range(len(factors))
+                                    if (mask >> j) & 1], -one)
+                            cnf.add(-sel, -parity_cache[key])
+            if len(cnf.clauses) + 1 > MAX_ENUM_CLAUSES:
+                return extra_clauses(enc, tensor)
+    # Every model must select an allowed profile. A contradictory unit
+    # pair avoids the zero-step LRAT issue with an input empty clause.
+    if selectors:
+        cnf.add(*selectors)
+    else:
+        cnf.add(-one)
+    return cnf
+
+
+def append_auto_clauses(enc, tensor, branch, assume_minimal):
+    extra = auto_extra_clauses(enc, tensor, branch, assume_minimal)
+    enc.cnf.n_vars = extra.n_vars
+    enc.cnf.clauses.extend(extra.clauses)
+
+
 def append_symbolic_clauses(enc, tensor):
     """Replay the same versioned encoding after adding the cube units."""
     extra = extra_clauses(enc, tensor)
@@ -160,7 +261,7 @@ def append_symbolic_clauses(enc, tensor):
     enc.cnf.clauses.extend(extra.clauses)
 
 
-def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache):
+def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, encoding=ENCODING):
     """Fail closed if the cached production base differs from reconstruction."""
     from export_target_base_cnf import _build_enc_for_branch, _extract_var_layout
     from overnight_frontier_orchestrator import load_or_build_target_context
@@ -179,12 +280,18 @@ def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache):
             or meta["n_base_clauses"] != len(enc.cnf.clauses)
             or (base_cache / (stem + ".body")).read_bytes() != expected.encode()):
         raise ValueError(f"Base CNF mismatch for {stem}")
-    extra = extra_clauses(enc, ctx.Tc)
+    if encoding == AUTO_ENCODING:
+        extra = auto_extra_clauses(enc, ctx.Tc, ctx.branch_specs[branch], assume_minimal)
+    elif encoding == ENCODING:
+        extra = extra_clauses(enc, ctx.Tc)
+    else:
+        raise ValueError(f"Unknown encoding {encoding}")
     return {"n_vars": extra.n_vars, "clauses": extra.clauses}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--encoding", choices=(ENCODING, AUTO_ENCODING), default=ENCODING)
     parser.add_argument("--target-id", required=True)
     parser.add_argument("--branch", type=int, required=True)
     parser.add_argument("--assume-minimal", type=int, choices=(0, 1), required=True)
@@ -192,7 +299,7 @@ def main():
     parser.add_argument("--base-cnf-cache", type=Path, required=True)
     args = parser.parse_args()
     result = export_branch(args.target_id, args.branch, bool(args.assume_minimal),
-                           args.cache_dir, args.base_cnf_cache)
+                           args.cache_dir, args.base_cnf_cache, args.encoding)
     json.dump(result, sys.stdout, separators=(",", ":"))
 
 

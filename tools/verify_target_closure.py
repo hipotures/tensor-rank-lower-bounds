@@ -152,11 +152,14 @@ def write_cnf_for_node(
         for c in rcubes:
             enc.cnf.add(*[-lit for lit in c])
     if encoding is not None:
-        from contraction_tight import ENCODING as SYMBOLIC_ENCODING, append_symbolic_clauses
+        from contraction_tight import (ENCODING as SYMBOLIC_ENCODING, AUTO_ENCODING,
+                                       append_symbolic_clauses, append_auto_clauses)
         if is_ref:
             raise ValueError(f"Unsupported refutation encoding {encoding}")
         if encoding == SYMBOLIC_ENCODING and q == 2:
             append_symbolic_clauses(enc, Tc)
+        elif encoding == AUTO_ENCODING and q == 2:
+            append_auto_clauses(enc, Tc, sp, assume_minimal)
         else:
             from experimental_kg3_tight_cnf import ENCODING, append_tight_clauses
             if encoding != ENCODING or not assume_minimal:
