@@ -493,6 +493,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_tight: bool,
+    pub explore_cpu_pct: Option<f64>,
     pub closure_telemetry: bool,
     pub retain_all_lrat: bool,
     pub adaptive_binary_recube: bool,
@@ -1842,6 +1843,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     });
     controller.adaptive_timeout_max = cfg.adaptive_timeout_max;
     controller.adaptive_binary_recube = cfg.adaptive_binary_recube;
+    controller.explore_cpu_pct = cfg.explore_cpu_pct;
     if let Some(ref cstate) = state.adaptive_controller {
         controller.load_state_json(cstate);
     }
@@ -2066,6 +2068,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     let mut session_solved = 0u64;
     let mut session_conflicts = 0u64;
     let mut session_fallbacks = 0u64;
+    let initial_explore_cpu = controller.total_explore_cpu_sec;
     let mut disk_low = false;
     let mut archive_limit_hit = false;
     let campaign_state: String;
@@ -2271,10 +2274,15 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 disk_low = false;
             }
 
-            // 1-slot paired Explore worker check
+            let explore_budget_ok = cfg.explore_cpu_pct.map(|pct| {
+                let spent = (controller.total_explore_cpu_sec - initial_explore_cpu).max(0.0);
+                pct.is_finite() && pct > 0.0 && spent < session_cpu.max(60.0) * (pct.min(10.0) / 100.0)
+            }).unwrap_or(true);
+            // Paired Explore worker check (soft measured-CPU budget; one job may overshoot).
             let mut launched_explore = false;
             if cfg.controller_mode != ControllerMode::Off
                 && cfg.controller_explore_workers > 0
+                && explore_budget_ok
                 && in_flight_explore.len() < cfg.controller_explore_workers
                 && cfg.max_cpu_slots >= 4
             {

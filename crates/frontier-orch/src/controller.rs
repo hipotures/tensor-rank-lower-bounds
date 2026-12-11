@@ -1158,6 +1158,7 @@ pub struct AdaptiveController {
     pub enable_bcp0: bool,
     pub adaptive_timeout_max: Option<f64>,
     pub adaptive_binary_recube: bool,
+    pub explore_cpu_pct: Option<f64>,
     targets: HashMap<String, TargetControllerState>,
     last_refit_time: Instant,
     rng: StdRng,
@@ -1176,6 +1177,7 @@ impl AdaptiveController {
             enable_bcp0: true,
             adaptive_timeout_max: None,
             adaptive_binary_recube: false,
+            explore_cpu_pct: None,
             targets: HashMap::new(),
             last_refit_time: Instant::now(),
             rng: StdRng::seed_from_u64(0xA11CE_2026),
@@ -1949,7 +1951,12 @@ impl AdaptiveController {
             })?
         };
 
-        let explore_timeout = (2.5 * cand.exploit_c_eff).min(120.0).max(5.0);
+        let max_explore_timeout = if self.explore_cpu_pct.is_some() {
+            self.opts.default_hard_timeout.max(120.0)
+        } else {
+            120.0
+        };
+        let explore_timeout = (2.5 * cand.exploit_c_eff).min(max_explore_timeout).max(5.0);
         let dec = ArmDecision {
             arm_id: chosen.arm_id,
             solver: chosen.solver,
@@ -2031,6 +2038,8 @@ impl AdaptiveController {
             if let (Some(base_cpu), Some(base_arm)) = (paired_base_cpu, paired_base_arm) {
                 let cand_cpu = if outcome.status == "UNSAT" || outcome.status == "SAT" {
                     measured_cpu
+                } else if self.explore_cpu_pct.is_some() {
+                    measured_cpu.max(decision.timeout_sec).max(base_cpu) * 1.15
                 } else {
                     decision.timeout_sec * 1.15
                 };
@@ -2134,7 +2143,10 @@ impl AdaptiveController {
                 is_recubed: if outcome.recubed { 1.0 } else { 0.0 },
             });
 
-            if outcome.status == "UNSAT" && measured_cpu >= 1.0 && measured_cpu <= 90.0 {
+            let candidate_max = if self.explore_cpu_pct.is_some() {
+                self.opts.default_hard_timeout.max(90.0)
+            } else { 90.0 };
+            if outcome.status == "UNSAT" && measured_cpu >= 1.0 && measured_cpu <= candidate_max {
                 if ts.explore_pool.len() >= 64 {
                     ts.explore_pool.pop_front();
                 }

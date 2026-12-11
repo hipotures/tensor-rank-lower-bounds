@@ -185,6 +185,9 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Experimental paired exploration CPU budget as a percentage of current-session CPU.
+        #[arg(long)]
+        explore_cpu_pct: Option<f64>,
         /// Report structural certified closure from existing tree and verified logs.
         #[arg(long)]
         closure_telemetry: bool,
@@ -344,6 +347,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            explore_cpu_pct,
             closure_telemetry,
             retain_all_lrat,
             adaptive_binary_recube,
@@ -421,6 +425,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    explore_cpu_pct,
                     closure_telemetry,
                     retain_all_lrat,
                     adaptive_binary_recube,
@@ -979,6 +984,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            explore_cpu_pct: None,
             closure_telemetry: false,
             retain_all_lrat: false,
             adaptive_binary_recube: false,
