@@ -168,7 +168,7 @@ enum Commands {
         /// Maximum adaptive re-cube recursion depth (default: 24 when --recube-depth is auto or 2, else 12)
         #[arg(long)]
         max_rec_level: Option<usize>,
-        /// Adaptive re-cube lookahead depth: auto (adaptive {2,3,4} in active mode, 2 otherwise) or fixed 2|3|4
+        /// Adaptive re-cube lookahead depth: auto (adaptive {2,3,4} in active mode, 2 otherwise) or fixed 1|2|3|4
         #[arg(long, default_value = "auto")]
         recube_depth: String,
         /// Seconds between status.json updates and stdout [CTRL] summary lines
@@ -184,6 +184,9 @@ enum Commands {
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto"])]
         contraction_tight: String,
+        /// Experimental binary recubing under sustained frontier growth (auto depth only).
+        #[arg(long)]
+        adaptive_binary_recube: bool,
         /// Experimental maximum extended solver budget in seconds under sustained frontier growth.
         #[arg(long)]
         adaptive_timeout_max: Option<f64>,
@@ -263,7 +266,7 @@ pub fn resolve_max_rec_level(explicit: Option<usize>, depth_policy: RecubeDepthP
         return v;
     }
     match depth_policy {
-        RecubeDepthPolicy::Auto | RecubeDepthPolicy::Fixed(2) => 24,
+        RecubeDepthPolicy::Auto | RecubeDepthPolicy::Fixed(1) | RecubeDepthPolicy::Fixed(2) => 24,
         RecubeDepthPolicy::Fixed(_) => 12,
     }
 }
@@ -333,6 +336,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            adaptive_binary_recube,
             adaptive_timeout_max,
             adaptive_raw_lrat_max_gb,
             retry_hard_timeouts,
@@ -407,6 +411,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_tight: contraction_tight == "auto",
+                    adaptive_binary_recube,
                     adaptive_timeout_max,
                     adaptive_raw_lrat_max_gb,
                     retry_hard_timeouts,
@@ -962,6 +967,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_tight: false,
+            adaptive_binary_recube: false,
             adaptive_timeout_max: None,
             adaptive_raw_lrat_max_gb: None,
             retry_hard_timeouts: false,

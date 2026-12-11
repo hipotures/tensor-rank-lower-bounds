@@ -375,11 +375,12 @@ impl RecubeDepthPolicy {
     pub fn parse(s: &str) -> Result<Self, String> {
         match s.trim().to_lowercase().as_str() {
             "auto" => Ok(RecubeDepthPolicy::Auto),
+            "1" => Ok(RecubeDepthPolicy::Fixed(1)),
             "2" => Ok(RecubeDepthPolicy::Fixed(2)),
             "3" => Ok(RecubeDepthPolicy::Fixed(3)),
             "4" => Ok(RecubeDepthPolicy::Fixed(4)),
             other => Err(format!(
-                "Invalid --recube-depth '{}': expected auto, 2, 3, or 4",
+                "Invalid --recube-depth '{}': expected auto, 1, 2, 3, or 4",
                 other
             )),
         }
@@ -1156,6 +1157,7 @@ pub struct AdaptiveController {
     pub opts: ControllerOptions,
     pub enable_bcp0: bool,
     pub adaptive_timeout_max: Option<f64>,
+    pub adaptive_binary_recube: bool,
     targets: HashMap<String, TargetControllerState>,
     last_refit_time: Instant,
     rng: StdRng,
@@ -1173,6 +1175,7 @@ impl AdaptiveController {
             opts,
             enable_bcp0: true,
             adaptive_timeout_max: None,
+            adaptive_binary_recube: false,
             targets: HashMap::new(),
             last_refit_time: Instant::now(),
             rng: StdRng::seed_from_u64(0xA11CE_2026),
@@ -1755,7 +1758,15 @@ impl AdaptiveController {
                 .or_else(|| Some(anchor_arm_for_field(2)))
         });
         let eff_p_timeout = if tail_calibrated { p_timeout } else { 0.0 };
-        let adapted_depth = self.resolve_recube_depth(pending_count, spec.rec_level, eff_p_timeout);
+        let adapted_depth = if self.adaptive_binary_recube
+            && self.opts.recube_depth_policy == RecubeDepthPolicy::Auto
+            && pending_count >= 64 && spec.rec_level >= 3
+            && ts.recent_recube_flags.len() >= 20 && ebf >= 1.0
+        {
+            1
+        } else {
+            self.resolve_recube_depth(pending_count, spec.rec_level, eff_p_timeout)
+        };
         // When the frontier is expanding, do not automatically halve the budget
         // of a predicted hard leaf. Test a bounded extension instead.
         let extension = self.adaptive_timeout_max
