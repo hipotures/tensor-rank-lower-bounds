@@ -1080,6 +1080,23 @@ impl SubClamped for f64 {
     }
 }
 
+// Both solvers take integer seconds. Use the remaining wall budget even
+// when the specialist was descheduled or consumed its entire allocation.
+fn handoff_budget(timeout: f64, elapsed_wall: f64) -> Option<f64> {
+    let remaining = (timeout - elapsed_wall).floor();
+    (remaining.is_finite() && remaining >= 1.).then_some(remaining)
+}
+
+#[test]
+fn specialist_handoff_respects_the_original_wall_budget() {
+    assert_eq!(handoff_budget(1., 1.01), None);
+    assert_eq!(handoff_budget(1.5, 1.), None);
+    assert_eq!(handoff_budget(31., 25.04), Some(5.));
+    assert_eq!(handoff_budget(460., 25.2), Some(434.));
+    assert_eq!(handoff_budget(690., 25.), Some(665.));
+    assert_eq!(handoff_budget(920., 15.), Some(905.));
+}
+
 #[allow(clippy::too_many_arguments)]
 fn solve_worker_loop(
     rx_solve: Receiver<SolveJob>,
@@ -1271,12 +1288,14 @@ fn solve_worker_loop(
             && !job.cancel_flag.load(Ordering::Relaxed)
             && !global_stop.load(Ordering::Relaxed)
         {
-            if let Some(handoff_arm) = job.decision.handoff_arm.take() {
+            if let (Some(handoff_arm), Some(rem_timeout)) = (
+                job.decision.handoff_arm.take(),
+                handoff_budget(job.decision.timeout_sec, raw.wall_sec),
+            ) {
                 let _ = fs::remove_file(&proof_path);
                 let orig_arm = job.decision.arm_id.clone();
                 let spec_cpu = raw.solver_sec;
                 let spec_conf = raw.conflicts;
-                let rem_timeout = (job.decision.timeout_sec - spec_cpu).max(30.0);
                 outln!(
                     "[SPECIALIST_HANDOFF] {}:{} {} -> {} cap={:.1}s pred_cpu={:.2}s rem_timeout={:.0}s",
                     job.spec.target_id,
