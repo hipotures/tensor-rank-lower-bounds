@@ -55,6 +55,9 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 
 from sat_tensor_rank import CADICAL_BIN, LRAT_CHECK_BIN, encode_f2_rank, encode_f3_rank
 
+if (REPO_ROOT / "work/bin/lrat-check-frontier").exists():
+    LRAT_CHECK_BIN = REPO_ROOT / "work/bin/lrat-check-frontier"
+
 KISSAT_BIN = REPO_ROOT / "work/bin/kissat"
 DRAT_TRIM_BIN = REPO_ROOT / "work/bin/drat-trim"
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")

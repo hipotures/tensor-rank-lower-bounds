@@ -126,6 +126,8 @@ def independent(ctx,nodes,ver,tag,tmp,archive=None):
 def run(a,tmp):
     ctx = load_or_build_target_context(TARGET,a.specs)
     result = dict(negative_control=negative_control(tmp), binary=sha256_file(a.binary), production=[])
+    if result['negative_control']['checker_accepts']:
+        raise RuntimeError('Invalid proof accepted. Run bash tools/ensure_frontier_checker.sh')
     run = tmp/'copy'
     run.mkdir()
     t = json.loads((a.source/'state.json').read_text())['targets'][TARGET]

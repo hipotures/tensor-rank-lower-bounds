@@ -17,7 +17,7 @@ import time
 
 from check_frontier_dimacs import emit, ROOT, TARGET, KG, ENCODING, AUTO_ENCODING
 from export_target_base_cnf import verify_sat_model
-from verify_target_closure import sha256_file, checker_success
+from verify_target_closure import sha256_file, checker_success, LRAT_CHECK_BIN
 
 STOP = threading.Event()
 
@@ -99,7 +99,7 @@ def certify(a, spec, cnf, tmp, stages):
             return 'trim_'+t['stop']
         if t['rc'] or not checker_success(log.read_text(errors='replace')):
             return 'trim_error'
-    check = stages['check'] = stage([BIN/'lrat-check',cnf,lrat], log, 600)
+    check = stages['check'] = stage([LRAT_CHECK_BIN,cnf,lrat], log, 600)
     if check['rc'] or not checker_success(log.read_text(errors='replace')):
         return 'check_error'
     z = stages['compress'] = stage(['zstd','-q','-3','-T1',lrat,'-o',zst], log,120,zst)
@@ -147,7 +147,7 @@ def metadata(a):
     return dict(commit=version('git','rev-parse','HEAD'), platform=platform.platform(),
                 cpu=next(x.split(':',1)[1].strip() for x in Path('/proc/cpuinfo').read_text().splitlines()
                          if x.startswith('model name')), slots=16, seed=0,
-                tools={k:sha256_file(BIN/k) for k in ('kissat','cadical','lrat-check','drat-trim')},
+                tools={k:sha256_file(LRAT_CHECK_BIN if k=='lrat-check' else BIN/k) for k in ('kissat','cadical','lrat-check','drat-trim')},
                 versions={k:version(BIN/k,'--version') for k in ('kissat','cadical')},
                 zstd=version('zstd','--version'), binary=sha256_file(a.binary), panel=sha256_file(a.panel),
                 arm=a.arm, flags=KISSAT if a.arm == 'kissat' else CADICAL,

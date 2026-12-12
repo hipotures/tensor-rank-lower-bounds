@@ -1,0 +1,200 @@
+{
+  "binary": "a720b4bd6fe88568340517220e698a7edf38a7aa04754c524fbd9f90eed9e347",
+  "checkpoint": "beb7e0ce105f2792e0125e01a055c44877f8bff02618aa10ef20dd55c39007ac",
+  "source_digest": "historical raw LRAT SHA-256",
+  "target": "ss3_f2_r11",
+  "rows": [
+    {
+      "tag": "ss3_f2_r11_b014_R1_c009_R2_c006_R3_c001",
+      "sha256": "7cb306c1bfdceba23432c2a7c83ef89e46607b2e652306e17af2379ddda181d3",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "bee7948b1323c19b47503e970895d673969b10d908d66f4062e15eeccb41284d"
+    },
+    {
+      "tag": "ss3_f2_r11_b003_R1_c009_R2_c001_R3_c002_R4_c001",
+      "sha256": "4c0ec1a1c9ab13c388d2118091d6a7e77e456fa5a109c33ce03242bc11b6dec6",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "33e86bbbf41576c85a15bad755f65c735f0ffb4efc4e1c823d53e3b7222c1def"
+    },
+    {
+      "tag": "ss3_f2_r11_b012_R1_c009_R2_c001_R3_c002_R4_c002",
+      "sha256": "c26ea9a83ec578c559daca2000e305cf042ddc8d98f93015f68f9b6d11d07de3",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "c52ddec3fb35b992a7b79da6bddb88535654665e3189e7461563626801efd02c"
+    },
+    {
+      "tag": "ss3_f2_r11_b018_R1_c004_R2_c002_R3_c001_R4_c000",
+      "sha256": "3de3651bbb947dabc16b64983191afa4dae6030b23e0431ba843d701b72aad5a",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "24428238e4650dfbcff4ac41c727166b26c55151bcaa73da069c49a1b16ed983"
+    },
+    {
+      "tag": "ss3_f2_r11_b009_R1_c004_R2_c002_R3_c001_R4_c002_R5_c003_R6_c000",
+      "sha256": "847383025245fd8993ac6ce44578599f2e479ab079ace6ed02c0134d8db896c6",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "48a028b858dba4f3b3f2db8ca4adbb26464dfee625714271a676443c7798eca5"
+    },
+    {
+      "tag": "ss3_f2_r11_b017_R1_c004_R2_c002_R3_c001_R4_c000",
+      "sha256": "5a7e7a381aadf3cf8185e1204df1465615b609d5f4afe3f1fcdf1947e6fee42b",
+      "independent": true,
+      "rat_steps": 2,
+      "encoding": null,
+      "rust_and_python_cnf": "46a59f1b698cfd915bf99351f31ca9574b0a47e1a02a4bbc93b8ef7c279e4abc"
+    },
+    {
+      "tag": "ss3_f2_r11_b013_R1_c009_R2_c003_R3_c003_R4_c005_R5_c001_R6_c000_R7_c000",
+      "sha256": "cc209f8d53aaa999547a81be7b0f950d30bdc069c360b9c86dc5341f4331543b",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "0c93648bfbb8a247736e4a6d9070bcca370ff55f5579bf815a46a21762d0157c"
+    },
+    {
+      "tag": "ss3_f2_r11_b017_R1_c009_R2_c000_R3_c007_R4_c006_R5_c003_R6_c000_R7_c000",
+      "sha256": "059e262cc1c143c819da9eae1a2075bb200d78f2b988660e51fbdbb60ad5b139",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "2d7f50b402e8bfaa74ace69379a0d52442624f83540c9beeb2d5d3f9ee38d422"
+    },
+    {
+      "tag": "ss3_f2_r11_b020_R1_c009_R2_c008",
+      "sha256": "e317a14985d0e9244cd37e7ec4b7bf04f4387ca9ad879dc412a692f8387f2c58",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "42981eb2d7ee645b54299af2b9d9b169f067edf5afc81e017b54e818d42c700d"
+    },
+    {
+      "tag": "ss3_f2_r11_b022_R1_c009_R2_c008",
+      "sha256": "028ed1dd5825f479ee6b74cb0017c705016ff4442c66a80257d75d7956ed4749",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "14713fb076052737fd801564ccedfd51b58a632b167332c5c92cdfe29aba6151"
+    },
+    {
+      "tag": "ss3_f2_r11_b021_R1_c009_R2_c008",
+      "sha256": "fab56bc95b10c14fbbfec4b556bc97fe9bafbd39b9fa277ec4843140e2a3cfce",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "3ca57b71265fa122111374c49b39d9273a1f87e0152c5514ce4a5e633effcb8a"
+    },
+    {
+      "tag": "ss3_f2_r11_b017_R1_c009_R2_c000_R3_c004_R4_c000_R5_c000",
+      "sha256": "7b069727824ddebb80b307d3b5fe9b7aeec53c210c44af4d6dc4eef2189ca2b4",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "7367e89da8192d08c9e58d63c52b129621ead75d6c95a929ed9f74a1e6029884"
+    },
+    {
+      "tag": "ss3_f2_r11_b014_R1_c009_R2_c008",
+      "sha256": "f8af18899df9fddeb6bcd0f18f33f5f16f709b7c121994341f4019eeadaf2908",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "13c59992c5dd4c893d72c4c1c5a485c86ff584a74484a19a792a023c32a94400"
+    },
+    {
+      "tag": "ss3_f2_r11_b018_R1_c009_R2_c000_R3_c004_R4_c001_R5_c000",
+      "sha256": "265dc257158c0bf78de9e4647bae790792f704d28e29ecbb3899d0aa11887804",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "46e4574252afd5cf9abb957939b46e1d5dbc399369ba1350f69e4444ef19bbf1"
+    },
+    {
+      "tag": "ss3_f2_r11_b015_R1_c009_R2_c000_R3_c004_R4_c000_R5_c000",
+      "sha256": "bdb4d6cc66b1f802beb776d7c52d68fc8a789e7d9ab0d4ac0c03c68c5bed5d0b",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "0e279430487e84ec828ae5de0242ba17e55f031a6e10667288dcc2fedbed8896"
+    },
+    {
+      "tag": "ss3_f2_r11_b017_R1_c009_R2_c000_R3_c001",
+      "sha256": "e4402095628cb00b8cee254d1b29c652a80a910e451e89cb312fe6984dfd063d",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "13d49586f3564af22a1ae1b0a831bfb45d6d2cee75de5c6f47db8fd52fa7302c"
+    },
+    {
+      "tag": "ss3_f2_r11_b001_R1_c009_R2_c000_R3_c003_R4_c003_R5_c002_R6_c003_R7_c000_R8_c000",
+      "sha256": "f9ad21096edcb6f6989afb3a6dc0e96efcd0c381acdbf8212351b03829aa8b3d",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "dbd73741a9173aa424174a6da5d4cad5165d36c9b9110b05e2090a5f87f536c9"
+    },
+    {
+      "tag": "ss3_f2_r11_b013_R1_c009_R2_c002_R3_c000_R4_c000",
+      "sha256": "0ae3b48a05c6702a33c88ac9be48c56dd3bc33349ada75e3f129dff009049fa0",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "75519036b4047ff486eac3bd0ba1811993b192dbfdf3c631d72a058e74aa8afe"
+    },
+    {
+      "tag": "ss3_f2_r11_b013_R1_c009_R2_c002_R3_c000_R4_c001_R5_c000",
+      "sha256": "abdc818f2a3a134a5d7dd23c3216ddb0b0ae3dff4947a29f1faa0744e91ebedf",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "0d31ecf73375803a84da5d33c7d4b42c2aee75781eb58ddef13f44c06488b09b"
+    },
+    {
+      "tag": "ss3_f2_r11_b018_R1_c009_R2_c000_R3_c001",
+      "sha256": "9b3c0eab7d192778b865bc6848f6cd22951c8f379f3d6a7f564b68a61a653611",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "2e712260943445c16eaeffbe86de0fd6448d1d9a96577b449fc1cdfad16e88e6"
+    },
+    {
+      "tag": "ss3_f2_r11_b013_R1_c009_R2_c000",
+      "sha256": "a1ad4fb91c64bddc6099f550dd3304293656ebfef7134a6e7c12c286475bb4db",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "7db2d6cad530a97b4a6b790a9cc32c852d40c170b950fb1c357de9b270f3addd"
+    },
+    {
+      "tag": "ss3_f2_r11_b000_R1_c008",
+      "sha256": "e7889997e9247cd70f567673fbc2ffe684ac449b58b55b5858bea8b18779d9d1",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "b67ae64dc0154d11f96e78d78ad9cf462613bc427cd55af81bd6fd96facf6215"
+    },
+    {
+      "tag": "ss3_f2_r11_b007_R1_c008",
+      "sha256": "e7889997e9247cd70f567673fbc2ffe684ac449b58b55b5858bea8b18779d9d1",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "2abeaf683018f59d6d71904f0e687edfeb987717a12fa09abb883ad3b57e6c2a"
+    },
+    {
+      "tag": "ss3_f2_r11_b008_R1_c008",
+      "sha256": "e7889997e9247cd70f567673fbc2ffe684ac449b58b55b5858bea8b18779d9d1",
+      "independent": true,
+      "rat_steps": 0,
+      "encoding": null,
+      "rust_and_python_cnf": "092256e01563fd087ba2d5c2d54ad195135cbc8bd7d0edb3206a4a990471970d"
+    }
+  ]
+}

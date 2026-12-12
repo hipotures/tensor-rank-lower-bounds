@@ -32,7 +32,14 @@ impl ToolPaths {
             kissat: repo_root.join("work/bin/kissat"),
             cadical: repo_root.join("work/bin/cadical"),
             drat_trim: repo_root.join("work/bin/drat-trim"),
-            lrat_check: repo_root.join("work/bin/lrat-check"),
+            lrat_check: {
+                let strict = repo_root.join("work/bin/lrat-check-frontier");
+                if strict.exists() {
+                    strict
+                } else {
+                    repo_root.join("work/bin/lrat-check")
+                }
+            },
             march_cu: repo_root.join("work/bin/march_cu"),
             zstd,
         }

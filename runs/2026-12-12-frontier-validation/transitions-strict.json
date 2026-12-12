@@ -1,0 +1,19 @@
+{
+  "binary": "a720b4bd6fe88568340517220e698a7edf38a7aa04754c524fbd9f90eed9e347",
+  "targets": {
+    "ss2_f2_r4": {
+      "branches": 9,
+      "status": "UNSAT_LRAT",
+      "verified": 81,
+      "splits": 9,
+      "replayed": 2
+    },
+    "ss2_f3_r4": {
+      "branches": 12,
+      "status": "UNSAT_LRAT",
+      "verified": 122,
+      "splits": 12,
+      "replayed": 2
+    }
+  }
+}
