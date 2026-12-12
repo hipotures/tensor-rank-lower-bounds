@@ -1,6 +1,6 @@
 # Experimental frontier optimization series: validation and deployment gates
 
-Status: **UNVALIDATED / OPT-IN**. The series has been committed to main for subsequent review. No Rust build, Python test run, solver benchmark, dashboard build, or live campaign migration was performed by the author. All behavior-changing options are off by default. Existing processes and proof data have not been modified. Baseline: `5dd2907994c39ab3a1e0de47a2c9c3341bc0353a`.
+**Reviewed 2026-12-12.** See the [gate results, per-target decisions and guarded resume commands](../runs/2026-12-12-frontier-validation/report.md). RUN022 still needs preflight on its own host. Several options failed to demonstrate sufficient benefit and remain disabled. The original series arrived untested and opt-in. Baseline `5dd2907994c39ab3a1e0de47a2c9c3341bc0353a`.
 
 ## Independent changes and activation
 
@@ -19,8 +19,8 @@ Status: **UNVALIDATED / OPT-IN**. The series has been committed to main for subs
 | Actual-child end-to-end recube cost | `b9d313b` | `--actual-recube-cost` |
 | Bounded generic profile enumeration / automatic fallback | `f128c01` | `--contraction-tight auto` |
 | Fresh controller learning | `6f4f62e` | `--fresh-controller` |
-| Exclusive boosted proof permit | See history: Limit exceptional raw proof headroom | Same proof-cap option |
-| Second bounded timeout tier | See history: Allow a second bounded timeout tier | Same timeout option |
+| Exclusive boosted proof permit | `8409bc5` | Same proof-cap option |
+| Second bounded timeout tier | `60b8b9b` | Same timeout option |
 | Dashboard closure chart | `e72a5c0` | Rebuild dashboard; no schema migration |
 
 The original KG3 flag and encoding remain supported. When both contraction flags are present, legacy `--kg3-tight` takes precedence for its eligible leaves. All other ordinary F2 leaves use the requested generic encoding. F3 and refutation nodes retain baseline CNF. The old symbolic ID is `f2-contraction-tight-v1`; auto has a distinct replay ABI, `f2-contraction-auto-v1`. The latter uses actual dimensions, rank, mode permutation, branch fixed-column metadata and deterministic budgets to choose enumeration or symbolic fallback. Do not change a versioned encoding's clause order, variable allocation, selection limits, or mathematical constraints without a new ID and a retained replay path.
