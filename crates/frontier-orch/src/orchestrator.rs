@@ -588,6 +588,7 @@ pub struct RunConfig {
     pub retain_all_lrat: bool,
     pub archive_coverage_only: bool,
     pub adaptive_binary_recube: bool,
+    pub no_timeout_shortening: bool,
     pub adaptive_timeout_max: Option<f64>,
     pub adaptive_raw_lrat_max_gb: Option<f64>,
     pub retry_hard_timeouts: bool,
@@ -2037,6 +2038,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
     });
     controller.adaptive_timeout_max = cfg.adaptive_timeout_max;
     controller.adaptive_binary_recube = cfg.adaptive_binary_recube;
+    controller.no_timeout_shortening = cfg.no_timeout_shortening;
     controller.explore_cpu_pct = cfg.explore_cpu_pct;
     controller.horizon_ml = cfg.horizon_ml;
     controller.actual_recube_cost = cfg.actual_recube_cost;

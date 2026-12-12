@@ -278,6 +278,10 @@ enum Commands {
         /// Experimental binary recubing under sustained frontier growth (auto depth only).
         #[arg(long)]
         adaptive_binary_recube: bool,
+        /// Disable prediction-based timeout halving and skipping of ordinary attempts.
+        /// Specialist handoffs, exploration budgets and proof caps remain in effect.
+        #[arg(long)]
+        no_timeout_shortening: bool,
         /// Experimental maximum extended solver budget in seconds under sustained frontier growth.
         #[arg(long, value_parser = seconds)]
         adaptive_timeout_max: Option<f64>,
@@ -477,6 +481,7 @@ fn main() {
             retain_all_lrat,
             archive_coverage_only,
             adaptive_binary_recube,
+            no_timeout_shortening,
             adaptive_timeout_max,
             adaptive_raw_lrat_max_gb,
             retry_hard_timeouts,
@@ -562,6 +567,7 @@ fn main() {
                     retain_all_lrat,
                     archive_coverage_only,
                     adaptive_binary_recube,
+                    no_timeout_shortening,
                     adaptive_timeout_max,
                     adaptive_raw_lrat_max_gb,
                     retry_hard_timeouts,
@@ -1194,6 +1200,7 @@ mod tests {
             retain_all_lrat: false,
             archive_coverage_only: false,
             adaptive_binary_recube: false,
+            no_timeout_shortening: false,
             adaptive_timeout_max: None,
             adaptive_raw_lrat_max_gb: None,
             retry_hard_timeouts: false,

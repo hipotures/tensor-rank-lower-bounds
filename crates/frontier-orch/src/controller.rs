@@ -1255,6 +1255,7 @@ pub struct AdaptiveController {
     pub enable_bcp0: bool,
     pub adaptive_timeout_max: Option<f64>,
     pub adaptive_binary_recube: bool,
+    pub no_timeout_shortening: bool,
     pub explore_cpu_pct: Option<f64>,
     pub horizon_ml: bool,
     pub actual_recube_cost: bool,
@@ -1276,6 +1277,7 @@ impl AdaptiveController {
             enable_bcp0: true,
             adaptive_timeout_max: None,
             adaptive_binary_recube: false,
+            no_timeout_shortening: false,
             explore_cpu_pct: None,
             horizon_ml: false,
             actual_recube_cost: false,
@@ -1905,13 +1907,18 @@ impl AdaptiveController {
             growth.extension(base_to, self.adaptive_timeout_max, calibrated, p_timeout)
         {
             extra
-        } else if tail_calibrated && total_timeouts >= 15 && p_timeout >= 0.55 {
+        } else if !self.no_timeout_shortening
+            && tail_calibrated
+            && total_timeouts >= 15
+            && p_timeout >= 0.55
+        {
             (base_to * 0.5).max(120.0).min(base_to)
         } else {
             base_to
         };
 
-        let early_recube = tail_calibrated
+        let early_recube = !self.no_timeout_shortening
+            && tail_calibrated
             && !bcp_conflict
             && total_timeouts >= 25
             && p_timeout >= 0.80
@@ -2892,6 +2899,20 @@ mod hold_and_shadow_tests {
         growing(&mut ctl, 8);
         ctl.ensure_target("test_f2", 2).recube_validated = false;
         assert_eq!(decide(&mut ctl, 200).timeout_sec, 460.);
+
+        ctl.ensure_target("test_f2", 2).total_timeouts = 30;
+        assert_eq!(decide(&mut ctl, 200).timeout_sec, 230.);
+        ctl.no_timeout_shortening = true;
+        assert_eq!(decide(&mut ctl, 200).timeout_sec, 460.);
+        ctl.ensure_target("test_f2", 2).recube_validated = true;
+        assert_eq!(decide(&mut ctl, 200).timeout_sec, 920.);
+        ctl.adaptive_timeout_max = None;
+        growing(&mut ctl, 2);
+        let full = decide(&mut ctl, 200);
+        assert!(!full.early_recube);
+        assert_eq!(full.timeout_sec, 460.);
+        ctl.no_timeout_shortening = false;
+        assert!(decide(&mut ctl, 200).early_recube);
     }
 
     #[test]
