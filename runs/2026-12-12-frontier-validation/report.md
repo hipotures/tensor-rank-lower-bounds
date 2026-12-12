@@ -1,6 +1,6 @@
 # Frontier validation on 12 December 2026
 
-**Continue RUN023 alone on gpu-new. Leave RUN022 stopped.** The review compared the series through `bcf35de` against `5dd2907`. All solver experiments used separate directories. Experimental policies without convincing target-specific benefits remain off.
+**Continue RUN023 alone on gpu-new. Leave RUN022 stopped.** See the [14:04 UTC checkpoint and latest deployment tests](tail.md) for updated settings. The review compared the series through `bcf35de` against `5dd2907`. All solver experiments used separate directories. Experimental policies without convincing target-specific benefits remain off.
 
 ## Stopped campaigns and results
 
@@ -42,7 +42,7 @@ cargo build --release --locked --manifest-path crates/frontier-orch/Cargo.toml &
 bash tools/resume_frontier.sh 023 --start
 ```
 
-Keep `--kg3-tight` and existing controller learning, 16 shared CPU slots and up to 4 simultaneous verifiers. KT4 m1 already has a SAT witness. Both commands keep auto recubing, 460 s wall timeout, 3.6 GiB raw cap, 600 s trim timeout, 30 s status and a seven-day foreground budget. The script prints the full command. Follow the run's `orchestrator.log` from another terminal.
+Keep `--kg3-tight` and existing controller learning, 16 shared CPU slots and up to 3 simultaneous verifiers. RUN023 now uses adaptive binary recubing under growth. KT4 m1 already has a SAT witness. Both commands keep auto recubing, 460 s wall timeout, 3.6 GiB raw cap, 600 s trim timeout, 30 s status and a seven-day foreground budget. The script prints the full command. Follow the run's `orchestrator.log` from another terminal.
 
 ### RUN022 fallback only if RUN023 is retired
 
@@ -133,7 +133,7 @@ The [initial tight trial](tight-prior.json) exposed a specialist handoff exceedi
 | Fixed binary | 95 | 1,288 | 1,342 |
 | Adaptive timeout | 96 | 781 | 828 |
 
-The one-generation limit and one-second budget censor many children. Binary splitting is promising in this regime. There is insufficient evidence to change production recubing at 460 seconds. Effective parallelism was 11.65 for the depth-five panel, 10.64 before the handoff correction and 12.24 after it.
+The one-generation limit and one-second budget censor many children. Binary splitting is promising in this regime. This panel alone did not establish a production benefit at 460 seconds. See the [subsequent provisional decision](tail.md). Effective parallelism was 11.65 for the depth-five panel, 10.64 before the handoff correction and 12.24 after it.
 
 Additional fixes cover shadow recommendations without changing dispatch (`3e32842`), dispatch tests of 460/690/920 second decisions (`0334614`), offline signed units and nonminimal replay (`5256ee6`), and hashing the actual selected checker at restart (`df09100`).
 

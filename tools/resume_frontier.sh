@@ -13,9 +13,9 @@ case "${1:-}" in
   023)
     run=runs/2026-12-10-run023-kg3-kt4
     targets=kg3_f2_r13_m1,kt4_d1_f2_r12_m1
-    # Four concurrent verifiers leave room for 16 CPU jobs on the tested volumes.
-    verify=4
-    encoding=(--kg3-tight)
+    # Reserve conversion space for three verifiers to fit 16 jobs on the current volumes.
+    verify=3
+    encoding=(--kg3-tight --adaptive-binary-recube)
     ;;
   *) echo 'Usage: bash tools/resume_frontier.sh 022|023 [--start]' >&2; exit 2 ;;
 esac
