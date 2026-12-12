@@ -2,16 +2,27 @@
 
 The optional Rust producer follows [protocol v1](https://github.com/hipotures/machina-visualis/tree/61aa7c7509fd3235bcbe42fafb29cc3273c8a86c/protocol).
 Use the same private absolute spool directory as the source daemon.
-For local collection without a daemon, the following commands build and resume Run 023.
+When the host already runs the Machina Visualis systemd user service, reuse
+its configured spool. From the repository root, build and resume Run 023 with
+the commands below. The last command starts computation.
 
 ```bash
 cargo build --release --locked --manifest-path crates/frontier-orch/Cargo.toml
-install -d -m 700 "$HOME/.local/state/frontier-mv"
-MV_SPOOL="$HOME/.local/state/frontier-mv" bash tools/resume_frontier.sh 023 --start
+config="${XDG_CONFIG_HOME:-$HOME/.config}/machina-visualis/source.env"
+(
+  set -e
+  spool=$(sed -n 's/^MV_SPOOL=//p' "$config")
+  [[ "$spool" = /* && -d "$spool" && -w "$spool" ]] || {
+    echo "Missing or unwritable Machina Visualis spool" >&2
+    exit 1
+  }
+  MV_SPOOL="$spool" bash tools/resume_frontier.sh 023 --start
+)
 ```
 
 Omit MV_SPOOL to disable. The producer uses no network or credentials.
-Run mv-source separately and register it once with the central service.
+Register the running source once with the central service. Reuse it for future
+experiments. To set up a new host, see the Machina Visualis source documentation.
 Keep the source token out of the solver environment. Monitor free space during outages.
 The source alone removes acknowledged files.
 
