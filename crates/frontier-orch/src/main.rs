@@ -880,6 +880,19 @@ mod tests {
         assert!(kv.ok);
         assert_eq!(kv.raw_lrat_sha256.len(), 64);
 
+        let dest = tmp.join("proof.lrat.zst");
+        let archive = |paths: &ToolPaths| {
+            verify_and_compress_lrat(paths, &cnf, &klrat, Some(&dest), true, 30.0, dl, &dummy, &dummy)
+        };
+        let mut broken = tools.clone();
+        broken.zstd = tmp.join("no-such-compressor");
+        assert_eq!(archive(&broken).status, "PROOF_STORAGE_FAILED");
+        assert!(archive(&tools).ok);
+        assert!(archive(&tools).ok, "same proof can be safely republished");
+        fs::write(&dest, "previous archive").unwrap();
+        assert!(!archive(&tools).ok);
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "previous archive");
+
         let clrat = tmp.join("c.lrat");
         let cr = run_solver_monitored(
             &tools,

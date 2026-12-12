@@ -1681,7 +1681,7 @@ fn verify_worker_loop(
                 benign_stop = Some(bs);
             } else {
                 errln!("[VERIFY_ERR] {} {} detail={:?}", vj.spec.branch_tag, ver.status, ver.detail);
-                need_fallback = vj.decision.solver == SolverKind::Kissat;
+                need_fallback = vj.decision.solver == SolverKind::Kissat && ver.status != "PROOF_STORAGE_FAILED";
             }
         }
         // Never start a fallback re-solve once the run is stopping.

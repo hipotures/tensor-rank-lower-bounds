@@ -814,7 +814,7 @@ pub fn verify_and_compress_lrat(
             if let Some(parent) = dest.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let tmp_zst = dest.with_extension("lrat.zst.tmp");
+            let tmp_zst = dest.with_extension(format!("{:016x}.tmp", rand::random::<u64>()));
             let tz = Instant::now();
             let mut zcmd = Command::new(&tools.zstd);
             zcmd.arg("-3")
@@ -834,23 +834,49 @@ pub fn verify_and_compress_lrat(
                 zst_sec = if z_ru > 0.0 { z_ru } else { tz.elapsed().as_secs_f64() };
                 z_ok = z_stop.is_none() && z_rc == Some(0);
             }
-            if z_ok && fs::rename(&tmp_zst, dest).is_ok() {
-                zst_bytes = fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
-                zst_sha = sha256_file(dest).unwrap_or_default();
-                zst_rel = dest
-                    .strip_prefix(&tools.repo_root)
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|_| dest.display().to_string());
-            } else {
-                let _ = fs::remove_file(&tmp_zst);
+            // Publish without replacing a proof from a previous session.
+            // A crash between publishing and logging may leave an identical archive.
+            if z_ok {
+                let publish = || -> std::io::Result<(u64, String)> {
+                    let file = File::open(&tmp_zst)?;
+                    let bytes = file.metadata()?.len();
+                    if bytes == 0 {
+                        return Err(std::io::Error::other("empty compressed proof"));
+                    }
+                    let digest = sha256_file(&tmp_zst)?;
+                    file.sync_all()?;
+                    if let Err(e) = fs::hard_link(&tmp_zst, dest) {
+                        if e.kind() != std::io::ErrorKind::AlreadyExists
+                            || sha256_file(dest)? != digest
+                        {
+                            return Err(e);
+                        }
+                    }
+                    if let Some(parent) = dest.parent() {
+                        File::open(parent)?.sync_all()?;
+                    }
+                    Ok((bytes, digest))
+                };
+                match publish() {
+                    Ok((bytes, digest)) => {
+                        zst_bytes = bytes;
+                        zst_sha = digest;
+                        zst_rel = dest.strip_prefix(&tools.repo_root).unwrap_or(dest)
+                            .display().to_string();
+                    }
+                    Err(e) => errln!("[ARCHIVE_ERR] {}: {}", dest.display(), e),
+                }
             }
+            let _ = fs::remove_file(&tmp_zst);
         }
     }
 
+    let ok = raw_bytes > 0 && raw_sha.len() == 64
+        && (!archive_lrat || (zst_bytes > 0 && zst_sha.len() == 64 && !zst_rel.is_empty()));
     ProofVerifyResult {
-        ok: true,
-        status: "VERIFIED".to_string(),
-        detail: String::new(),
+        ok,
+        status: if ok { "VERIFIED" } else { "PROOF_STORAGE_FAILED" }.to_string(),
+        detail: if ok { String::new() } else { format!("Cannot hash or retain proof {:?}", dest_zst_path) },
         drat_trim_sec: 0.0,
         lrat_check_sec: chk_sec,
         zstd_sec: zst_sec,
