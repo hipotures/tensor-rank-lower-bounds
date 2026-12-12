@@ -21,6 +21,7 @@ mod cnf;
 mod closure;
 mod controller;
 mod features;
+mod fixtures;
 mod horizon;
 mod ml;
 mod offline;
@@ -260,6 +261,18 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         controller_log_decisions: bool,
     },
+    /// Emit an offline matrix of production leaf CNFs with per-row resource measurements.
+    EmitFixtures {
+        #[arg(long)]
+        cases: PathBuf,
+        #[arg(long)]
+        specs_cache_dir: PathBuf,
+        #[arg(long)]
+        base_cache_dir: PathBuf,
+        /// New output directory for numbered CNFs and metrics.json.
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Verify byte-for-byte DIMACS equality against Python encoder
     WriteLeafCnf {
         #[arg(long)]
@@ -472,6 +485,8 @@ fn main() {
                 orchestrator::run_orchestrator(cfg)
             }
         },
+        Commands::EmitFixtures { cases, specs_cache_dir, base_cache_dir, out } =>
+            fixtures::emit(&repo_root, &cases, specs_cache_dir, base_cache_dir, &out),
         Commands::WriteLeafCnf {
             target_id,
             branch_id,

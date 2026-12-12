@@ -1121,26 +1121,8 @@ fn solve_worker_loop(
         let mut proof_path = job.proof_stem.with_extension(proof_ext);
         let lrat_path = job.proof_stem.with_extension("lrat");
 
-        let ref_extra: Vec<Vec<i32>> = if job.spec.is_refutation {
-            job.spec
-                .refute_cubes
-                .iter()
-                .map(|c| c.iter().map(|&l| -l).collect())
-                .collect()
-        } else {
-            Vec::new()
-        };
-
         let encoding = leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto);
-        let written = match encoding {
-            Some(KG3_ENCODING) => templates.as_ref()
-                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "Missing KG3 templates"))
-                .and_then(|t| t.write_leaf(&bd, &cnf_path, &job.spec.cube_lits)),
-            Some(id @ (SYMBOLIC_ENCODING | AUTO_ENCODING)) => cache.symbolic_contraction(&bd, id)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
-                .and_then(|t| t.write_leaf(&bd, &cnf_path, &job.spec.cube_lits)),
-            _ => bd.write_leaf_cnf(&cnf_path, &job.spec.cube_lits, &ref_extra),
-        };
+        let written = cache.write_job(&bd, &job.spec, encoding, templates.as_deref(), &cnf_path);
         let (n_vars, _) = match written {
             Ok(x) => x,
             Err(e) => {

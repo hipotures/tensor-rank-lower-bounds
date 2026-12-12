@@ -850,6 +850,20 @@ impl BaseBranchData {
         let body_bytes = fs::read(body_path)
             .map_err(|e| format!("Failed reading {}: {}", body_path.display(), e))?;
 
+        // Reject corrupt tokens before the fast unchecked BCP parser.
+        if meta.n_vars > i32::MAX as usize || body_bytes.split(|&x| x == b'\n')
+            .filter(|line| !line.is_empty()).count() != meta.n_base_clauses {
+            return Err(format!("Invalid cache dimensions for {}", body_path.display()));
+        }
+        let text = std::str::from_utf8(&body_bytes).map_err(|e| e.to_string())?;
+        for line in text.lines() {
+            let Some(lits) = line.strip_suffix(" 0") else { return Err("Missing DIMACS terminator".into()); };
+            if lits.split_ascii_whitespace().any(|token| {
+                token.starts_with('+') || !matches!(token.parse::<i32>(), Ok(lit) if lit != 0 && lit.unsigned_abs() as usize <= meta.n_vars)
+            }) {
+                return Err("Invalid base DIMACS literal".into());
+            }
+        }
         let mut var_info = vec![VarInfo::default(); meta.n_vars + 1];
         let [p_lo, p_hi] = meta.layout.p_range;
         if p_lo > 0 && p_hi >= p_lo {
@@ -1008,7 +1022,7 @@ pub fn leaf_encoding(
 ) -> Option<&'static str> {
     if spec.is_refutation {
         None
-    } else if legacy_kg3 && tight_leaf(spec) {
+    } else if q == 2 && legacy_kg3 && tight_leaf(spec) {
         Some(KG3_ENCODING)
     } else if symbolic && q == 2 {
         Some(if auto { AUTO_ENCODING } else { SYMBOLIC_ENCODING })
@@ -1051,6 +1065,30 @@ impl BaseCnfCache {
             base_cache_dir,
             loaded: Mutex::new(HashMap::new()),
             symbolic: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Single production writer for both the orchestrator and offline audits.
+    pub fn write_job(&self, base: &BaseBranchData, spec: &LeafSpec, encoding: Option<&str>,
+                     templates: Option<&Kg3Templates>, path: &Path) -> std::io::Result<(usize, usize)> {
+        if spec.cube_lits.iter().chain(spec.refute_cubes.iter().flatten())
+            .any(|lit| *lit == 0 || lit.unsigned_abs() as usize > base.meta.n_vars) {
+            return Err(std::io::Error::other("Cube outside base CNF variable space"));
+        }
+        match encoding {
+            Some(KG3_ENCODING) if tight_leaf(spec) => templates
+                .ok_or_else(|| std::io::Error::other("Missing KG3 templates"))?
+                .write_leaf(base, path, &spec.cube_lits),
+            Some(id @ (SYMBOLIC_ENCODING | AUTO_ENCODING)) if !spec.is_refutation =>
+                self.symbolic_contraction(base, id).map_err(std::io::Error::other)?
+                    .write_leaf(base, path, &spec.cube_lits),
+            Some(_) => Err(std::io::Error::other("Unsupported leaf encoding")),
+            None => {
+                let extra: Vec<Vec<i32>> = if spec.is_refutation {
+                    spec.refute_cubes.iter().map(|c| c.iter().map(|l| -l).collect()).collect()
+                } else { Vec::new() };
+                base.write_leaf_cnf(path, &spec.cube_lits, &extra)
+            }
         }
     }
 
@@ -1185,11 +1223,11 @@ impl BaseCnfCache {
         assume_minimal: bool,
     ) -> Result<Arc<BaseBranchData>, String> {
         let key = (target_id.to_string(), branch_id, assume_minimal);
-        {
-            let guard = self.loaded.lock().unwrap();
-            if let Some(d) = guard.get(&key) {
-                return Ok(Arc::clone(d));
-            }
+        // Serialize the cold export, not just insertion. Two writers for the
+        // same metadata file would otherwise race on its temporary name.
+        let mut guard = self.loaded.lock().map_err(|e| e.to_string())?;
+        if let Some(d) = guard.get(&key) {
+            return Ok(Arc::clone(d));
         }
         let am = if assume_minimal { 1 } else { 0 };
         let stem = format!("{}_b{:03}_m{}", target_id, branch_id, am);
@@ -1223,8 +1261,58 @@ impl BaseCnfCache {
             }
         }
         let data = Arc::new(BaseBranchData::load_from_files(&body_path, &meta_path)?);
-        let mut guard = self.loaded.lock().unwrap();
+        if data.meta.target_id != target_id || data.meta.branch_id != branch_id
+            || data.meta.assume_minimal != assume_minimal {
+            return Err(format!("Wrong base cache key for {stem}"));
+        }
         guard.insert(key, Arc::clone(&data));
         Ok(data)
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    #[test]
+    fn concurrent_export_and_template_keys() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        let private = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
+        let cache = BaseCnfCache::new(root.to_owned(), private.0.join("specs"), private.0.join("base"));
+        let tid = "ss2_f2_r6";
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..8).map(|_| scope.spawn(|| {
+                let base = cache.get(tid, 0, true).unwrap();
+                let template = cache.symbolic_contraction(&base, SYMBOLIC_ENCODING).unwrap();
+                (base, template)
+            })).collect();
+            let results: Vec<_> = jobs.into_iter().map(|j| j.join().unwrap()).collect();
+            let (base, template) = &results[0];
+            for (b, t) in &results[1..] {
+                assert!(Arc::ptr_eq(b, base) && Arc::ptr_eq(t, template));
+            }
+            let nonminimal = cache.get(tid, 0, false).unwrap();
+            let other = cache.get(tid, 1, true).unwrap();
+            for alternative in [
+                cache.symbolic_contraction(base, AUTO_ENCODING).unwrap(),
+                cache.symbolic_contraction(&nonminimal, SYMBOLIC_ENCODING).unwrap(),
+                cache.symbolic_contraction(&other, SYMBOLIC_ENCODING).unwrap(),
+            ] {
+                assert!(!Arc::ptr_eq(template, &alternative));
+            }
+        });
+    }
+
+    #[test]
+    fn fallback_and_precedence() {
+        let mut spec: LeafSpec = serde_json::from_value(serde_json::json!({
+            "target_id":KG3_TARGET,"branch_id":0,"branch_tag":"a"
+        })).unwrap();
+        assert_eq!(leaf_encoding(&spec, 2, false, false, false), None);
+        assert_eq!(leaf_encoding(&spec, 2, true, true, true), Some(KG3_ENCODING));
+        assert_eq!(leaf_encoding(&spec, 3, false, true, true), None);
+        spec.assume_minimal = false;
+        assert_eq!(leaf_encoding(&spec, 2, true, true, false), Some(SYMBOLIC_ENCODING));
+        spec.is_refutation = true;
+        assert_eq!(leaf_encoding(&spec, 2, true, true, true), None);
     }
 }
