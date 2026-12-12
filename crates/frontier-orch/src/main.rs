@@ -655,6 +655,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn sibling_counts_use_only_completed_jobs_at_dispatch() {
+        let data = make_dummy_branch();
+        let mut history = crate::features::CausalHistoryTracker::default();
+        let ctx = crate::features::ParentContext {
+            parent_tag: "p".into(),
+            parent_n_cubes: 2,
+            ..Default::default()
+        };
+        let extract = |h: &crate::features::CausalHistoryTracker| {
+            h.extract_features(&data, 0, "p_R1_c001", 1, &[1], &ctx, false)
+                .0
+        };
+        let first = extract(&history);
+        history.record_completion("other", 0, 1, 1., false);
+        assert_eq!(extract(&history)[10], 0.);
+        history.record_completion("p", 0, 1, 9., true);
+        let after = extract(&history);
+        assert_eq!(first[10], 0.);
+        assert_eq!(after[10], 1.);
+        assert_eq!(after[11], 10_f64.ln());
+        assert_eq!(after[13], 1.);
+    }
+
     fn default_test_ctrl_opts(mode: ControllerMode) -> ControllerOptions {
         ControllerOptions {
             mode,

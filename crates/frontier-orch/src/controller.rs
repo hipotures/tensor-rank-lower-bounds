@@ -706,6 +706,36 @@ impl TargetControllerState {
         tot_children as f64 / self.recent_recube_flags.len() as f64
     }
 
+    fn horizon_choice(&self, incumbent: ArmConfig, expected: f64, features: &[f64]) -> ArmConfig {
+        if self.q == 2 && incumbent.solver == SolverKind::Cadical {
+            return incumbent;
+        }
+        let horizon = if expected <= 30. {
+            60
+        } else if expected <= 120. {
+            120
+        } else {
+            240
+        };
+        let Some(base_p) = self.horizon.predict(&incumbent.arm_id, horizon, features) else {
+            return incumbent;
+        };
+        let mut best_p = base_p;
+        let mut best = incumbent;
+        for arm in self.active_arms() {
+            if arm.solver != best.solver {
+                continue;
+            }
+            if let Some(p) = self.horizon.predict(&arm.arm_id, horizon, features) {
+                if p > base_p + 0.10 && p > best_p {
+                    best = arm.clone();
+                    best_p = p;
+                }
+            }
+        }
+        best
+    }
+
     fn active_arms(&self) -> Vec<&ArmConfig> {
         self.arms
             .iter()
@@ -1842,31 +1872,8 @@ impl AdaptiveController {
         // Compare probabilities at one fixed CPU horizon, never across different
         // solver backends or through an uncalibrated model. Legacy guardrails
         // remain authoritative. F2 CaDiCaL specialist routing is unchanged.
-        if self.horizon_ml
-            && self.opts.mode == ControllerMode::Active
-            && !(q == 2 && chosen_arm.solver == SolverKind::Cadical)
-        {
-            let horizon = if expected_cpu_sec <= 30.0 {
-                60
-            } else if expected_cpu_sec <= 120.0 {
-                120
-            } else {
-                240
-            };
-            if let Some(base_p) = ts.horizon.predict(&chosen_arm.arm_id, horizon, &features) {
-                let mut best_p = base_p;
-                for arm in ts.active_arms() {
-                    if arm.solver != chosen_arm.solver {
-                        continue;
-                    }
-                    if let Some(p) = ts.horizon.predict(&arm.arm_id, horizon, &features) {
-                        if p > base_p + 0.10 && p > best_p {
-                            chosen_arm = arm.clone();
-                            best_p = p;
-                        }
-                    }
-                }
-            }
+        if self.horizon_ml && self.opts.mode == ControllerMode::Active {
+            chosen_arm = ts.horizon_choice(chosen_arm, expected_cpu_sec, &features);
         }
 
         let total_timeouts = ts.total_timeouts;
@@ -3103,4 +3110,49 @@ fn calibrated_extension_and_depth_gates() {
         assert_eq!(ext(v, 0.9), None);
         assert!(!v.binary(RecubeDepthPolicy::Auto, 100));
     }
+}
+
+#[test]
+fn horizon_requires_eligible_comparable_arms_and_no_specialist_override() {
+    let mut ts = TargetControllerState::new(2, None);
+    let anchor = ts.arms[0].clone();
+    let alt = ts.arms[1].clone();
+    let specialist = ts
+        .arms
+        .iter()
+        .find(|a| a.solver == SolverKind::Cadical)
+        .unwrap()
+        .clone();
+    let mut x = [0.; N_TOTAL_FEATURES];
+    x[0] = 1.;
+    let train = |ts: &mut TargetControllerState, arm: &ArmConfig, invert: bool| {
+        for i in 0..200 {
+            let mut features = [0.; N_TOTAL_FEATURES];
+            features[0] = (i % 2) as f64;
+            let fast = (i % 2 == 1) ^ invert;
+            ts.horizon.observe(
+                &arm.arm_id,
+                format!("parent{i}"),
+                features,
+                if fast { 5. } else { 480. },
+                true,
+            );
+        }
+        ts.horizon.refit();
+    };
+    let choose =
+        |ts: &TargetControllerState, arm: &ArmConfig| ts.horizon_choice(arm.clone(), 5., &x).arm_id;
+    train(&mut ts, &specialist, false);
+    train(&mut ts, &alt, false);
+    assert_eq!(choose(&ts, &anchor), anchor.arm_id);
+    train(&mut ts, &anchor, true);
+    assert_eq!(choose(&ts, &anchor), alt.arm_id);
+    assert_eq!(choose(&ts, &specialist), specialist.arm_id);
+    ts.arm_stats.get_mut(&alt.arm_id).unwrap().demoted = true;
+    assert_eq!(choose(&ts, &anchor), anchor.arm_id);
+    assert_eq!(
+        ts.horizon_choice(anchor.clone(), 5., &[0.; N_TOTAL_FEATURES])
+            .arm_id,
+        anchor.arm_id
+    );
 }
