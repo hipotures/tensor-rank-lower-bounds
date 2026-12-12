@@ -46,7 +46,7 @@ def summarize(path, panel):
                     cpu=cpu, cold_template_plus_first_write_cpu=overhead,
                     weight=weight, rate=weight*3600/cpu['total'],
                     rate_with_cold=weight*3600/(cpu['total']+overhead),
-                    timeout_rate=outcomes['timeout']/len(arm),
+                    timeout_rate=(outcomes['timeout']+outcomes['solve_wall'])/len(arm),
                     generation_bytes=stats(r['generation']['bytes'] for r in arm),
                     generation_cpu=stats(r['generation']['cpu_sec'] for r in arm))
             for stage in ('solve','trim','check','compress','hash','witness'):
