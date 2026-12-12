@@ -718,6 +718,9 @@ impl Bcp0Engine {
         factor_vars: &[usize],
         depth: usize,
     ) -> Option<Vec<Vec<i32>>> {
+        if depth == 1 {
+            return self.factor_lookahead_cubes(parent_lits, factor_vars, 1);
+        }
         if self.base_conflict || factor_vars.is_empty() {
             return None;
         }

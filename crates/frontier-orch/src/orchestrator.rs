@@ -802,25 +802,23 @@ fn execute_recube_inline(
     let ref_cnf_path = cfg.tmp_dir.join(format!("{}_ref.cnf", pid_tag));
     let ref_lrat_path = job.proof_stem.with_extension("lrat");
 
+    let failed = |status: &str, cpu_sec| {
+        let _ = fs::remove_file(cnf_path);
+        let _ = fs::remove_file(&ref_cnf_path);
+        let _ = fs::remove_file(&cubes_path);
+        CompletedEvent::NonTerminal {
+            job_id: job.job_id, spec: job.spec.clone(), q: job.q,
+            decision: job.decision.clone(), features: job.features,
+            status: status.into(), conflicts, cpu_sec, fallback_triggered: false,
+            paired_base_cpu: None, paired_base_arm: None, handoff: None,
+        }
+    };
     // A selector belongs only to its leaf. March and the split proof must use
     // the original variable space so children remain valid across restarts.
     if leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto).is_some() {
         if let Err(e) = bd.write_leaf_cnf(cnf_path, &job.spec.cube_lits, &[]) {
             errln!("[WRITE_ERR] {}: {}", job.spec.branch_tag, e);
-            return CompletedEvent::NonTerminal {
-                job_id: job.job_id,
-                spec: job.spec.clone(),
-                q: job.q,
-                decision: job.decision.clone(),
-                features: job.features,
-                status: "WRITE_ERR".into(),
-                conflicts,
-                cpu_sec: solve_cpu,
-                fallback_triggered: true,
-                paired_base_cpu: None,
-                paired_base_arm: None,
-                handoff: None,
-            };
+            return failed("WRITE_ERR", solve_cpu);
         }
     }
     let (cubes, cuber_label, used_fallback, mc_sec) = select_recube_cubes(
@@ -834,15 +832,23 @@ fn execute_recube_inline(
         &cubes_path,
     );
 
+    if !crate::recovery::valid_cubes(&cubes, bd.meta.n_vars) {
+        errln!("[INVALID_SPLIT] {}: keeping parent unresolved", job.spec.branch_tag);
+        return failed("INVALID_SPLIT", solve_cpu + mc_sec);
+    }
     let next_lvl = job.spec.rec_level + 1;
     let ref_tag = format!("{}_R{}_ref", job.spec.branch_tag, next_lvl);
     let ref_extra: Vec<Vec<i32>> = cubes
         .iter()
         .map(|c| c.iter().map(|&l| -l).collect())
         .collect();
-    let (n_vars_ref, _) = bd
-        .write_leaf_cnf(&ref_cnf_path, &job.spec.cube_lits, &ref_extra)
-        .unwrap_or((bd.meta.n_vars, 0));
+    let (n_vars_ref, _) = match bd.write_leaf_cnf(&ref_cnf_path, &job.spec.cube_lits, &ref_extra) {
+        Ok(info) => info,
+        Err(e) => {
+            errln!("[WRITE_ERR] {}: {}", ref_tag, e);
+            return failed("WRITE_ERR", solve_cpu + mc_sec);
+        }
+    };
 
     let ref_timeout = deadline
         .saturating_duration_since(Instant::now())
@@ -1507,8 +1513,11 @@ fn solve_worker_loop(
                         &global_stop,
                         max_raw_bytes,
                     );
-                    if let CompletedEvent::Recubed { ref mut handoff, .. } = ev {
-                        *handoff = handoff_info;
+                    match &mut ev {
+                        CompletedEvent::Recubed { handoff, .. }
+                        | CompletedEvent::NonTerminal { handoff, .. }
+                        | CompletedEvent::Sat { handoff, .. } => *handoff = handoff_info,
+                        CompletedEvent::Unsat { .. } => unreachable!(),
                     }
                     let _ = tx_done.send(ev);
                 } else {

@@ -2221,6 +2221,9 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         assert!(cubes.iter().all(|c| !c.is_empty() && c.len() <= 2));
         assert!(cubes.iter().flatten().all(|l| fvars.contains(&(l.unsigned_abs() as usize))));
         assert_cube_partition(&cubes);
+        let binary = eng.factor_lookahead_2ply_cubes(&[], &fvars, 1).unwrap();
+        assert_eq!(binary.len(), 2);
+        assert!(binary.iter().all(|c| c.len() == 1));
         let again = eng.factor_lookahead_2ply_cubes(&[], &fvars, 2).unwrap();
         assert_eq!(cubes, again, "deterministic");
 

@@ -37,15 +37,25 @@ pub fn valid_shape(e: &RecubeTreeEdge) -> bool {
             .iter()
             .all(|t| !t.is_empty() && *t != e.parent_tag && *t != e.ref_tag)
         && e.child_tags.iter().collect::<HashSet<_>>().len() == e.n_cubes
-        && e.cubes.iter().all(|c| {
-            !c.is_empty()
-                && c.iter().all(|&l| l != 0 && l != i32::MIN)
-                && c.iter()
-                    .map(|l| l.unsigned_abs())
-                    .collect::<HashSet<_>>()
-                    .len()
-                    == c.len()
-        })
+        && valid_cubes(&e.cubes, i32::MAX as usize)
+}
+
+pub fn valid_cubes(cubes: &[Vec<i32>], n_vars: usize) -> bool {
+    cubes.len() >= 2 && cubes.iter().all(|c| {
+        !c.is_empty()
+            && c.iter().all(|&l| l != 0 && l.unsigned_abs() as usize <= n_vars)
+            && c.iter().map(|l| l.unsigned_abs()).collect::<HashSet<_>>().len() == c.len()
+    })
+}
+
+#[test]
+fn no_empty_or_auxiliary_split() {
+    assert!(valid_cubes(&[vec![1], vec![-1]], 1));
+    assert!(!valid_cubes(&[], 2));
+    assert!(!valid_cubes(&[vec![1]], 2));
+    for cube in [vec![], vec![0], vec![i32::MIN], vec![-3], vec![1,-1]] {
+        assert!(!valid_cubes(&[vec![1], cube], 2));
+    }
 }
 
 pub fn reconcile(dir: &Path, tm: &mut TargetState) -> Result<HashSet<String>, String> {
