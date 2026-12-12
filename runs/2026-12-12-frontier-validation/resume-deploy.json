@@ -1,0 +1,80 @@
+[
+  {
+    "target": "ss3_f2_r11",
+    "checkpoint": "beb7e0ce105f2792e0125e01a055c44877f8bff02618aa10ef20dd55c39007ac",
+    "before": 6814,
+    "pending": 4812,
+    "skew": {
+      "parent": "ss3_f2_r11_b013_R1_c009_R2_c007_R3_c003_R4_c006_R5_c002_R6_c002_R7_c002",
+      "removed": 1
+    },
+    "binary": "f6d27d256c45230ad429eed1beab171eaf72eb3e65fa01d9700a8f0eb446de5f",
+    "crash_flags": [
+      "--archive-coverage-only",
+      "--max-lrat-archive-gb",
+      "0",
+      "--disk-min-gb",
+      "16",
+      "--closure-telemetry",
+      "--retry-hard-timeouts",
+      "--hard-timeout",
+      "460",
+      "--max-raw-lrat-gb",
+      "3.6",
+      "--drat-trim-timeout",
+      "600",
+      "--recube-depth",
+      "auto",
+      "--max-rec-level",
+      "24",
+      "--contraction-tight",
+      "symbolic",
+      "--fresh-controller"
+    ],
+    "after": 6814,
+    "final_pending": 4812,
+    "source_unchanged": true,
+    "termination": "STOPPED",
+    "archive_pressure": true,
+    "fresh": true,
+    "rehydrate": true
+  },
+  {
+    "target": "kg3_f2_r13_m1",
+    "checkpoint": "b076dc53895e56c2c39212c86722c4ad3f5c9f0fa3583be1bd058c492c9dcce3",
+    "before": 20443,
+    "pending": 2014,
+    "skew": {
+      "parent": "kg3_f2_r13_m1_b002_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c002_R8_c001",
+      "removed": 1
+    },
+    "binary": "f6d27d256c45230ad429eed1beab171eaf72eb3e65fa01d9700a8f0eb446de5f",
+    "crash_flags": [
+      "--archive-coverage-only",
+      "--max-lrat-archive-gb",
+      "0",
+      "--disk-min-gb",
+      "16",
+      "--closure-telemetry",
+      "--retry-hard-timeouts",
+      "--hard-timeout",
+      "460",
+      "--max-raw-lrat-gb",
+      "3.6",
+      "--drat-trim-timeout",
+      "600",
+      "--recube-depth",
+      "auto",
+      "--max-rec-level",
+      "24",
+      "--kg3-tight"
+    ],
+    "after": 20443,
+    "final_pending": 2014,
+    "source_unchanged": true,
+    "termination": "STOPPED",
+    "archive_pressure": true,
+    "fresh": true,
+    "rehydrate": true
+  }
+]

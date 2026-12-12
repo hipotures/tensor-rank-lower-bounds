@@ -89,7 +89,7 @@ def invoke(binary, root, flags, sig=None, budget=1):
                 proc.wait(timeout=60)
 
 
-def test_one(binary, source):
+def test_one(binary, source, deployment=False):
     src = {p.name:sha256_file(p) for p in source.iterdir() if p.is_file()}
     with tempfile.TemporaryDirectory(dir=REPO_ROOT/'work') as td:
         root = Path(td)
@@ -122,8 +122,23 @@ def test_one(binary, source):
         assert status['state']=='ARCHIVE_LIMIT' and marker.read_bytes()==b'protected'
         proof_state(run)
         flags = ['--retain-all-lrat','--max-lrat-archive-gb','0']
+        if deployment:
+            encoding={
+                'ss3_f2_r11':['--contraction-tight','symbolic','--fresh-controller'],
+                'kg3_f2_r13_m1':['--kg3-tight'],
+            }[tid]
+            flags=['--archive-coverage-only','--max-lrat-archive-gb','0','--disk-min-gb','16',
+                   '--closure-telemetry','--retry-hard-timeouts','--hard-timeout','460',
+                   '--max-raw-lrat-gb','3.6','--drat-trim-timeout','600','--recube-depth','auto',
+                   '--max-rec-level','24',*encoding]
+            record.update(binary=sha256_file(binary),crash_flags=flags)
         invoke(binary,root,flags,signal.SIGKILL)
-        status,_ = invoke(binary,root,flags,signal.SIGTERM)
+        status,log = invoke(binary,root,flags,signal.SIGTERM)
+        if deployment:
+            assert status['archive_coverage_only'] and status['max_lrat_archive_gb']==0
+            assert status['targets'][tid]['certified_closure']['available']
+            assert ('Fresh performance history' in log)==('--fresh-controller' in flags)
+            assert ('RESUME_REHYDRATE' in log)==('--fresh-controller' not in flags)
         assert status['state']=='STOPPED' and status['targets'][tid]['in_flight']==0
         final,_,new,_ = proof_state(run)
         assert all(new.get(k)==value for k,value in verified.items())
@@ -138,9 +153,10 @@ if __name__ == '__main__':
     p.add_argument('--binary',type=Path,required=True)
     p.add_argument('--source',type=Path,action='append',required=True)
     p.add_argument('--out',type=Path,required=True)
+    p.add_argument('--deployment',action='store_true',help='Use recommended encodings and retention at crash and recovery')
     a = p.parse_args()
     records = []
     for path in a.source:
-        records.append(test_one(a.binary.resolve(),path))
+        records.append(test_one(a.binary.resolve(),path,a.deployment))
         print(records[-1],flush=True)
     a.out.write_text(json.dumps(records,indent=2)+'\n')
