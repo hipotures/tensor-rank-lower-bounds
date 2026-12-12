@@ -163,21 +163,17 @@ impl Drop for ProofBoostPermit {
 fn job_proof_cap_bytes(
     cfg: &RunConfig,
     boost_slot: &Arc<AtomicBool>,
+    storage: &ProofStorage,
+    dir: &Path,
     eligible: bool,
 ) -> (u64, Option<ProofBoostPermit>) {
     let base = cfg.max_raw_lrat_gb;
     let base_bytes = (base * 1073741824.0) as u64;
-    if cfg.adaptive_raw_lrat_max_gb.is_none() || !eligible {
+    if base_bytes == 0 || cfg.adaptive_raw_lrat_max_gb.is_none() || !eligible {
         return (base_bytes, None);
     }
-    // Unlike the dashboard's free_gb helper, unknown capacity must not grant headroom.
-    let scratch = std::ffi::CString::new(cfg.tmp_dir.to_string_lossy().as_bytes())
-        .ok()
-        .and_then(|path| {
-            let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-            (unsafe { libc::statvfs(path.as_ptr(), &mut st) } == 0)
-                .then(|| st.f_bavail as f64 * st.f_frsize as f64 / 1073741824.0)
-        }).unwrap_or(0.0);
+    // Check the actual destination (possibly a quota-limited spill volume).
+    let scratch = free_gb(dir);
     let ram = fs::read_to_string("/proc/meminfo").ok()
         .and_then(|s| s.lines().find_map(|l| {
             l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<f64>().ok()
@@ -187,7 +183,7 @@ fn job_proof_cap_bytes(
     // caps. This is a conservative heuristic, not a physical reservation.
     let proposed = (adaptive_proof_cap(base, cfg.adaptive_raw_lrat_max_gb, scratch, ram,
         2) * 1073741824.0) as u64;
-    if proposed <= base_bytes {
+    if proposed <= base_bytes || !storage.can_boost(dir, proposed) {
         return (base_bytes, None);
     }
     match ProofBoostPermit::try_acquire(boost_slot) {
@@ -578,6 +574,8 @@ pub struct RunConfig {
 }
 
 struct SolveJob {
+    max_raw_bytes: u64,
+    proof_boost: Option<ProofBoostPermit>,
     proof_stem: PathBuf,
     job_id: u64,
     spec: LeafSpec,
@@ -1029,7 +1027,6 @@ fn solve_worker_loop(
     tools: ToolPaths,
     cache: Arc<BaseCnfCache>,
     templates: Option<Arc<Kg3Templates>>,
-    boost_slot: Arc<AtomicBool>,
     cfg: Arc<RunConfig>,
     cpu_pool: Arc<CpuTokenPool>,
     deadline: Instant,
@@ -1057,8 +1054,8 @@ fn solve_worker_loop(
 
         // Acquire shared CPU token before spawning any CPU-bound subprocess (zero oversubscription!)
         let _cpu_guard = cpu_pool.acquire_solve();
-        let (max_raw_bytes, proof_boost) = job_proof_cap_bytes(&cfg, &boost_slot,
-            !job.decision.is_explore && !job.spec.is_refutation && job.spec.rec_level >= 3);
+        let max_raw_bytes = job.max_raw_bytes;
+        let proof_boost = job.proof_boost.take();
         if cfg.adaptive_raw_lrat_max_gb.is_some() && !job.decision.is_explore {
             outln!("[PROOF_CAP] {} bytes={}", job.spec.branch_tag, max_raw_bytes);
         }
@@ -2083,13 +2080,12 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         let tools_c = tools.clone();
         let cache_c = Arc::clone(&cache);
         let templates_c = templates.clone();
-        let boost_c = Arc::clone(&boost_slot);
         let cfg_c = Arc::clone(&cfg_arc);
         let pool_c = Arc::clone(&cpu_pool);
         let gs = Arc::clone(&global_stop);
         worker_handles.push(std::thread::spawn(move || {
             solve_worker_loop(
-                rx_s, tx_v, tx_d, tools_c, cache_c, templates_c, boost_c, cfg_c, pool_c, deadline, gs,
+                rx_s, tx_v, tx_d, tools_c, cache_c, templates_c, cfg_c, pool_c, deadline, gs,
             );
         }));
     }
@@ -2351,8 +2347,11 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                     .or_insert_with(|| Arc::new(AtomicBool::new(false)))
                                     .clone();
                                 let proof_stem = proof_dir.join(format!("j{}_exp", jid));
+                                let max_raw_bytes = (cfg.max_raw_lrat_gb * 1073741824.0) as u64;
                                 if tx_solve
                                     .try_send(SolveJob {
+                                        max_raw_bytes,
+                                        proof_boost: None,
                                         proof_stem: proof_stem.clone(),
                                         job_id: jid,
                                         spec: esp,
@@ -2366,7 +2365,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                     })
                                     .is_ok()
                                 {
-                                    storage.reserve(jid, proof_stem);
+                                    storage.reserve(jid, proof_stem, max_raw_bytes);
                                     in_flight_explore.insert(jid);
                                     launched_explore = true;
                                 }
@@ -2443,7 +2442,11 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 .clone();
 
             let proof_stem = proof_dir.join(format!("j{}_run", jid));
+            let (max_raw_bytes, proof_boost) = job_proof_cap_bytes(&cfg, &boost_slot,
+                &storage, &proof_dir, !spec.is_refutation && spec.rec_level >= 3);
             match tx_solve.try_send(SolveJob {
+                max_raw_bytes,
+                proof_boost,
                 proof_stem: proof_stem.clone(),
                 job_id: jid,
                 spec: spec.clone(),
@@ -2456,7 +2459,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 paired_base_arm: None,
             }) {
                 Ok(()) => {
-                    storage.reserve(jid, proof_stem);
+                    storage.reserve(jid, proof_stem, max_raw_bytes);
                     in_flight_exploit.insert(jid, spec);
                 }
                 Err(err) => {

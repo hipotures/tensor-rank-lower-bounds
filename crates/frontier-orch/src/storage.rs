@@ -65,17 +65,17 @@ pub fn free_gb(path: &Path) -> f64 {
 struct Pool {
     dir: PathBuf,
     floor: u64,
-    jobs: HashMap<u64, PathBuf>,
+    jobs: HashMap<u64, (PathBuf, u64)>,
 }
 
 impl Pool {
-    fn fits(&self, cap: u64, converters: usize) -> bool {
+    fn fits(&self, cap: u64, converters: usize, requested: u64) -> bool {
         // Count only the remaining possible growth. Existing proof blocks
         // have already been deducted by statvfs and the quota subsystem.
         let written = self
             .jobs
             .values()
-            .flat_map(|stem| ["drat", "lrat"].map(|ext| stem.with_extension(ext)))
+            .flat_map(|(stem, _)| ["drat", "lrat"].map(|ext| stem.with_extension(ext)))
             .filter_map(|file| file.metadata().ok())
             .map(|m| m.blocks().saturating_mul(512))
             .sum::<u64>();
@@ -83,7 +83,16 @@ impl Pool {
         let jobs = self.jobs.len() + 1;
         // A DRAT input can coexist with an LRAT output in each verify
         // worker and each inline exploration. A cap of zero is unlimited.
-        let peak = cap.saturating_mul((jobs + jobs.min(converters)) as u64);
+        // An exceptional attempt may coexist with its converted proof.
+        // Keep its extra reservation until the terminal completion event.
+        let extra = self
+            .jobs
+            .values()
+            .map(|(_, limit)| limit.saturating_sub(cap))
+            .fold(requested.saturating_sub(cap), u64::saturating_add);
+        let peak = cap
+            .saturating_mul((jobs + jobs.min(converters)) as u64)
+            .saturating_add(extra.saturating_mul(2));
         free >= self.floor && free - self.floor >= peak.saturating_sub(written)
     }
 }
@@ -117,7 +126,12 @@ impl ProofStorage {
         let spill = if shared {
             None
         } else {
-            let dir = archive.join(format!("{}{}", SPILL_PREFIX, std::process::id()));
+            let dir = archive.join(format!(
+                "{}{}-{:016x}",
+                SPILL_PREFIX,
+                std::process::id(),
+                rand::random::<u64>()
+            ));
             fs::create_dir(&dir)?;
             Some(Pool {
                 dir,
@@ -136,17 +150,23 @@ impl ProofStorage {
     pub fn destination(&self) -> Option<PathBuf> {
         std::iter::once(&self.primary)
             .chain(self.spill.iter())
-            .find(|pool| pool.fits(self.cap, self.converters))
+            .find(|pool| pool.fits(self.cap, self.converters, self.cap))
             .map(|pool| pool.dir.clone())
     }
 
-    pub fn reserve(&mut self, id: u64, stem: PathBuf) {
+    pub fn can_boost(&self, dir: &Path, requested: u64) -> bool {
+        std::iter::once(&self.primary)
+            .chain(self.spill.iter())
+            .any(|pool| pool.dir == dir && pool.fits(self.cap, self.converters, requested))
+    }
+
+    pub fn reserve(&mut self, id: u64, stem: PathBuf, limit: u64) {
         let pool = if stem.parent() == Some(&self.primary.dir) {
             &mut self.primary
         } else {
             self.spill.as_mut().expect("spill destination was selected")
         };
-        pool.jobs.insert(id, stem);
+        pool.jobs.insert(id, (stem, limit));
     }
 
     pub fn release(&mut self, id: u64) {
@@ -208,7 +228,9 @@ mod tests {
         let mut storage = ProofStorage::new(&tmp.0, &tmp.0, 0.0, 0.01, 1).unwrap();
         assert!(storage.spill.is_none());
         assert_eq!(storage.primary.floor, TMP_FLOOR);
-        storage.reserve(1, tmp.0.join("example"));
+        assert!(!storage.can_boost(&tmp.0, u64::MAX));
+        storage.reserve(1, tmp.0.join("example"), u64::MAX);
+        assert!(storage.destination().is_none());
         assert_eq!(storage.primary.jobs.len(), 1);
         storage.release(1);
         assert!(storage.primary.jobs.is_empty());
