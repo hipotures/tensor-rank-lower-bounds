@@ -1,0 +1,20 @@
+{
+  "kt4_witness_sha256": "2dc7cdf55a313fe355f1ff8a9042e573fde2e33581a3dba95aa37034ebae25d6",
+  "verified_on": [
+    "kt4_d1_f2_r12",
+    "kt4_d1_f2_r12_m1"
+  ],
+  "ss3_tree": {
+    "roots": 37,
+    "records": 11626,
+    "splits": 2801,
+    "ordinary": 8825,
+    "archived_per_journal": 8168,
+    "equal_mod_2": [
+      "ss3",
+      "sw3",
+      "ww3"
+    ],
+    "full_lrat_replay": false
+  }
+}

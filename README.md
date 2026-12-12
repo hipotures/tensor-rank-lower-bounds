@@ -10,6 +10,7 @@ Every witness below is decoded and independently verified via `verify_decomposit
 
 | Target | Core (Field, Peel) | Rank | Mathematical Significance |
 |---|---|---:|---|
+| [`kt4_d1_f2_r12` and `kt4_d1_f2_r12_m1`](runs/2026-12-12-frontier-validation/witnesses/witness_kt4_d1_f2_r12_m1.json) | `5×5×9` (𝔽₂, cost 1) | **12** | Exact depth-1 core rank = 12 by [Run 019](runs/2026-12-08-run019-rust-ml/kt4_d1_f2_r11_closure_verification.json) and the Run 023 witness checked against both targets. Full KT4 rank remains ≥ 13. |
 | [`st3_pp_f3_r8`](runs/2026-12-10-run021-f3-r8/witnesses/witness_st3_pp_f3_r8.json) | `4×4×6` (𝔽₃, cost 2) | **8** | Exact core rank = 8; depth-2 bound `≥ 10` is sharp |
 | [`wt3_pp_f3_r8`](runs/2026-12-10-run021-f3-r8/witnesses/witness_wt3_pp_f3_r8.json) | `4×4×6` (𝔽₃, cost 2) | **8** | Exact core rank = 8; depth-2 bound `≥ 10` is sharp |
 | [`kk3_f2_r8`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/kk3_f2_r8.json) | `3×3×9` (𝔽₂, cost 0) | **8** | Char-2 drop: `R_𝔽₂(kk3) = 8 < 9 = R_𝔽₃ = R_ℚ` |
@@ -18,6 +19,16 @@ Every witness below is decoded and independently verified via `verify_decomposit
 | [`ss2_f3_r5`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/ss2_f3_r5.json) | `3×3×4` (𝔽₃, cost 0) | **5** | Char-2 separation: `R_𝔽₃(ss2) = 5 < 6 = R_𝔽₂(ss2)` |
 | [`st3_f3_r10`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/st3_f3_r10.json) | `6×6×6` (𝔽₃, cost 0) | **10** | Exact rank `R_𝔽₃(st3) = 10 < 11 = R_𝔽₂(st3)` |
 | [`uk3_f3_r10`](runs/2026-12-06-phase-b1-zenodo-proof-bundle/results/data/witnesses/uk3_f3_r10.json) | `6×3×9` (𝔽₃, cost 0) | **10** | Char-2 separation: `R_𝔽₃(uk3) = 10 < 11 = R_𝔽₂(uk3)` |
+
+## Frontier results from Runs 022 and 023
+
+**SS3 over 𝔽₂.** Run 022 reports `UNSAT_LRAT` at rank 11, giving **R ≥ 12** for SS3, SW3 and WW3 over 𝔽₂ and ℤ. Their tensors agree modulo 2. The [tree audit](runs/2026-12-12-frontier-validation/results.json) reached all 37 roots, 8,825 ordinary leaves and 2,801 split coverage proofs, with zero open branches. The [published journals](runs/2026-12-12-frontier-validation/ss3) record successful LRAT checks for all 11,626 entries. This review checked tree completeness and sampled proof regeneration. Full independent replay remains outstanding. The journal lists 8,168 archived proofs and 3,458 requiring regeneration.
+
+**KT4 over 𝔽₂.** Both runs reported SAT for the same depth-1 core. The 12-term decomposition above settles the core rank. The peeling inequality gives a lower bound for the full tensor. A core decomposition alone supplies no matching full-tensor upper bound.
+
+**KG3 over 𝔽₂ remains open at rank 13.** Both runs address the same problem. At the [stopped checkpoints](runs/2026-12-12-frontier-validation/hosts.json), each had zero of five roots fully closed. Use [Run 023 alone for continuation](runs/2026-12-12-frontier-validation/report.md).
+
+Run `python3 tools/check_frontier_results.py` to reconstruct both KT4 targets, check the witness, compare the three mod-2 tensors and audit the SS3 journals without a local campaign.
 
 ## Certified Frontier SAT/LRAT Lower Bounds (Runs 016–020)
 
