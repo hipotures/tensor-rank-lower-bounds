@@ -1872,7 +1872,8 @@ impl AdaptiveController {
         // Compare probabilities at one fixed CPU horizon, never across different
         // solver backends or through an uncalibrated model. Legacy guardrails
         // remain authoritative. F2 CaDiCaL specialist routing is unchanged.
-        if self.horizon_ml && self.opts.mode == ControllerMode::Active {
+        // Shadow logs the same candidate, then returns the unchanged baseline below.
+        if self.horizon_ml {
             chosen_arm = ts.horizon_choice(chosen_arm, expected_cpu_sec, &features);
         }
 
@@ -3155,4 +3156,50 @@ fn horizon_requires_eligible_comparable_arms_and_no_specialist_override() {
             .arm_id,
         anchor.arm_id
     );
+}
+
+#[test]
+fn calibrated_horizon_recommendations_reach_shadow_logs_only() {
+    use crate::tests::{default_test_ctrl_opts, make_dummy_branch};
+    let mut opts = default_test_ctrl_opts(ControllerMode::Shadow);
+    let path = std::env::temp_dir().join(format!("frontier-shadow-{}.jsonl", std::process::id()));
+    opts.events_log_path = Some(path.clone());
+    let mut ctl = AdaptiveController::new(opts);
+    ctl.horizon_ml = true;
+    let branch = make_dummy_branch();
+    let spec: LeafSpec = serde_json::from_value(json!({
+        "target_id":"test_f2","branch_id":0,"branch_tag":"test_f2_b000_R4_c001",
+        "rec_level":4, "cube_lits":[1]
+    }))
+    .unwrap();
+    let ts = ctl.ensure_target("test_f2", 2);
+    let incumbent = ts.arms[0].arm_id.clone();
+    let alternative = ts.arms[1].arm_id.clone();
+    for i in 0..200 {
+        let mut x = [0.; N_TOTAL_FEATURES];
+        x[2] = if i % 2 == 1 { 4. } else { 1. };
+        for arm in [&incumbent, &alternative] {
+            let fast = (i % 2 == 1) == (arm == &alternative);
+            ts.horizon.observe(
+                arm,
+                format!("parent{i}"),
+                x,
+                if fast { 5. } else { 500. },
+                true,
+            );
+        }
+    }
+    ts.horizon.refit();
+    let decide =
+        |c: &mut AdaptiveController| c.decide("test_f2", 2, &spec, &branch, 200, "auto").0.arm_id;
+    assert_eq!(decide(&mut ctl), incumbent);
+    let log = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let row: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    assert_eq!(row["actual_arm"], incumbent);
+    assert_eq!(row["shadow_arm"], alternative);
+    ctl.opts.mode = ControllerMode::Active;
+    assert_eq!(decide(&mut ctl), alternative);
+    ctl.horizon_ml = false;
+    assert_eq!(decide(&mut ctl), incumbent);
 }

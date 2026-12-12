@@ -624,7 +624,7 @@ mod tests {
             .to_path_buf()
     }
 
-    fn make_dummy_branch() -> BaseBranchData {
+    pub(crate) fn make_dummy_branch() -> BaseBranchData {
         let body = b"1 2 0\n-1 3 0\n-2 4 0\n-3 -4 0\n".to_vec();
         let bcp0 = Bcp0Engine::from_dimacs_body(4, &body);
         BaseBranchData {
@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(after[13], 1.);
     }
 
-    fn default_test_ctrl_opts(mode: ControllerMode) -> ControllerOptions {
+    pub(crate) fn default_test_ctrl_opts(mode: ControllerMode) -> ControllerOptions {
         ControllerOptions {
             mode,
             tier2_min_leaves: 150,
