@@ -1,0 +1,42 @@
+name: Frontier DIMACS replay
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/frontier-dimacs.yml
+      - crates/frontier-orch/**
+      - code/**/*.py
+      - tools/check_frontier_dimacs.py
+      - tools/contraction_tight.py
+      - tools/experimental_kg3_tight_cnf.py
+      - tools/export_target_base_cnf.py
+      - tools/overnight_frontier_orchestrator.py
+      - tools/verify_target_closure.py
+      - runs/2026-12-12-frontier-validation/dimacs.json
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the locked production writer
+        run: |
+          rustc --version
+          python3 --version
+          cargo build --locked --release --manifest-path crates/frontier-orch/Cargo.toml
+      - name: Compare fresh specifications, restart and independent replay with the campaign host
+        env:
+          PYTHONHASHSEED: "189"
+        run: |
+          mkdir -p work/specs
+          python3 tools/check_frontier_dimacs.py --specs work/specs --out work/dimacs.json
+          sha256sum work/dimacs.json runs/2026-12-12-frontier-validation/dimacs.json
+          cmp runs/2026-12-12-frontier-validation/dimacs.json work/dimacs.json
