@@ -1,0 +1,46 @@
+{
+  "target": "kg3_f2_r13_m1",
+  "state": "ARCHIVE_LIMIT",
+  "before": "3ff648c7986a5c4faa33f0b9a76cbb8e60eb0cc1f6d43c0fa4db207e2785203d",
+  "after": "b076dc53895e56c2c39212c86722c4ad3f5c9f0fa3583be1bd058c492c9dcce3",
+  "verified": [
+    19271,
+    20443
+  ],
+  "splits": [
+    5382,
+    5461
+  ],
+  "added_child_widths": {
+    "4": 79
+  },
+  "pending": [
+    2870,
+    2014
+  ],
+  "added_by_encoding": {
+    "base": 79,
+    "kg3-tight-v1": 1093
+  },
+  "new_coverage": 79,
+  "new_archives": 1172,
+  "new_bytes": 12061267253,
+  "existing_prefixes_intact": true,
+  "compressed_sha256_checked": 7441,
+  "archive_bytes": 36836595282,
+  "hard": 0,
+  "cpu_added": 50453.28296855278,
+  "closure": {
+    "advisory_only": true,
+    "available": true,
+    "closed_fraction": 0.9999789595603943,
+    "closed_roots": 0,
+    "closed_weight": 4.999894797801971,
+    "closed_weight_per_cpu_h": 0.006545985492755534,
+    "conflicting_parents": 0,
+    "imported_history": false,
+    "malformed_edges": 0,
+    "metric": "structural_equal_child_weight_v1",
+    "roots": 5
+  }
+}
