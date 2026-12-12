@@ -1,0 +1,36 @@
+[
+  {
+    "target": "ss3_f2_r11",
+    "checkpoint": "beb7e0ce105f2792e0125e01a055c44877f8bff02618aa10ef20dd55c39007ac",
+    "before": 6814,
+    "pending": 4812,
+    "skew": {
+      "parent": "ss3_f2_r11_b013_R1_c009_R2_c007_R3_c003_R4_c006_R5_c002_R6_c002_R7_c002",
+      "removed": 1
+    },
+    "after": 6814,
+    "final_pending": 4812,
+    "source_unchanged": true,
+    "termination": "STOPPED",
+    "archive_pressure": true,
+    "fresh": true,
+    "rehydrate": true
+  },
+  {
+    "target": "kg3_f2_r13_m1",
+    "checkpoint": "3ff648c7986a5c4faa33f0b9a76cbb8e60eb0cc1f6d43c0fa4db207e2785203d",
+    "before": 19271,
+    "pending": 2870,
+    "skew": {
+      "parent": "kg3_f2_r13_m1_b001_L0_c015_R1_c004_R2_c002_R3_c006_R4_c001_R5_c000_R6_c003_R7_c002_R8_c001",
+      "removed": 1
+    },
+    "after": 19271,
+    "final_pending": 2870,
+    "source_unchanged": true,
+    "termination": "STOPPED",
+    "archive_pressure": true,
+    "fresh": true,
+    "rehydrate": true
+  }
+]

@@ -1957,29 +1957,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
 
     // Automatic JSONL crash-recovery sync + deduplicate pending vs verified
     for (tid, tm) in &mut state.targets {
-        let mut vset: HashSet<String> = tm.verified_tags.iter().cloned().collect();
-        let ver_log = cfg.run_dir.join(format!("verified_{}.jsonl", tid));
-        if let Ok(txt) = fs::read_to_string(&ver_log) {
-            let mut synced = 0usize;
-            for line in txt.lines() {
-                if let Ok(rec) = serde_json::from_str::<VerifiedRecord>(line.trim()) {
-                    if rec.lrat_verified && vset.insert(rec.branch_tag.clone()) {
-                        tm.verified_tags.push(rec.branch_tag);
-                        tm.new_verified_count += 1;
-                        synced += 1;
-                    }
-                }
-            }
-            if synced > 0 {
-                outln!(
-                    "[{}] [JSONL_SYNC] Recovered {} verified leaves from {} for {}",
-                    utc_now_iso(),
-                    synced,
-                    ver_log.display(),
-                    tid
-                );
-            }
-        }
+        let vset = crate::recovery::reconcile(&cfg.run_dir, tm)?;
         if cfg.retry_hard_timeouts && cfg.targets.contains(tid)
             && tm.status != "SAT" && tm.status != "UNSAT_LRAT"
             && !tm.hard_timeout_specs.is_empty()
@@ -2177,7 +2155,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         if cfg.controller_mode != ControllerMode::Off {
             snap.adaptive_controller = Some(controller.state_json());
         }
-        let _ = atomic_write_json(&state_path, &snap, true);
+        atomic_write_json(&state_path, &snap, true).map_err(|e|format!("Cannot save campaign checkpoint: {e}"))
     };
 
     let write_status = |label: &str,
@@ -2304,7 +2282,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         session_cpu,
         session_conflicts,
         false,
-    );
+    )?;
 
     // Main scheduling loop
     loop {
@@ -2526,7 +2504,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     session_cpu,
                     session_conflicts,
                     false,
-                );
+                )?;
                 std::thread::sleep(Duration::from_secs(10));
                 continue;
             }
@@ -2696,10 +2674,10 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                 ts: utc_now_iso(),
                                 arm_id: Some(decision.arm_id),
                             };
-                            let _ = append_jsonl(
+                            crate::types::append_durable(
                                 &cfg.run_dir.join(format!("verified_{}.jsonl", spec.target_id)),
                                 &rec,
-                            );
+                            ).map_err(|e|format!("Cannot persist proof tree: {e}"))?;
                         }
                         let rem_infl = in_flight_exploit
                             .values()
@@ -2901,11 +2879,11 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             cuber: Some(cuber_used),
                             ts: Some(utc_now_iso()),
                         };
-                        let _ = append_jsonl(
+                        crate::types::append_durable(
                             &cfg.run_dir
                                 .join(format!("recube_trees_{}.jsonl", spec.target_id)),
                             &edge,
-                        );
+                        ).map_err(|e|format!("Cannot persist proof tree: {e}"))?;
                         let vset = verified_sets.entry(spec.target_id.clone()).or_default();
                         if let Some(ref_rec) = ref_verified {
                             if vset.insert(ref_rec.branch_tag.clone()) {
@@ -2914,11 +2892,11 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                 tm.lrat_zst_bytes += ref_rec.lrat_zst_bytes;
                                 archive_bytes_est += ref_rec.lrat_zst_bytes;
                                 session_solved += 1;
-                                let _ = append_jsonl(
+                                crate::types::append_durable(
                                     &cfg.run_dir
                                         .join(format!("verified_{}.jsonl", spec.target_id)),
                                     &ref_rec,
-                                );
+                                ).map_err(|e|format!("Cannot persist proof tree: {e}"))?;
                             }
                         }
                         for ch in children {
@@ -3080,7 +3058,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 session_cpu,
                 session_conflicts,
                 false,
-            );
+            )?;
             last_state_ts = Instant::now();
         }
     }
@@ -3100,7 +3078,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         session_cpu,
         session_conflicts,
         true,
-    );
+    )?;
     write_status(
         &campaign_state,
         &state,

@@ -26,6 +26,7 @@ mod horizon;
 mod ml;
 mod offline;
 mod orchestrator;
+mod recovery;
 mod solver;
 mod storage;
 mod types;

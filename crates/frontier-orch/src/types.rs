@@ -76,6 +76,15 @@ pub fn atomic_write_json<T: Serialize>(path: &Path, data: &T, compact: bool) -> 
 }
 
 pub fn append_jsonl<T: Serialize>(path: &Path, record: &T) -> std::io::Result<()> {
+    append_line(path, record, false)
+}
+
+/// Proof and tree rows must reach disk before a checkpoint can credit them.
+pub fn append_durable<T: Serialize>(path: &Path, record: &T) -> std::io::Result<()> {
+    append_line(path, record, true)
+}
+
+fn append_line<T: Serialize>(path: &Path, record: &T, durable: bool) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -84,6 +93,9 @@ pub fn append_jsonl<T: Serialize>(path: &Path, record: &T) -> std::io::Result<()
     line.push('\n');
     let mut f = OpenOptions::new().create(true).append(true).open(path)?;
     f.write_all(line.as_bytes())?;
+    if durable {
+        f.sync_data()?;
+    }
     Ok(())
 }
 
