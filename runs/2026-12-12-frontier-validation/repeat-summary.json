@@ -1,0 +1,867 @@
+{
+  "pipeline_wall": 210.50909589900402,
+  "effective_parallelism": 15.08970995769703,
+  "targets": {
+    "kg3_f2_r13": {
+      "base": {
+        "n": 56,
+        "outcomes": {
+          "timeout": 34,
+          "unsat_verified": 18,
+          "solve_wall": 4
+        },
+        "wall": {
+          "median": 21.020626994490158,
+          "p95": 24.155945172009524,
+          "total": 933.773932438693
+        },
+        "cpu": {
+          "median": 20.859869,
+          "p95": 23.701565937999998,
+          "total": 924.422097665
+        },
+        "cold_template_plus_first_write_cpu": 0,
+        "weight": 0.004616856575012207,
+        "rate": 0.01797953955452403,
+        "rate_with_cold": 0.01797953955452403,
+        "timeout_rate": 0.6785714285714286,
+        "generation_bytes": {
+          "median": 396670.5,
+          "p95": 396698,
+          "total": 22213397
+        },
+        "generation_cpu": {
+          "median": 9.300000000056485e-05,
+          "p95": 0.00011399999999994748,
+          "total": 0.005550000000004829
+        },
+        "solve_cpu": {
+          "median": 20.835826,
+          "p95": 20.94831,
+          "total": 863.733518
+        },
+        "trim_cpu": {
+          "median": 0.0,
+          "p95": 9.37639,
+          "total": 52.73634
+        },
+        "check_cpu": {
+          "median": 0.0,
+          "p95": 0.851453,
+          "total": 5.518833
+        },
+        "compress_cpu": {
+          "median": 0.0,
+          "p95": 0.32982100000000003,
+          "total": 2.104459
+        },
+        "hash_cpu": {
+          "median": 0.0,
+          "p95": 0.052763121999999996,
+          "total": 0.323397665
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0
+        },
+        "paired_cpu_delta": {
+          "median": 0.0,
+          "p95": 0.0,
+          "total": 0.0
+        },
+        "paired_weight_delta": {
+          "median": 0.0,
+          "p95": 0.0,
+          "total": 0.0
+        },
+        "transitions": {
+          "timeout -> timeout": 34,
+          "unsat_verified -> unsat_verified": 18,
+          "solve_wall -> solve_wall": 4
+        }
+      },
+      "f2-contraction-tight-v1": {
+        "n": 56,
+        "outcomes": {
+          "timeout": 8,
+          "unsat_verified": 48
+        },
+        "wall": {
+          "median": 0.21066739651723765,
+          "p95": 21.031607796030585,
+          "total": 228.39363388891798
+        },
+        "cpu": {
+          "median": 0.12900935850000078,
+          "p95": 20.883713,
+          "total": 222.37577318799998
+        },
+        "cold_template_plus_first_write_cpu": 0.312588,
+        "weight": 0.004901766777038574,
+        "rate": 0.07935378995813701,
+        "rate_with_cold": 0.07924240091937852,
+        "timeout_rate": 0.14285714285714285,
+        "generation_bytes": {
+          "median": 467827.5,
+          "p95": 467855,
+          "total": 26198189
+        },
+        "generation_cpu": {
+          "median": 0.0002770000000005268,
+          "p95": 0.00030399999999985994,
+          "total": 0.015532999999999575
+        },
+        "solve_cpu": {
+          "median": 0.029441,
+          "p95": 20.883433,
+          "total": 194.69328099999998
+        },
+        "trim_cpu": {
+          "median": 0.0661545,
+          "p95": 4.219074,
+          "total": 23.182533
+        },
+        "check_cpu": {
+          "median": 0.022386499999999997,
+          "p95": 0.461858,
+          "total": 3.267734
+        },
+        "compress_cpu": {
+          "median": 0.002306,
+          "p95": 0.18978799999999998,
+          "total": 1.061097
+        },
+        "hash_cpu": {
+          "median": 0.00024055999999998516,
+          "p95": 0.029032270000000027,
+          "total": 0.1555951880000002
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0
+        },
+        "paired_cpu_delta": {
+          "median": -19.540837168000003,
+          "p95": 0.011880000000001445,
+          "total": -702.046324477
+        },
+        "paired_weight_delta": {
+          "median": 4.470348358154297e-08,
+          "p95": 3.0517578125e-05,
+          "total": 0.0002849102020263672
+        },
+        "transitions": {
+          "timeout -> timeout": 8,
+          "unsat_verified -> unsat_verified": 18,
+          "timeout -> unsat_verified": 26,
+          "solve_wall -> unsat_verified": 4
+        }
+      }
+    },
+    "kg3_f2_r13_m1": {
+      "base": {
+        "n": 56,
+        "outcomes": {
+          "timeout": 33,
+          "unsat_verified": 18,
+          "solve_wall": 5
+        },
+        "wall": {
+          "median": 21.018145624548197,
+          "p95": 23.839205923955888,
+          "total": 933.0245568400132
+        },
+        "cpu": {
+          "median": 20.823126000000002,
+          "p95": 23.586757837999997,
+          "total": 922.196739019
+        },
+        "cold_template_plus_first_write_cpu": 0,
+        "weight": 0.004616856575012207,
+        "rate": 0.018022926092456624,
+        "rate_with_cold": 0.018022926092456624,
+        "timeout_rate": 0.6785714285714286,
+        "generation_bytes": {
+          "median": 396670.5,
+          "p95": 396698,
+          "total": 22213397
+        },
+        "generation_cpu": {
+          "median": 9.400000000070463e-05,
+          "p95": 0.00017099999999814486,
+          "total": 0.006115999999995125
+        },
+        "solve_cpu": {
+          "median": 20.745309,
+          "p95": 20.95883,
+          "total": 862.322548
+        },
+        "trim_cpu": {
+          "median": 0.0,
+          "p95": 9.196493,
+          "total": 51.979062
+        },
+        "check_cpu": {
+          "median": 0.0,
+          "p95": 0.845055,
+          "total": 5.471186
+        },
+        "compress_cpu": {
+          "median": 0.0,
+          "p95": 0.327771,
+          "total": 2.0926299999999998
+        },
+        "hash_cpu": {
+          "median": 0.0,
+          "p95": 0.052063903,
+          "total": 0.325197019
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0
+        },
+        "paired_cpu_delta": {
+          "median": 0.0,
+          "p95": 0.0,
+          "total": 0.0
+        },
+        "paired_weight_delta": {
+          "median": 0.0,
+          "p95": 0.0,
+          "total": 0.0
+        },
+        "transitions": {
+          "timeout -> timeout": 33,
+          "unsat_verified -> unsat_verified": 18,
+          "solve_wall -> solve_wall": 5
+        }
+      },
+      "f2-contraction-tight-v1": {
+        "n": 56,
+        "outcomes": {
+          "timeout": 8,
+          "unsat_verified": 48
+        },
+        "wall": {
+          "median": 0.20974490797379985,
+          "p95": 21.02766552096,
+          "total": 228.4301246162504
+        },
+        "cpu": {
+          "median": 0.12836040249999936,
+          "p95": 20.928828000000003,
+          "total": 222.89144548
+        },
+        "cold_template_plus_first_write_cpu": 0.3112909999999998,
+        "weight": 0.004901766777038574,
+        "rate": 0.0791702003607055,
+        "rate_with_cold": 0.07905978517839571,
+        "timeout_rate": 0.14285714285714285,
+        "generation_bytes": {
+          "median": 467827.5,
+          "p95": 467855,
+          "total": 26198189
+        },
+        "generation_cpu": {
+          "median": 0.0002770000000005268,
+          "p95": 0.0003609999999998337,
+          "total": 0.016216999999992154
+        },
+        "solve_cpu": {
+          "median": 0.0272185,
+          "p95": 20.928553,
+          "total": 195.200121
+        },
+        "trim_cpu": {
+          "median": 0.06552949999999999,
+          "p95": 4.228816,
+          "total": 23.187273
+        },
+        "check_cpu": {
+          "median": 0.024692,
+          "p95": 0.47523899999999997,
+          "total": 3.295984
+        },
+        "compress_cpu": {
+          "median": 0.0025564999999999997,
+          "p95": 0.18852999999999998,
+          "total": 1.037865
+        },
+        "hash_cpu": {
+          "median": 0.00027253850000000593,
+          "p95": 0.02827300000000002,
+          "total": 0.15398548000000012
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0
+        },
+        "paired_cpu_delta": {
+          "median": -19.4230401085,
+          "p95": 0.0030410000000067328,
+          "total": -699.305293539
+        },
+        "paired_weight_delta": {
+          "median": 4.470348358154297e-08,
+          "p95": 3.0517578125e-05,
+          "total": 0.0002849102020263672
+        },
+        "transitions": {
+          "timeout -> timeout": 7,
+          "timeout -> unsat_verified": 26,
+          "unsat_verified -> unsat_verified": 18,
+          "solve_wall -> timeout": 1,
+          "solve_wall -> unsat_verified": 4
+        }
+      },
+      "kg3-tight-v1": {
+        "n": 56,
+        "outcomes": {
+          "unsat_verified": 47,
+          "timeout": 8,
+          "solve_wall": 1
+        },
+        "wall": {
+          "median": 0.19542621547589079,
+          "p95": 21.030187004012987,
+          "total": 225.24637162091676
+        },
+        "cpu": {
+          "median": 0.11804931899999974,
+          "p95": 20.905053000000002,
+          "total": 218.329683412
+        },
+        "cold_template_plus_first_write_cpu": 0.49812199999999995,
+        "weight": 0.0049017369747161865,
+        "rate": 0.0808238844723593,
+        "rate_with_cold": 0.08063990348829131,
+        "timeout_rate": 0.16071428571428573,
+        "generation_bytes": {
+          "median": 398947.5,
+          "p95": 415180,
+          "total": 22492668
+        },
+        "generation_cpu": {
+          "median": 0.0001330000000008269,
+          "p95": 0.0002739999999992193,
+          "total": 0.008652999999997135
+        },
+        "solve_cpu": {
+          "median": 0.024152,
+          "p95": 20.904896,
+          "total": 201.401059
+        },
+        "trim_cpu": {
+          "median": 0.061854,
+          "p95": 2.439894,
+          "total": 13.642145
+        },
+        "check_cpu": {
+          "median": 0.0216,
+          "p95": 0.297791,
+          "total": 2.401509
+        },
+        "compress_cpu": {
+          "median": 0.0020499999999999997,
+          "p95": 0.14177099999999998,
+          "total": 0.774172
+        },
+        "hash_cpu": {
+          "median": 0.00022274799999999484,
+          "p95": 0.020035313,
+          "total": 0.10214541200000013
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0
+        },
+        "paired_cpu_delta": {
+          "median": -19.3707678145,
+          "p95": 0.010732000000000852,
+          "total": -703.867055607
+        },
+        "paired_weight_delta": {
+          "median": 4.470348358154297e-08,
+          "p95": 3.0517578125e-05,
+          "total": 0.0002848803997039795
+        },
+        "transitions": {
+          "unsat_verified -> unsat_verified": 18,
+          "timeout -> timeout": 8,
+          "timeout -> unsat_verified": 25,
+          "solve_wall -> solve_wall": 1,
+          "solve_wall -> unsat_verified": 4
+        }
+      }
+    },
+    "kt4_d1_f2_r12": {
+      "base": {
+        "n": 16,
+        "outcomes": {
+          "unsat_verified": 15,
+          "sat_verified": 1
+        },
+        "wall": {
+          "median": 0.20936028700089082,
+          "p95": 18.59445393399801,
+          "total": 21.554969166056253
+        },
+        "cpu": {
+          "median": 0.09567894900000085,
+          "p95": 18.530781216,
+          "total": 19.975639208000004
+        },
+        "cold_template_plus_first_write_cpu": 0,
+        "weight": 15.0,
+        "rate": 2703.292717580404,
+        "rate_with_cold": 2703.292717580404,
+        "timeout_rate": 0.0,
+        "generation_bytes": {
+          "median": 341876.0,
+          "p95": 343409,
+          "total": 5466934
+        },
+        "generation_cpu": {
+          "median": 9.550000000047021e-05,
+          "p95": 0.00010799999999910881,
+          "total": 0.0015480000000032135
+        },
+        "solve_cpu": {
+          "median": 0.018436,
+          "p95": 18.524350000000002,
+          "total": 18.796059000000003
+        },
+        "trim_cpu": {
+          "median": 0.0539415,
+          "p95": 0.07108999999999999,
+          "total": 0.837611
+        },
+        "check_cpu": {
+          "median": 0.019992,
+          "p95": 0.022572,
+          "total": 0.302291
+        },
+        "compress_cpu": {
+          "median": 0.0018579999999999998,
+          "p95": 0.002521,
+          "total": 0.028897
+        },
+        "hash_cpu": {
+          "median": 0.00018942950000000458,
+          "p95": 0.00026403200000002514,
+          "total": 0.0028869920000000326
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0.006346216000000016,
+          "total": 0.006346216000000016
+        },
+        "paired_cpu_delta": {
+          "median": 0.0,
+          "p95": 0.0,
+          "total": 0.0
+        },
+        "paired_weight_delta": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0.0
+        },
+        "transitions": {
+          "unsat_verified -> unsat_verified": 15,
+          "sat_verified -> sat_verified": 1
+        }
+      },
+      "f2-contraction-tight-v1": {
+        "n": 16,
+        "outcomes": {
+          "unsat_verified": 15,
+          "sat_verified": 1
+        },
+        "wall": {
+          "median": 0.21037617995170876,
+          "p95": 0.6860754999797791,
+          "total": 3.9755994618171826
+        },
+        "cpu": {
+          "median": 0.11932880450000002,
+          "p95": 0.47899862900000006,
+          "total": 2.258730284000001
+        },
+        "cold_template_plus_first_write_cpu": 1.2061309999999992,
+        "weight": 15.0,
+        "rate": 23907.23690319104,
+        "rate_with_cold": 15585.039507746133,
+        "timeout_rate": 0.0,
+        "generation_bytes": {
+          "median": 611227.0,
+          "p95": 612760,
+          "total": 9776550
+        },
+        "generation_cpu": {
+          "median": 0.0007770000000002497,
+          "p95": 0.0008030000000012194,
+          "total": 0.012379000000001028
+        },
+        "solve_cpu": {
+          "median": 0.022193499999999998,
+          "p95": 0.467242,
+          "total": 0.830163
+        },
+        "trim_cpu": {
+          "median": 0.06703049999999999,
+          "p95": 0.073796,
+          "total": 1.00451
+        },
+        "check_cpu": {
+          "median": 0.023344999999999998,
+          "p95": 0.027443,
+          "total": 0.36056499999999997
+        },
+        "compress_cpu": {
+          "median": 0.0024275,
+          "p95": 0.002776,
+          "total": 0.036577
+        },
+        "hash_cpu": {
+          "median": 0.00023417449999998952,
+          "p95": 0.0002814289999999997,
+          "total": 0.003555655000000102
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0.010980628999999964,
+          "total": 0.010980628999999964
+        },
+        "paired_cpu_delta": {
+          "median": 0.022096859500000468,
+          "p95": 0.04258357099999996,
+          "total": -17.716908924000002
+        },
+        "paired_weight_delta": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0.0
+        },
+        "transitions": {
+          "unsat_verified -> unsat_verified": 15,
+          "sat_verified -> sat_verified": 1
+        }
+      }
+    },
+    "kt4_d1_f2_r12_m1": {
+      "base": {
+        "n": 16,
+        "outcomes": {
+          "unsat_verified": 15,
+          "sat_verified": 1
+        },
+        "wall": {
+          "median": 0.1835277440259233,
+          "p95": 18.291939401009586,
+          "total": 21.01733174896799
+        },
+        "cpu": {
+          "median": 0.09356931800000001,
+          "p95": 18.233500197000005,
+          "total": 19.650952451000006
+        },
+        "cold_template_plus_first_write_cpu": 0,
+        "weight": 15.0,
+        "rate": 2747.9584073418296,
+        "rate_with_cold": 2747.9584073418296,
+        "timeout_rate": 0.0,
+        "generation_bytes": {
+          "median": 341876.0,
+          "p95": 343409,
+          "total": 5466934
+        },
+        "generation_cpu": {
+          "median": 9.700000000023579e-05,
+          "p95": 0.00013100000000143552,
+          "total": 0.0015470000000004092
+        },
+        "solve_cpu": {
+          "median": 0.017994999999999997,
+          "p95": 18.227500000000003,
+          "total": 18.496739
+        },
+        "trim_cpu": {
+          "median": 0.053588,
+          "p95": 0.06116099999999999,
+          "total": 0.811939
+        },
+        "check_cpu": {
+          "median": 0.019525,
+          "p95": 0.023915,
+          "total": 0.301663
+        },
+        "compress_cpu": {
+          "median": 0.0018985,
+          "p95": 0.00264,
+          "total": 0.030012999999999998
+        },
+        "hash_cpu": {
+          "median": 0.00019506350000000894,
+          "p95": 0.00027724899999997943,
+          "total": 0.003128254000000108
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0.005923196999999991,
+          "total": 0.005923196999999991
+        },
+        "paired_cpu_delta": {
+          "median": 0.0,
+          "p95": 0.0,
+          "total": 0.0
+        },
+        "paired_weight_delta": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0.0
+        },
+        "transitions": {
+          "unsat_verified -> unsat_verified": 15,
+          "sat_verified -> sat_verified": 1
+        }
+      },
+      "f2-contraction-tight-v1": {
+        "n": 16,
+        "outcomes": {
+          "unsat_verified": 15,
+          "sat_verified": 1
+        },
+        "wall": {
+          "median": 0.18395711100311019,
+          "p95": 0.4907494299695827,
+          "total": 3.4391240358818322
+        },
+        "cpu": {
+          "median": 0.11999428949999871,
+          "p95": 0.47013365000000107,
+          "total": 2.2986959230000026
+        },
+        "cold_template_plus_first_write_cpu": 1.1867350000000032,
+        "weight": 15.0,
+        "rate": 23491.580360713913,
+        "rate_with_cold": 15493.062749762006,
+        "timeout_rate": 0.0,
+        "generation_bytes": {
+          "median": 611227.0,
+          "p95": 612760,
+          "total": 9776550
+        },
+        "generation_cpu": {
+          "median": 0.0007659999999996003,
+          "p95": 0.000804000000000471,
+          "total": 0.012270000000002668
+        },
+        "solve_cpu": {
+          "median": 0.022428499999999997,
+          "p95": 0.46135899999999996,
+          "total": 0.8204779999999999
+        },
+        "trim_cpu": {
+          "median": 0.0678935,
+          "p95": 0.07905,
+          "total": 1.041463
+        },
+        "check_cpu": {
+          "median": 0.023538499999999997,
+          "p95": 0.035424,
+          "total": 0.37424799999999997
+        },
+        "compress_cpu": {
+          "median": 0.0024265,
+          "p95": 0.003469,
+          "total": 0.038418
+        },
+        "hash_cpu": {
+          "median": 0.00024379450000000524,
+          "p95": 0.0003072989999999831,
+          "total": 0.0038022730000000227
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0.008016649999999959,
+          "total": 0.008016649999999959
+        },
+        "paired_cpu_delta": {
+          "median": 0.02262815499999994,
+          "p95": 0.05144702799999938,
+          "total": -17.352256528000005
+        },
+        "paired_weight_delta": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0.0
+        },
+        "transitions": {
+          "unsat_verified -> unsat_verified": 15,
+          "sat_verified -> sat_verified": 1
+        }
+      }
+    },
+    "ss3_f2_r11": {
+      "base": {
+        "n": 42,
+        "outcomes": {
+          "timeout": 26,
+          "solve_wall": 2,
+          "unsat_verified": 14
+        },
+        "wall": {
+          "median": 21.01727872999618,
+          "p95": 21.031231187982485,
+          "total": 624.9739092111704
+        },
+        "cpu": {
+          "median": 20.495174,
+          "p95": 20.935555,
+          "total": 613.983734532
+        },
+        "cold_template_plus_first_write_cpu": 0,
+        "weight": 0.4768641545222356,
+        "rate": 2.7960202522117066,
+        "rate_with_cold": 2.7960202522117066,
+        "timeout_rate": 0.6666666666666666,
+        "generation_bytes": {
+          "median": 435035.0,
+          "p95": 449460,
+          "total": 18443603
+        },
+        "generation_cpu": {
+          "median": 0.00011049999999990234,
+          "p95": 0.00013000000000040757,
+          "total": 0.004794999999994332
+        },
+        "solve_cpu": {
+          "median": 20.4950635,
+          "p95": 20.935446,
+          "total": 601.606899
+        },
+        "trim_cpu": {
+          "median": 0.0,
+          "p95": 1.5599280000000002,
+          "total": 10.193362
+        },
+        "check_cpu": {
+          "median": 0.0,
+          "p95": 0.21355,
+          "total": 1.518379
+        },
+        "compress_cpu": {
+          "median": 0.0,
+          "p95": 0.099314,
+          "total": 0.57689
+        },
+        "hash_cpu": {
+          "median": 0.0,
+          "p95": 0.015491563999999958,
+          "total": 0.08340953200000001
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0
+        },
+        "paired_cpu_delta": {
+          "median": 0.0,
+          "p95": 0.0,
+          "total": 0.0
+        },
+        "paired_weight_delta": {
+          "median": 0.0,
+          "p95": 0.0,
+          "total": 0.0
+        },
+        "transitions": {
+          "timeout -> timeout": 26,
+          "solve_wall -> solve_wall": 2,
+          "unsat_verified -> unsat_verified": 14
+        }
+      },
+      "f2-contraction-tight-v1": {
+        "n": 42,
+        "outcomes": {
+          "unsat_verified": 42
+        },
+        "wall": {
+          "median": 0.2845932664931752,
+          "p95": 0.4372665809933096,
+          "total": 12.022911923064385
+        },
+        "cpu": {
+          "median": 0.21133809800000064,
+          "p95": 0.2497513889999999,
+          "total": 8.296870411000002
+        },
+        "cold_template_plus_first_write_cpu": 3.3231330000000012,
+        "weight": 1.3336929908165565,
+        "rate": 578.6874482906278,
+        "rate_with_cold": 413.1921994441489,
+        "timeout_rate": 0.0,
+        "generation_bytes": {
+          "median": 1146540.0,
+          "p95": 1160965,
+          "total": 48326813
+        },
+        "generation_cpu": {
+          "median": 0.0017825000000000202,
+          "p95": 0.0018359999999990606,
+          "total": 0.07455300000000165
+        },
+        "solve_cpu": {
+          "median": 0.0633525,
+          "p95": 0.084537,
+          "total": 2.2854929999999998
+        },
+        "trim_cpu": {
+          "median": 0.10646800000000001,
+          "p95": 0.129487,
+          "total": 4.356638
+        },
+        "check_cpu": {
+          "median": 0.030098999999999997,
+          "p95": 0.046896999999999994,
+          "total": 1.3857089999999999
+        },
+        "compress_cpu": {
+          "median": 0.003763,
+          "p95": 0.005573,
+          "total": 0.177892
+        },
+        "hash_cpu": {
+          "median": 0.0003725789999999979,
+          "p95": 0.0005595599999999867,
+          "total": 0.01658541100000016
+        },
+        "witness_cpu": {
+          "median": 0.0,
+          "p95": 0,
+          "total": 0
+        },
+        "paired_cpu_delta": {
+          "median": -20.2535960225,
+          "p95": 0.021265769999998463,
+          "total": -605.686864121
+        },
+        "paired_weight_delta": {
+          "median": 4.6950120192307695e-06,
+          "p95": 0.07692307692307693,
+          "total": 0.8568288362943209
+        },
+        "transitions": {
+          "timeout -> unsat_verified": 26,
+          "solve_wall -> unsat_verified": 2,
+          "unsat_verified -> unsat_verified": 14
+        }
+      }
+    }
+  }
+}
