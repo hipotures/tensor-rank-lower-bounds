@@ -1,0 +1,85 @@
+{
+  "binary": "f6d27d256c45230ad429eed1beab171eaf72eb3e65fa01d9700a8f0eb446de5f",
+  "wall_budget": 32,
+  "rows": [
+    {
+      "verify_limit": 8,
+      "active_cpu_slots": {
+        "13": 10
+      },
+      "in_flight": {
+        "13": 10
+      },
+      "disk_jobs": {
+        "11": 10
+      },
+      "checkpoint": "2d34047b0d7f6db7cc496a9c8984b7e0ea5cd61a046fcf1520160bbd88a909f5",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight"
+      ],
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "230": 13
+      },
+      "wall": 33.0676790419966,
+      "cpu": 417.076076,
+      "effective": 12.612801626334441,
+      "pipeline_cpu": 415.4,
+      "closed_weight": [
+        4.9999197125434875,
+        4.9999197125434875
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 0.0,
+      "new_verified": 0,
+      "pending": 2711,
+      "splits": 0,
+      "encodings": {}
+    },
+    {
+      "verify_limit": 4,
+      "active_cpu_slots": {
+        "16": 9
+      },
+      "in_flight": {
+        "17": 9
+      },
+      "disk_jobs": {
+        "15": 9
+      },
+      "checkpoint": "2d34047b0d7f6db7cc496a9c8984b7e0ea5cd61a046fcf1520160bbd88a909f5",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight"
+      ],
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "230": 18,
+        "460": 1
+      },
+      "wall": 33.07332133199088,
+      "cpu": 509.237826,
+      "effective": 15.397238786158097,
+      "pipeline_cpu": 507.4,
+      "closed_weight": [
+        4.9999197125434875,
+        4.999919891357422
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 1.2641051601186805e-06,
+      "new_verified": 3,
+      "pending": 2708,
+      "splits": 0,
+      "encodings": {
+        "kg3-tight-v1": 3
+      }
+    }
+  ]
+}

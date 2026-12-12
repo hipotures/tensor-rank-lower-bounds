@@ -13,7 +13,8 @@ case "${1:-}" in
   023)
     run=runs/2026-12-10-run023-kg3-kt4
     targets=kg3_f2_r13_m1,kt4_d1_f2_r12_m1
-    verify=8
+    # Four concurrent verifiers leave room for 16 CPU jobs on the tested volumes.
+    verify=4
     encoding=(--kg3-tight)
     ;;
   *) echo 'Usage: bash tools/resume_frontier.sh 022|023 [--start]' >&2; exit 2 ;;
@@ -54,6 +55,8 @@ state=json.loads((folder/'state.json').read_text())
 status=json.loads((folder/'status.json').read_text())
 if status['state'] not in ('STOPPED','BUDGET_EXPIRED','ARCHIVE_LIMIT','UNRESOLVED') or state['target_order']!=targets:
     raise SystemExit('Expected the stopped campaign and original target order')
+if "kg3_f2_r13" in targets and state["targets"]["ss3_f2_r11"]["status"]=="UNSAT_LRAT":
+    print("Warning: SS3 is closed. KG3 overlaps RUN023. Resume only one campaign.", file=sys.stderr)
 if any(s.get('in_flight') for s in status['targets'].values()):
     raise SystemExit('Jobs still in flight')
 cap=int(sys.argv[4])

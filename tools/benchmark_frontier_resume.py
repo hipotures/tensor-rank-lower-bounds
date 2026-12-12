@@ -34,7 +34,7 @@ def weight(t,verified,edges):
     return sum(x for x,_ in roots),sum(ok for _,ok in roots)
 
 
-def run(a,source,verify,extra):
+def run(a,source,verify,extra,private_scratch=None):
     target,_,before,edges=proof_state(source)
     tid=target['target_id']
     start,closed=weight(target,before,edges)
@@ -43,7 +43,7 @@ def run(a,source,verify,extra):
         copy=folder/'copy'
         shutil.copytree(source,copy)
         cmd=[a.binary,'run','--targets',','.join(read(copy/'state.json')['target_order']),
-             '--run-dir',copy,'--tmp-dir',folder/'scratch','--lrat-dir',folder/'archive',
+             '--run-dir',copy,'--tmp-dir',private_scratch or folder/'scratch','--lrat-dir',folder/'archive',
              '--witness-dir',folder/'witness','--workers','16','--max-cpu-slots','16',
              '--max-verify-concurrent',str(verify),'--controller','active','--controller-explore-workers','1',
              '--recube-depth','auto','--max-rec-level','24','--hard-timeout','460','--max-raw-lrat-gb','3.6',
@@ -70,7 +70,13 @@ def run(a,source,verify,extra):
         new=[r for k,r in after.items() if k not in before]
         assert all(r['lrat_verified'] and r['is_refutation']==bool(r['lrat_zst_bytes']) for r in new)
         assert not t['hard_timeout_specs']
-        return dict(checkpoint=sha256_file(source/'state.json'),target=tid,extra=extra,
+        with (copy/'status_history.jsonl').open() as f:
+            history=[s for line in f if (s:=json.loads(line)).get('pid')==p.pid and s['state']=='RUNNING' and s['elapsed_sec']>=2]
+        return dict(verify_limit=verify,
+                    active_cpu_slots=Counter(s['active_solve_tokens']+s['active_verify_tokens'] for s in history),
+                    in_flight=Counter(s['active_workers'] for s in history),
+                    disk_jobs=Counter(s['disk_proofs'] for s in history),
+                    checkpoint=sha256_file(source/'state.json'),target=tid,extra=extra,
                     selected_caps_bytes=Counter(re.findall(r'\[PROOF_CAP\] \S+ bytes=(\d+)',text)),
                     selected_seconds=Counter(re.findall(r'\[DECIDE\].*? timeout=(\d+)s',text)),
                     wall=wall,cpu=cpu,effective=cpu/wall,pipeline_cpu=final['session_cpu_sec'],
@@ -81,21 +87,33 @@ def run(a,source,verify,extra):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
-    for key in ('binary','run022','run023','out'):
+    for key in ('binary','run023','out'):
         p.add_argument('--'+key,type=Path,required=True)
+    p.add_argument('--run022',type=Path)
+    p.add_argument('--slot-test',action='store_true',help='Use a private work directory on tmpfs to reproduce the two storage pools')
     p.add_argument('--seconds',type=int,default=15)
     a=p.parse_args()
     if a.out.exists():
         p.error('Choose an unused output path')
     result=dict(binary=sha256_file(a.binary),wall_budget=a.seconds,rows=[])
-    for source,verify,extra in [(a.run022,12,[]),(a.run022,12,['--adaptive-timeout-max','920']),
+    if a.slot_test:
+        cases=[(a.run023,n,['--kg3-tight']) for n in (8,4)]
+    elif not a.run022:
+        p.error('Missing --run022')
+    else:
+        cases=[(a.run022,12,[]),(a.run022,12,['--adaptive-timeout-max','920']),
         (a.run023,8,['--kg3-tight']),(a.run023,8,['--kg3-tight','--adaptive-raw-lrat-max-gb','7.2']),
         (a.run022,12,['--contraction-tight','symbolic','--fresh-controller']),
-        (a.run023,8,['--contraction-tight','symbolic','--fresh-controller'])]:
+        (a.run023,8,['--contraction-tight','symbolic','--fresh-controller'])]
+    for source,verify,extra in cases:
         if any(Path(f'/proc/{pid}/comm').read_text().strip()=='frontier-orch' for pid in
                subprocess.run(['pgrep','-x','frontier-orch'],capture_output=True,text=True).stdout.split()):
             raise SystemExit('Another orchestrator is active')
-        r=run(a,source,verify,extra)
+        if a.slot_test:
+            with tempfile.TemporaryDirectory(dir='/tmp',prefix='frontier-review-') as d:
+                r=run(a,source,verify,extra,Path(d)/'work')
+        else:
+            r=run(a,source,verify,extra)
         result['rows'].append(r)
         a.out.write_text(json.dumps(result,indent=2)+'\n')
-        print(r['target'],extra,r['new_verified'],r['delta_per_cpu_hour'],flush=True)
+        print(r['target'],verify,r['active_cpu_slots'],r['effective'],r['new_verified'],r['delta_per_cpu_hour'],flush=True)
