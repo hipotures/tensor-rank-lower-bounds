@@ -548,12 +548,19 @@ pub struct LeafOutcome {
     pub conflicts: u64,
     pub recubed: bool,
     pub fallback_triggered: bool,
+    pub specialist_cpu_sec: f64,
     pub n_children_spawned: usize,
 }
 
 impl LeafOutcome {
+    fn child_cost(&self, actual: bool, depth: usize, mean: f64) -> f64 {
+        if !self.recubed { return 0.; }
+        if actual { self.n_children_spawned as f64 * mean }
+        else { 0.5 * (1usize << depth.min(5)) as f64 * mean }
+    }
+
     pub fn total_measured_cpu(&self) -> f64 {
-        self.solve_cpu_sec + self.drat_trim_sec + self.lrat_check_sec + self.zstd_sec
+        self.specialist_cpu_sec + self.solve_cpu_sec + self.drat_trim_sec + self.lrat_check_sec + self.zstd_sec
     }
 }
 
@@ -2011,6 +2018,14 @@ impl AdaptiveController {
         ))
     }
 
+    pub fn charge_cancelled_exploration(&mut self, tid: &str, cpu: f64) {
+        self.total_explore_cpu_sec += cpu;
+        if let Some(ts) = self.targets.get_mut(tid) {
+            ts.explore_cpu_sec += cpu;
+        }
+    }
+
+
     #[allow(clippy::too_many_arguments)]
     pub fn record_outcome(
         &mut self,
@@ -2034,20 +2049,7 @@ impl AdaptiveController {
         let anchor_id = ts.anchor_id();
 
         let measured_cpu = outcome.total_measured_cpu();
-        let recube_penalty = if outcome.recubed {
-            let mult = if self.actual_recube_cost {
-                outcome.n_children_spawned as f64
-            } else {
-                (1usize << decision.recube_depth.min(5)) as f64
-            };
-            if self.actual_recube_cost {
-                mult * ts.avg_child_cpu
-            } else {
-                0.5 * mult * ts.avg_child_cpu
-            }
-        } else {
-            0.0
-        };
+        let recube_penalty = outcome.child_cost(self.actual_recube_cost, decision.recube_depth, ts.avg_child_cpu);
         let c_eff = measured_cpu + recube_penalty;
         let log_c_eff = (1.0 + c_eff.max(0.0)).ln();
         // Exp N shadow fields of an exploit leaf: (parent_cuber, survivor, flagged, audit).
@@ -2251,6 +2253,10 @@ impl AdaptiveController {
                     "solve_cpu_sec": (outcome.solve_cpu_sec * 1000.0).round() / 1000.0,
                     "drat_trim_sec": (outcome.drat_trim_sec * 1000.0).round() / 1000.0,
                     "lrat_check_sec": (outcome.lrat_check_sec * 1000.0).round() / 1000.0,
+                    "archive_cpu_sec": outcome.zstd_sec,
+                    "specialist_cpu_sec": outcome.specialist_cpu_sec,
+                    "children": outcome.n_children_spawned,
+                    "child_cost_estimate_sec": recube_penalty,
                     "total_cpu_sec": (measured_cpu * 1000.0).round() / 1000.0,
                     "expected_cpu_sec": decision.expected_cpu_sec,
                     "p_timeout": decision.p_timeout,
@@ -2855,4 +2861,18 @@ mod hold_and_shadow_tests {
             1
         );
     }
+}
+
+#[test]
+fn separate_pipeline_and_expected_children() {
+    let mut outcome = LeafOutcome {
+        status: "RECUBED".into(), solve_cpu_sec: 60., drat_trim_sec: 5.,
+        lrat_check_sec: 2., zstd_sec: 1., specialist_cpu_sec: 15.,
+        conflicts: 2, recubed: true, fallback_triggered: true, n_children_spawned: 3,
+    };
+    assert_eq!(outcome.total_measured_cpu(),83.);
+    assert_eq!(outcome.child_cost(true,2,10.),30.);
+    assert_eq!(outcome.child_cost(false,2,10.),20.);
+    outcome.recubed = false;
+    assert_eq!(outcome.child_cost(true,2,10.),0.);
 }

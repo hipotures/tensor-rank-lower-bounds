@@ -2,7 +2,7 @@ use crate::cnf::{leaf_encoding, BaseCnfCache, Kg3Templates, KG3_ENCODING, KG3_TA
 use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
 use crate::solver::{
-    generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored,
+    generate_tautology_cubes, thread_cpu, run_drat_trim, run_march_cu, run_solver_monitored,
     verify_and_compress_lrat, verify_sat_via_python, SolveStatus, ToolPaths,
 };
 use crate::storage::{free_gb, ProofStorage, SPILL_PREFIX};
@@ -739,7 +739,7 @@ pub(crate) fn select_recube_cubes(
 
     let mut cuber_sec = 0.0;
     if try_factor {
-        let t_fc = Instant::now();
+        let t_fc = thread_cpu();
         let (fc_opt, label) = if cuber_mode == CuberMode::FactorLookahead2Ply {
             (
                 bd.bcp0
@@ -753,7 +753,7 @@ pub(crate) fn select_recube_cubes(
                 "factor_lookahead",
             )
         };
-        cuber_sec += t_fc.elapsed().as_secs_f64();
+        cuber_sec += thread_cpu() - t_fc;
         if let Some(fc_cubes) = fc_opt {
             return (fc_cubes, label, false, cuber_sec);
         }
@@ -855,7 +855,8 @@ fn execute_recube_inline(
         .as_secs_f64()
         .sub_clamped(5.0)
         .clamp(30.0, 90.0);
-    let ref_raw = run_solver_monitored(
+    let ref_start = Instant::now();
+    let mut ref_raw = run_solver_monitored(
         tools,
         SolverKind::Cadical,
         &["--unsat".to_string()],
@@ -881,6 +882,7 @@ fn execute_recube_inline(
                 &cfg.witness_dir,
                 &cfg.tmp_dir,
                 model_txt,
+                &mut ref_raw.solver_sec,
             ) {
                 job.cancel_flag.store(true, Ordering::SeqCst);
                 let _ = fs::remove_file(&ref_cnf_path);
@@ -929,8 +931,8 @@ fn execute_recube_inline(
             &job.cancel_flag,
             global_stop,
         );
+        ref_cpu += ver.lrat_check_sec + ver.zstd_sec;
         if ver.ok {
-            ref_cpu += ver.lrat_check_sec + ver.zstd_sec;
             ref_verified = Some(VerifiedRecord {
                 cnf_encoding: None,
                 assume_minimal: Some(job.spec.assume_minimal),
@@ -942,7 +944,7 @@ fn execute_recube_inline(
                 drat_trim_sec: 0.0,
                 conflicts: ref_raw.conflicts,
                 cpu_sec: (ref_cpu * 1000.0).round() / 1000.0,
-                wall_sec: (ref_cpu * 1000.0).round() / 1000.0,
+                wall_sec: (ref_start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
                 raw_lrat_bytes: ver.raw_lrat_bytes,
                 raw_lrat_sha256: ver.raw_lrat_sha256,
                 lrat_zst_bytes: ver.lrat_zst_bytes,
@@ -1125,6 +1127,7 @@ fn solve_worker_loop(
         let lrat_path = job.proof_stem.with_extension("lrat");
 
         let encoding = leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto);
+        let write_start = thread_cpu();
         let written = cache.write_job(&bd, &job.spec, encoding, templates.as_deref(), &cnf_path);
         let (n_vars, _) = match written {
             Ok(x) => x,
@@ -1139,7 +1142,7 @@ fn solve_worker_loop(
                     features: job.features,
                     status: "WRITE_ERR".to_string(),
                     conflicts: 0,
-                    cpu_sec: 0.0,
+                    cpu_sec: thread_cpu() - write_start,
                     fallback_triggered: true,
                     paired_base_cpu: job.paired_base_cpu,
                     paired_base_arm: job.paired_base_arm,
@@ -1149,6 +1152,7 @@ fn solve_worker_loop(
             }
         };
 
+        let write_cpu = thread_cpu() - write_start;
         if job.decision.early_recube && !job.decision.is_explore && !job.spec.is_refutation {
             let ev = execute_recube_inline(
                 &tools,
@@ -1157,7 +1161,7 @@ fn solve_worker_loop(
                 &job,
                 &cnf_path,
                 "EARLY_RECUBE",
-                0.0,
+                write_cpu,
                 0,
                 deadline,
                 &global_stop,
@@ -1242,6 +1246,7 @@ fn solve_worker_loop(
             }
         }
 
+        raw.solver_sec += write_cpu;
         match raw.status {
             SolveStatus::Sat => {
                 let _ = fs::remove_file(&proof_path);
@@ -1274,6 +1279,7 @@ fn solve_worker_loop(
                     &cfg.witness_dir,
                     &cfg.tmp_dir,
                     &model_txt,
+                    &mut raw.solver_sec,
                 ) {
                     Ok(w_file) => {
                         job.cancel_flag.store(true, Ordering::SeqCst);
@@ -1369,7 +1375,7 @@ fn solve_worker_loop(
                             &job.cancel_flag,
                             &global_stop,
                         );
-                        lc_sec = ver.lrat_check_sec;
+                        lc_sec = ver.lrat_check_sec + ver.zstd_sec;
                         verified = ver.ok;
                         ver_status = ver.status;
                         raw_bytes = ver.raw_lrat_bytes;
@@ -1603,6 +1609,8 @@ fn verify_worker_loop(
         let mut solve_cpu = vj.solve_cpu_sec;
         let mut conflicts = vj.conflicts;
         let mut dt_sec = 0.0;
+        let mut check_cpu = 0.0;
+        let mut archive_cpu = 0.0;
         let mut need_fallback = false;
         let mut stop_label: Option<String> = None;
 
@@ -1639,7 +1647,7 @@ fn verify_worker_loop(
                 features: vj.features,
                 status: sl,
                 conflicts,
-                cpu_sec: solve_cpu + dt_sec,
+                cpu_sec: solve_cpu + dt_sec + check_cpu + archive_cpu,
                 fallback_triggered: false,
                 paired_base_cpu: None,
                 paired_base_arm: None,
@@ -1663,6 +1671,8 @@ fn verify_worker_loop(
                 &global_stop,
             );
             let _ = fs::remove_file(&vj.lrat_path);
+            check_cpu += ver.lrat_check_sec;
+            archive_cpu += ver.zstd_sec;
             if ver.ok {
                 ver_opt = Some(ver);
             } else if let Some(bs) = shutdown_stop_label(&ver.status, stopping()) {
@@ -1690,7 +1700,7 @@ fn verify_worker_loop(
                 features: vj.features,
                 status: bs,
                 conflicts,
-                cpu_sec: solve_cpu + dt_sec,
+                cpu_sec: solve_cpu + dt_sec + check_cpu + archive_cpu,
                 fallback_triggered: false,
                 paired_base_cpu: None,
                 paired_base_arm: None,
@@ -1732,6 +1742,8 @@ fn verify_worker_loop(
                     &global_stop,
                 );
                 let _ = fs::remove_file(&vj.lrat_path);
+                check_cpu += ver.lrat_check_sec;
+                archive_cpu += ver.zstd_sec;
                 if ver.ok {
                     ver_opt = Some(ver);
                 } else {
@@ -1757,8 +1769,8 @@ fn verify_worker_loop(
                 conflicts,
                 solve_cpu_sec: solve_cpu,
                 drat_trim_sec: dt_sec,
-                lrat_check_sec: ver.lrat_check_sec,
-                zstd_sec: ver.zstd_sec,
+                lrat_check_sec: check_cpu,
+                zstd_sec: archive_cpu,
                 wall_sec: vj.t0.elapsed().as_secs_f64().max(vj.solve_wall_sec),
                 raw_lrat_bytes: ver.raw_lrat_bytes,
                 raw_lrat_sha256: ver.raw_lrat_sha256,
@@ -1781,7 +1793,7 @@ fn verify_worker_loop(
                 features: vj.features,
                 status: if stopped { "BUDGET_STOP" } else { "VERIFY_FAILED" }.to_string(),
                 conflicts,
-                cpu_sec: solve_cpu + dt_sec,
+                cpu_sec: solve_cpu + dt_sec + check_cpu + archive_cpu,
                 fallback_triggered: !stopped,
                 paired_base_cpu: None,
                 paired_base_arm: None,
@@ -2331,10 +2343,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             disk_low = false;
             let proof_dir = dest.unwrap();
 
-            let explore_budget_ok = cfg.explore_cpu_pct.map(|pct| {
-                let spent = (controller.total_explore_cpu_sec - initial_explore_cpu).max(0.0);
-                pct.is_finite() && pct > 0.0 && spent < session_cpu.max(60.0) * (pct.min(10.0) / 100.0)
-            }).unwrap_or(true);
+            let explore_budget_ok = exploration_allowed(cfg.explore_cpu_pct, session_cpu,
+                controller.total_explore_cpu_sec - initial_explore_cpu, in_flight_explore.len());
             // Paired Explore worker check (soft measured-CPU budget; one job may overshoot).
             let mut launched_explore = false;
             if cfg.controller_mode != ControllerMode::Off
@@ -2565,11 +2575,26 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         }
 
         for ev in batch {
-            match &ev {
-                CompletedEvent::Unsat { job_id, .. }
-                | CompletedEvent::Sat { job_id, .. }
-                | CompletedEvent::Recubed { job_id, .. }
-                | CompletedEvent::NonTerminal { job_id, .. } => storage.release(*job_id),
+            // Charge once, before any SAT, cancellation, exploration or retry
+            // branch can return. The future-child estimate is never CPU usage.
+            let (jid, leaf, cpu, conflicts, handoff) = match &ev {
+                CompletedEvent::Unsat { job_id, spec, solve_cpu_sec, drat_trim_sec,
+                    lrat_check_sec, zstd_sec, conflicts, handoff, .. } =>
+                    (job_id,spec,solve_cpu_sec+drat_trim_sec+lrat_check_sec+zstd_sec,conflicts,handoff),
+                CompletedEvent::Sat { job_id, spec, cpu_sec, conflicts, handoff, .. }
+                | CompletedEvent::Recubed { job_id, spec, total_cpu_sec:cpu_sec, conflicts, handoff, .. }
+                | CompletedEvent::NonTerminal { job_id, spec, cpu_sec, conflicts, handoff, .. } =>
+                    (job_id,spec,*cpu_sec,conflicts,handoff),
+            };
+            storage.release(*jid);
+            let specialist_cpu = handoff.as_ref().map_or(0.0, |h| h.specialist_cpu_sec);
+            let charged_cpu = cpu + specialist_cpu;
+            let charged_conflicts = conflicts + handoff.as_ref().map_or(0, |h| h.specialist_conflicts);
+            session_cpu += charged_cpu;
+            session_conflicts += charged_conflicts;
+            if let Some(tm) = state.targets.get_mut(&leaf.target_id) {
+                tm.total_cpu_sec += charged_cpu;
+                tm.total_conflicts += charged_conflicts;
             }
             match ev {
                 CompletedEvent::Unsat {
@@ -2600,13 +2625,9 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                         in_flight_exploit.remove(&job_id);
                     }
                     let tot_cpu = solve_cpu_sec + drat_trim_sec + lrat_check_sec + zstd_sec;
-                    let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
-                    let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
                     if !is_exp && !fallback_triggered && handoff.is_none() {
                         controller.record_horizon_observation(&spec, q, &decision, &features, tot_cpu, true);
                     }
-                    session_cpu += tot_cpu + extra_ho_cpu;
-                    session_conflicts += conflicts + extra_ho_conf;
                     if fallback_triggered {
                         session_fallbacks += 1;
                     }
@@ -2640,6 +2661,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             conflicts,
                             recubed: false,
                             fallback_triggered,
+                            specialist_cpu_sec: specialist_cpu,
                             n_children_spawned: 0,
                         },
                         paired_base_cpu,
@@ -2654,9 +2676,6 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                         if tm.status == "SAT" {
                             continue;
                         }
-                        tm.total_conflicts += conflicts + extra_ho_conf;
-                        tm.total_cpu_sec =
-                            ((tm.total_cpu_sec + tot_cpu + extra_ho_cpu) * 1000.0).round() / 1000.0;
                         let vset = verified_sets.entry(spec.target_id.clone()).or_default();
                         if vset.insert(spec.branch_tag.clone()) {
                             tm.verified_tags.push(spec.branch_tag.clone());
@@ -2674,8 +2693,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                 rec_level: spec.rec_level,
                                 solver: solver_label,
                                 drat_trim_sec: (drat_trim_sec * 1000.0).round() / 1000.0,
-                                conflicts,
-                                cpu_sec: (tot_cpu * 1000.0).round() / 1000.0,
+                                conflicts: charged_conflicts,
+                                cpu_sec: (charged_cpu * 1000.0).round() / 1000.0,
                                 wall_sec: (wall_sec * 1000.0).round() / 1000.0,
                                 raw_lrat_bytes,
                                 raw_lrat_sha256,
@@ -2729,10 +2748,6 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     if !is_exp {
                         in_flight_exploit.remove(&job_id);
                     }
-                    let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
-                    let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
-                    session_cpu += cpu_sec + extra_ho_cpu;
-                    session_conflicts += conflicts + extra_ho_conf;
                     if let Some(ref ho) = handoff {
                         controller.record_specialist_handoff(
                             &spec.target_id,
@@ -2762,6 +2777,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             conflicts,
                             recubed: false,
                             fallback_triggered: false,
+                            specialist_cpu_sec: specialist_cpu,
                             n_children_spawned: 0,
                         },
                         paired_base_cpu,
@@ -2774,9 +2790,6 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                 tm.witness_file = Some(witness_file.clone());
                                 tm.pending_specs.clear();
                                 tm.hard_timeout_specs.clear();
-                                tm.total_conflicts += conflicts;
-                                tm.total_cpu_sec =
-                                    ((tm.total_cpu_sec + cpu_sec) * 1000.0).round() / 1000.0;
                                 if let Some(cf) = cancel_flags.get(&spec.target_id) {
                                     cf.store(true, Ordering::SeqCst);
                                 }
@@ -2815,13 +2828,9 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     in_flight_exploit.remove(&job_id);
                     controller.record_cuber(&spec.target_id, q, &cuber_used);
                     controller.register_child_cuber(&spec.target_id, q, &child_tags, &cuber_used);
-                    let extra_ho_cpu = handoff.as_ref().map(|h| h.specialist_cpu_sec).unwrap_or(0.0);
-                    let extra_ho_conf = handoff.as_ref().map(|h| h.specialist_conflicts).unwrap_or(0);
                     if handoff.is_none() && (reason == "TIMEOUT" || reason == "LRAT_SIZE_CAP") {
                         controller.record_horizon_observation(&spec, q, &decision, &features, solve_cpu_sec, false);
                     }
-                    session_cpu += total_cpu_sec + extra_ho_cpu;
-                    session_conflicts += conflicts + extra_ho_conf;
                     if let Some(ref ho) = handoff {
                         controller.record_specialist_handoff(
                             &spec.target_id,
@@ -2863,6 +2872,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             conflicts,
                             recubed: true,
                             fallback_triggered: false,
+                            specialist_cpu_sec: specialist_cpu,
                             n_children_spawned: cubes.len(),
                         },
                         None,
@@ -2874,9 +2884,6 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             continue;
                         }
                         tm.recubed_count += 1;
-                        tm.total_conflicts += conflicts + extra_ho_conf;
-                        tm.total_cpu_sec =
-                            ((tm.total_cpu_sec + total_cpu_sec + extra_ho_cpu) * 1000.0).round() / 1000.0;
                         let edge = RecubeTreeEdge {
                             parent_tag: spec.branch_tag.clone(),
                             branch_id: spec.branch_id,
@@ -2939,8 +2946,6 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                         in_flight_exploit.remove(&job_id);
                     }
                     if let Some(ref ho) = handoff {
-                        session_cpu += ho.specialist_cpu_sec;
-                        session_conflicts += ho.specialist_conflicts;
                         controller.record_specialist_handoff(
                             &spec.target_id,
                             q,
@@ -2954,8 +2959,6 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             &status,
                         );
                     }
-                    session_cpu += cpu_sec;
-                    session_conflicts += conflicts;
                     if fallback_triggered {
                         session_fallbacks += 1;
                     }
@@ -2963,6 +2966,9 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                         && (status == "HARD_TIMEOUT" || status == "TIMEOUT" || status == "LRAT_SIZE_CAP")
                     {
                         controller.record_horizon_observation(&spec, q, &decision, &features, cpu_sec, false);
+                    }
+                    if is_exp && matches!(status.as_str(), "BUDGET_STOP" | "CANCELLED_SAT") {
+                        controller.charge_cancelled_exploration(&spec.target_id, charged_cpu);
                     }
                     if status != "BUDGET_STOP" && status != "CANCELLED_SAT" {
                         controller.record_outcome(
@@ -2980,7 +2986,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                 conflicts,
                                 recubed: false,
                                 fallback_triggered,
-                                n_children_spawned: 0,
+                                specialist_cpu_sec: specialist_cpu,
+                            n_children_spawned: 0,
                             },
                             paired_base_cpu,
                             paired_base_arm.as_deref(),
@@ -2990,8 +2997,6 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                         continue;
                     }
                     if let Some(tm) = state.targets.get_mut(&spec.target_id) {
-                        tm.total_conflicts += conflicts;
-                        tm.total_cpu_sec = ((tm.total_cpu_sec + cpu_sec) * 1000.0).round() / 1000.0;
                         if status == "BUDGET_STOP" {
                             if tm.status != "UNSAT_LRAT" && tm.status != "SAT" {
                                 tm.pending_specs.insert(0, spec.compact());
@@ -3141,4 +3146,19 @@ mod signal_tests {
         }
         GLOBAL_STOP_SIG.store(false, Ordering::SeqCst);
     }
+}
+
+fn exploration_allowed(pct: Option<f64>, total: f64, spent: f64, active: usize) -> bool {
+    pct.is_none_or(|p| active == 0 && p.is_finite() && p > 0.0 &&
+        spent.max(0.) < total * (p.min(10.) / 100.))
+}
+
+#[test]
+fn exploration_uses_only_this_session_and_one_overshoot() {
+    assert!(exploration_allowed(None, 0., 0., 1));
+    assert!(!exploration_allowed(Some(2.), 0., 0., 0));
+    assert!(!exploration_allowed(Some(2.), 50., 1., 0));
+    assert!(exploration_allowed(Some(2.), 51., 1., 0));
+    assert!(!exploration_allowed(Some(2.), 51., 1., 1));
+    assert!(!exploration_allowed(Some(0.), 500., 0., 0));
 }

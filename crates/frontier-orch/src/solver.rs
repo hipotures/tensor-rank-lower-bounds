@@ -324,38 +324,65 @@ fn extract_v_lines(stdout: &str) -> String {
     out
 }
 
+pub fn thread_cpu() -> f64 {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    time.tv_sec as f64 + time.tv_nsec as f64 * 1e-9
+}
+
+// wait4 isolates this worker's model repair or Python witness verification
+// from other simultaneous children. Drain both pipes before joining.
+fn timed_output(cmd: &mut Command, cpu: &mut f64) -> std::io::Result<(Option<i32>, Vec<u8>, String)> {
+    let mut child = spawn_in_new_session(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    let stderr = child.stderr.take().unwrap();
+    let reader = std::thread::spawn(move || stderr_tail(stderr));
+    let mut stdout = Vec::new();
+    let result = child.stdout.take().unwrap().read_to_end(&mut stdout);
+    let mut status = 0;
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    loop {
+        if unsafe { libc::wait4(child.id() as _, &mut status, 0, &mut usage) } >= 0 { break; }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted { return Err(e); }
+    }
+    *cpu += rusage_total_cpu_sec(&usage);
+    result?;
+    Ok((decode_wait_status(status), stdout, reader.join().unwrap_or_default()))
+}
+
 fn ensure_complete_sat_model(
     tools: &ToolPaths,
     cnf_path: &Path,
     expected_vars: usize,
     raw_stdout: &str,
+    cpu: &mut f64,
 ) -> String {
     if expected_vars == 0 || count_model_vars(raw_stdout) >= expected_vars {
         return extract_v_lines(raw_stdout);
     }
     // Guard against CaDiCaL 3.1.0 witness bug (arminbiere/cadical#229):
-    if let Ok(out) = Command::new(&tools.kissat)
+    if let Ok(out) = timed_output(Command::new(&tools.kissat)
         .arg("--time=60")
         .arg(cnf_path)
-        .output()
+        ,cpu)
     {
-        if out.status.code() == Some(10) {
-            let txt = String::from_utf8_lossy(&out.stdout);
+        if out.0 == Some(10) {
+            let txt = String::from_utf8_lossy(&out.1);
             if count_model_vars(&txt) >= expected_vars {
                 return extract_v_lines(&txt);
             }
         }
     }
-    if let Ok(out) = Command::new(&tools.cadical)
+    if let Ok(out) = timed_output(Command::new(&tools.cadical)
         .arg("--compact=false")
         .arg("--modelalllits=true")
         .arg("-t")
         .arg("60")
         .arg(cnf_path)
-        .output()
+        ,cpu)
     {
-        if out.status.code() == Some(10) {
-            let txt = String::from_utf8_lossy(&out.stdout);
+        if out.0 == Some(10) {
+            let txt = String::from_utf8_lossy(&out.1);
             return extract_v_lines(&txt);
         }
     }
@@ -506,7 +533,7 @@ pub fn run_solver_monitored(
 
     let (conflicts, decisions, parsed_sec) = parse_solver_stats(&stdout_txt, kind);
     // Prefer exact kernel `rusage` CPU time (`ru_utime + ru_stime`); fallback to parsed process-time
-    let solver_sec = if ru_cpu > 0.0 {
+    let mut solver_sec = if ru_cpu > 0.0 {
         ru_cpu
     } else {
         parsed_sec.unwrap_or(wall_sec)
@@ -528,7 +555,7 @@ pub fn run_solver_monitored(
 
     match code_opt {
         Some(10) => {
-            let model_text = ensure_complete_sat_model(tools, cnf_path, expected_vars, &stdout_txt);
+            let model_text = ensure_complete_sat_model(tools, cnf_path, expected_vars, &stdout_txt, &mut solver_sec);
             RawSolveResult {
                 status: SolveStatus::Sat,
                 wall_sec,
@@ -833,6 +860,7 @@ pub fn verify_and_compress_lrat(
         };
     }
 
+    let hash_start = thread_cpu();
     let raw_bytes = fs::metadata(lrat_path).map(|m| m.len()).unwrap_or(0);
     let raw_sha = sha256_file(lrat_path).unwrap_or_default();
 
@@ -911,7 +939,7 @@ pub fn verify_and_compress_lrat(
         detail: if ok { String::new() } else { format!("Cannot hash or retain proof {:?}", dest_zst_path) },
         drat_trim_sec: 0.0,
         lrat_check_sec: chk_sec,
-        zstd_sec: zst_sec,
+        zstd_sec: zst_sec + (thread_cpu() - hash_start),
         raw_lrat_bytes: raw_bytes,
         raw_lrat_sha256: raw_sha,
         lrat_zst_bytes: zst_bytes,
@@ -1020,6 +1048,7 @@ pub fn verify_sat_via_python(
     witness_dir: &Path,
     tmp_dir: &Path,
     model_text: &str,
+    cpu: &mut f64,
 ) -> Result<String, String> {
     let model_path = tmp_dir.join(format!("sat_model_{}_{}.txt", std::process::id(), branch_tag));
     {
@@ -1029,8 +1058,7 @@ pub fn verify_sat_via_python(
             .map_err(|e| format!("Failed writing model file: {}", e))?;
     }
     let bridge = tools.repo_root.join("tools/export_target_base_cnf.py");
-    let out = Command::new("python3")
-        .process_group(0) // own process group: a terminal Ctrl-C reaches only the orchestrator
+    let out = timed_output(Command::new("python3")
         .arg(&bridge)
         .arg("verify-sat")
         .arg("--target-id")
@@ -1047,17 +1075,17 @@ pub fn verify_sat_via_python(
         .arg(branch_tag)
         .arg("--witness-dir")
         .arg(witness_dir)
-        .output()
+        , cpu)
         .map_err(|e| format!("Failed spawning verify-sat: {}", e))?;
     let _ = fs::remove_file(&model_path);
 
-    if !out.status.success() {
+    if out.0 != Some(0) {
         return Err(format!(
             "SAT witness verification FAILED: {}",
-            String::from_utf8_lossy(&out.stderr)
+            out.2
         ));
     }
-    let stdout_txt = String::from_utf8_lossy(&out.stdout);
+    let stdout_txt = String::from_utf8_lossy(&out.1);
     let val: serde_json::Value = serde_json::from_str(stdout_txt.trim())
         .map_err(|e| format!("Invalid verify-sat JSON '{}': {}", stdout_txt.trim(), e))?;
     if !val.get("verified").and_then(|v| v.as_bool()).unwrap_or(false) {

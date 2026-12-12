@@ -834,6 +834,7 @@ mod tests {
                     conflicts: 10,
                     recubed: false,
                     fallback_triggered: true,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 Some(5.0),
@@ -866,6 +867,7 @@ mod tests {
                     conflicts: 10,
                     recubed: false,
                     fallback_triggered: true,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 None,
@@ -1193,6 +1195,7 @@ mod tests {
                 conflicts: 5000,
                 recubed: false,
                 fallback_triggered: false,
+                specialist_cpu_sec: 0.0,
                 n_children_spawned: 0,
             },
             None,
@@ -1207,6 +1210,22 @@ mod tests {
         assert_ne!(edec.arm_id, "kissat_unsat");
         assert_eq!(base_arm, "kissat_unsat");
         assert!((edec.timeout_sec - 2.5 * base_cpu).abs() < 1e-6);
+        ctrl.charge_cancelled_exploration("kg3_f2_r12", 4.);
+        assert_eq!(ctrl.total_explore_cpu_sec, 4.);
+        assert_eq!(ctrl.total_explore_jobs, 0);
+        ctrl.explore_cpu_pct = Some(2.);
+        let mut hard = LeafOutcome {
+            status: "UNSAT".into(), solve_cpu_sec: 125., drat_trim_sec: 5.,
+            lrat_check_sec: 2., zstd_sec: 1., specialist_cpu_sec: 0.,
+            conflicts: 2, recubed: false, fallback_triggered: false, n_children_spawned: 0,
+        };
+        ctrl.record_outcome(&spec.target_id, 2, &spec, &feat, &dec, &hard, None, None);
+        let (_, trial, base, arm, _) = ctrl.sample_explore_job(&spec.target_id,200,16).unwrap();
+        assert_eq!(base, 133.);
+        assert_eq!(trial.solver, SolverKind::Kissat);
+        hard.status = "EXPLORE_VERIFY_FAIL".into();
+        ctrl.record_outcome(&spec.target_id,2,&spec,&feat,&trial,&hard,Some(base),Some(&arm));
+        assert_eq!(ctrl.total_explore_cpu_sec,137.);
         assert!(Path::new("Cargo.toml").exists());
     }
 
@@ -1270,6 +1289,7 @@ mod tests {
                     conflicts: 100,
                     recubed: i % 10 == 0,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: if i % 10 == 0 { 4 } else { 0 },
                 },
                 None,
@@ -1320,6 +1340,7 @@ mod tests {
                     conflicts: 50,
                     recubed: false,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 Some(10.0),
@@ -1368,6 +1389,7 @@ mod tests {
                     conflicts: 50,
                     recubed: false,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 None,
@@ -1435,6 +1457,7 @@ mod tests {
                     conflicts: 100,
                     recubed: false,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 None,
@@ -1489,6 +1512,7 @@ mod tests {
                 conflicts: 50000,
                 recubed: false,
                 fallback_triggered: false,
+                specialist_cpu_sec: 0.0,
                 n_children_spawned: 0,
             },
             None,
@@ -1516,6 +1540,7 @@ mod tests {
                     conflicts: 20,
                     recubed: false,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 Some(1.0),
@@ -1765,6 +1790,7 @@ mod tests {
                     conflicts: 100,
                     recubed: false,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 Some(10.0),
@@ -1793,6 +1819,7 @@ mod tests {
                     conflicts: 100,
                     recubed: false,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 Some(10.0),
@@ -1819,6 +1846,7 @@ mod tests {
                 conflicts: 100,
                 recubed: false,
                 fallback_triggered: false,
+                specialist_cpu_sec: 0.0,
                 n_children_spawned: 0,
             },
             None,
@@ -1845,6 +1873,7 @@ mod tests {
                     conflicts: 100,
                     recubed: false,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 None,
@@ -1871,6 +1900,7 @@ mod tests {
                     conflicts: 80,
                     recubed: false,
                     fallback_triggered: false,
+                    specialist_cpu_sec: 0.0,
                     n_children_spawned: 0,
                 },
                 Some(job.2),
