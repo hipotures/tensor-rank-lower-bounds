@@ -5,6 +5,7 @@ use crate::solver::{
     generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored,
     verify_and_compress_lrat, verify_sat_via_python, SolveStatus, ToolPaths,
 };
+use crate::storage::{free_gb, ProofStorage, SPILL_PREFIX};
 use crate::types::{
     append_jsonl, atomic_write_json, sort_pending_specs, utc_now_iso, ArmDecision, CampaignState,
     ControllerMode, CuberMode, LeafSpec, RecubeTreeEdge, SolverKind, TargetState, VerifiedRecord,
@@ -126,20 +127,6 @@ impl CpuTokenPool {
         let st = self.state.lock().unwrap();
         (st.solve_active, st.verify_active)
     }
-}
-
-pub fn free_gb(path: &Path) -> f64 {
-    let _ = fs::create_dir_all(path);
-    let Ok(cstr) = std::ffi::CString::new(path.to_string_lossy().as_bytes()) else {
-        return 100.0;
-    };
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::statvfs(cstr.as_ptr(), &mut st) };
-    if rc != 0 {
-        return 100.0;
-    }
-    let bytes = (st.f_bavail as f64) * (st.f_frsize as f64);
-    ((bytes / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0
 }
 
 /// Conservative additional headroom estimate, not a reservation or an RSS limit.
@@ -267,7 +254,9 @@ pub fn dir_size_bytes(path: &Path) -> u64 {
                 let p = ent.path();
                 if let Ok(md) = ent.metadata() {
                     if md.is_dir() {
-                        stack.push(p);
+                        if !ent.file_name().to_string_lossy().starts_with(SPILL_PREFIX) {
+                            stack.push(p);
+                        }
                     } else {
                         total += md.len();
                     }
@@ -589,6 +578,7 @@ pub struct RunConfig {
 }
 
 struct SolveJob {
+    proof_stem: PathBuf,
     job_id: u64,
     spec: LeafSpec,
     q: u32,
@@ -812,7 +802,7 @@ fn execute_recube_inline(
     );
     let cubes_path = cfg.tmp_dir.join(format!("{}.cubes", pid_tag));
     let ref_cnf_path = cfg.tmp_dir.join(format!("{}_ref.cnf", pid_tag));
-    let ref_lrat_path = cfg.tmp_dir.join(format!("{}_ref.lrat", pid_tag));
+    let ref_lrat_path = job.proof_stem.with_extension("lrat");
 
     // A selector belongs only to its leaf. March and the split proof must use
     // the original variable space so children remain valid across restarts.
@@ -1127,8 +1117,8 @@ fn solve_worker_loop(
             SolverKind::Kissat => "drat",
             SolverKind::Cadical => "lrat",
         };
-        let mut proof_path = cfg.tmp_dir.join(format!("{}.{}", stem, proof_ext));
-        let lrat_path = cfg.tmp_dir.join(format!("{}.lrat", stem));
+        let mut proof_path = job.proof_stem.with_extension(proof_ext);
+        let lrat_path = job.proof_stem.with_extension("lrat");
 
         let ref_extra: Vec<Vec<i32>> = if job.spec.is_refutation {
             job.spec
@@ -1153,7 +1143,8 @@ fn solve_worker_loop(
         let (n_vars, _) = match written {
             Ok(x) => x,
             Err(e) => {
-                errln!("[WRITE_ERR] {}: {}", job.spec.branch_tag, e);
+                errln!("[WRITE_ERR] {} {}: {}", job.spec.branch_tag, cnf_path.display(), e);
+                let _ = fs::remove_file(&cnf_path);
                 let _ = tx_done.send(CompletedEvent::NonTerminal {
                     job_id: job.job_id,
                     spec: job.spec,
@@ -1248,7 +1239,7 @@ fn solve_worker_loop(
                     SolverKind::Kissat => "drat",
                     SolverKind::Cadical => "lrat",
                 };
-                proof_path = cfg.tmp_dir.join(format!("{}.{}", stem, next_ext));
+                proof_path = job.proof_stem.with_extension(next_ext);
                 raw = run_solver_monitored(
                     &tools,
                     job.decision.solver,
@@ -1627,7 +1618,7 @@ fn verify_worker_loop(
         let mut stop_label: Option<String> = None;
 
         if vj.decision.solver == SolverKind::Kissat {
-            let (dt_st, s, _detail) = run_drat_trim(
+            let (dt_st, s, detail) = run_drat_trim(
                 &tools,
                 &vj.cnf_path,
                 &vj.proof_path,
@@ -1642,6 +1633,7 @@ fn verify_worker_loop(
             if let Some(sl) = shutdown_stop_label(&dt_st, stopping()) {
                 stop_label = Some(sl);
             } else if dt_st != "OK" {
+                errln!("[VERIFY_ERR] {} {} cpu={:.2}s detail={:?}", vj.spec.branch_tag, dt_st, s, detail);
                 need_fallback = true;
             }
         }
@@ -1687,8 +1679,9 @@ fn verify_worker_loop(
             } else if let Some(bs) = shutdown_stop_label(&ver.status, stopping()) {
                 // Budget/SAT stop during lrat-check: re-enqueue, NOT a fallback!
                 benign_stop = Some(bs);
-            } else if vj.decision.solver == SolverKind::Kissat {
-                need_fallback = true;
+            } else {
+                errln!("[VERIFY_ERR] {} {} detail={:?}", vj.spec.branch_tag, ver.status, ver.detail);
+                need_fallback = vj.decision.solver == SolverKind::Kissat;
             }
         }
         // Never start a fallback re-solve once the run is stopping.
@@ -1752,7 +1745,11 @@ fn verify_worker_loop(
                 let _ = fs::remove_file(&vj.lrat_path);
                 if ver.ok {
                     ver_opt = Some(ver);
+                } else {
+                    errln!("[VERIFY_ERR] {} fallback={} detail={:?}", vj.spec.branch_tag, ver.status, ver.detail);
                 }
+            } else {
+                errln!("[VERIFY_ERR] {} fallback={:?}", vj.spec.branch_tag, fb_raw.status);
             }
         }
 
@@ -1843,7 +1840,7 @@ fn init_target_via_python(
     serde_json::from_str::<TargetState>(&txt).map_err(|e| e.to_string())
 }
 
-pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
+pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
     if cfg.retain_all_lrat && !cfg.archive_lrat {
         return Err("--retain-all-lrat conflicts with --no-archive-lrat".into());
     }
@@ -1856,14 +1853,10 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     fs::create_dir_all(&cfg.specs_cache_dir).map_err(|e| e.to_string())?;
     fs::create_dir_all(&cfg.base_cache_dir).map_err(|e| e.to_string())?;
 
-    if let Ok(rd) = fs::read_dir(&cfg.tmp_dir) {
-        for ent in rd.flatten() {
-            let p = ent.path();
-            if p.is_file() {
-                let _ = fs::remove_file(&p);
-            }
-        }
-    }
+    // Never sweep a user-supplied directory. Only this invocation owns the
+    // newly created child. Reusable base CNFs live outside it.
+    let scratch = crate::storage::Scratch::new(&cfg.tmp_dir).map_err(|e| e.to_string())?;
+    cfg.tmp_dir = scratch.0.clone();
 
     let state_path = cfg.run_dir.join("state.json");
     let status_path = cfg.run_dir.join("status.json");
@@ -2098,6 +2091,12 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
     }
 
+    let mut storage = ProofStorage::new(
+        &cfg.tmp_dir, &cfg.lrat_dir, cfg.disk_min_gb, cfg.max_raw_lrat_gb,
+        cfg.max_verify_concurrent + cfg.controller_explore_workers,
+    ).map_err(|e| format!("Cannot prepare proof storage: {}", e))?;
+    outln!("[SCRATCH] available_tmp={:.3}GiB available_disk={:.3}GiB proof_cap={:.3}GiB",
+        free_gb(&cfg.tmp_dir), free_gb(&cfg.lrat_dir), cfg.max_raw_lrat_gb);
     let t_start = Instant::now();
     let deadline = t_start + Duration::from_secs_f64(cfg.wall_budget_sec);
     let global_stop = Arc::new(AtomicBool::new(false));
@@ -2208,6 +2207,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                         session_conflicts: u64,
                         session_fallbacks: u64,
                         archive_bytes_est: u64,
+                        disk_proofs: usize,
                         pool: &CpuTokenPool| {
         let elapsed = t_start.elapsed().as_secs_f64().max(0.001);
         let remaining = deadline
@@ -2280,6 +2280,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             "active_explore_jobs": in_flight_explore.len(),
             "max_workers": cfg.max_cpu_slots,
             "free_disk_gb": free_gb(&cfg.lrat_dir),
+            "disk_proofs": disk_proofs,
             "free_tmp_gb": free_gb(&cfg.tmp_dir),
             "lrat_archive_gb": ((archive_bytes_est as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
             "archive_lrat": cfg.archive_lrat,
@@ -2310,6 +2311,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         session_conflicts,
         session_fallbacks,
         archive_bytes_est,
+        storage.spilled(),
         &cpu_pool,
     );
     save_state(
@@ -2345,21 +2347,23 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
             }
             let fd = free_gb(&cfg.lrat_dir);
             let ft = free_gb(&cfg.tmp_dir);
-            if fd < cfg.disk_min_gb || ft < 4.0 {
-                if !disk_low {
+            let dest = storage.destination();
+            if fd < cfg.disk_min_gb || ft < 4.0 || dest.is_none() {
+                // A full reservation pool is normal while proofs are in flight.
+                // Keep draining workers and retry admission on completion.
+                let blocked = fd < cfg.disk_min_gb || ft < 4.0
+                    || (in_flight_exploit.is_empty() && in_flight_explore.is_empty());
+                if blocked && !disk_low {
                     outln!(
-                        "[{}] [DISK_LOW] Pausing launches! free_disk={:.2}GB free_tmp={:.2}GB",
-                        utc_now_iso(),
-                        fd,
-                        ft
+                        "[{}] [DISK_LOW] Waiting for proof space: disk={:.2}GiB tmp={:.2}GiB cap={:.2}GiB",
+                        utc_now_iso(), fd, ft, cfg.max_raw_lrat_gb,
                     );
                 }
-                disk_low = true;
+                disk_low = blocked;
                 break;
             }
-            if disk_low && fd >= cfg.disk_min_gb + 1.0 && ft >= 6.0 {
-                disk_low = false;
-            }
+            disk_low = false;
+            let proof_dir = dest.unwrap();
 
             let explore_budget_ok = cfg.explore_cpu_pct.map(|pct| {
                 let spent = (controller.total_explore_cpu_sec - initial_explore_cpu).max(0.0);
@@ -2385,8 +2389,10 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                                     .entry(tid.clone())
                                     .or_insert_with(|| Arc::new(AtomicBool::new(false)))
                                     .clone();
+                                let proof_stem = proof_dir.join(format!("j{}_exp", jid));
                                 if tx_solve
                                     .try_send(SolveJob {
+                                        proof_stem: proof_stem.clone(),
                                         job_id: jid,
                                         spec: esp,
                                         q: tm.q,
@@ -2399,6 +2405,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                                     })
                                     .is_ok()
                                 {
+                                    storage.reserve(jid, proof_stem);
                                     in_flight_explore.insert(jid);
                                     launched_explore = true;
                                 }
@@ -2474,7 +2481,9 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 .or_insert_with(|| Arc::new(AtomicBool::new(false)))
                 .clone();
 
+            let proof_stem = proof_dir.join(format!("j{}_run", jid));
             match tx_solve.try_send(SolveJob {
+                proof_stem: proof_stem.clone(),
                 job_id: jid,
                 spec: spec.clone(),
                 q,
@@ -2486,6 +2495,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 paired_base_arm: None,
             }) {
                 Ok(()) => {
+                    storage.reserve(jid, proof_stem);
                     in_flight_exploit.insert(jid, spec);
                 }
                 Err(err) => {
@@ -2523,6 +2533,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                     session_conflicts,
                     session_fallbacks,
                     archive_bytes_est,
+                    storage.spilled(),
                     &cpu_pool,
                 );
                 save_state(
@@ -2581,6 +2592,12 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         }
 
         for ev in batch {
+            match &ev {
+                CompletedEvent::Unsat { job_id, .. }
+                | CompletedEvent::Sat { job_id, .. }
+                | CompletedEvent::Recubed { job_id, .. }
+                | CompletedEvent::NonTerminal { job_id, .. } => storage.release(*job_id),
+            }
             match ev {
                 CompletedEvent::Unsat {
                     job_id,
@@ -3046,6 +3063,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
                 session_conflicts,
                 session_fallbacks,
                 archive_bytes_est,
+                storage.spilled(),
                 &cpu_pool,
             );
             let el = t_start.elapsed().as_secs_f64().max(0.001);
@@ -3091,15 +3109,6 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         let _ = h.join();
     }
 
-    if let Ok(rd) = fs::read_dir(&cfg.tmp_dir) {
-        for ent in rd.flatten() {
-            let p = ent.path();
-            if p.is_file() {
-                let _ = fs::remove_file(&p);
-            }
-        }
-    }
-
     save_state(
         &state,
         &in_flight_exploit,
@@ -3119,6 +3128,7 @@ pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
         session_conflicts,
         session_fallbacks,
         archive_bytes_est,
+        storage.spilled(),
         &cpu_pool,
     );
 

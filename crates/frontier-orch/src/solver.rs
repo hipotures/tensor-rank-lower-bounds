@@ -330,6 +330,26 @@ fn ensure_complete_sat_model(
     extract_v_lines(raw_stdout)
 }
 
+// Keep draining stderr even when the proof filesystem cannot accept a
+// single block. Retain only the tail, where solver fatal errors appear.
+fn stderr_tail(mut pipe: impl Read) -> String {
+    const LIMIT: usize = 2048;
+    let mut tail = Vec::new();
+    let mut buf = [0; 4096];
+    loop {
+        match pipe.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                tail.extend_from_slice(&buf[..n]);
+                tail.drain(..tail.len().saturating_sub(LIMIT));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    String::from_utf8_lossy(&tail).trim().to_owned()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_solver_monitored(
     tools: &ToolPaths,
@@ -363,10 +383,10 @@ pub fn run_solver_monitored(
     }
 
     let out_path = cnf_path.with_extension("sout");
-    let err_path = cnf_path.with_extension("serr");
     let fout = match File::create(&out_path) {
         Ok(f) => f,
-        Err(_) => {
+        Err(e) => {
+            errln!("[SOLVER_ERR] {}: {}", out_path.display(), e);
             return RawSolveResult {
                 status: SolveStatus::Error(-2),
                 wall_sec: 0.0,
@@ -379,23 +399,6 @@ pub fn run_solver_monitored(
             }
         }
     };
-    let ferr = match File::create(&err_path) {
-        Ok(f) => f,
-        Err(_) => {
-            let _ = fs::remove_file(&out_path);
-            return RawSolveResult {
-                status: SolveStatus::Error(-2),
-                wall_sec: 0.0,
-                solver_sec: 0.0,
-                rusage_cpu_sec: 0.0,
-                conflicts: 0,
-                decisions: 0,
-                model_text: None,
-                proof_bytes: 0,
-            };
-        }
-    };
-
     let t_int = eff_timeout.round().max(1.0) as u64;
     let mut cmd = match kind {
         SolverKind::Cadical => {
@@ -424,13 +427,13 @@ pub fn run_solver_monitored(
             c
         }
     };
-    cmd.stdout(Stdio::from(fout)).stderr(Stdio::from(ferr));
+    cmd.stdout(Stdio::from(fout)).stderr(Stdio::piped());
 
     let mut child = match spawn_in_new_session(&mut cmd) {
         Ok(ch) => ch,
-        Err(_) => {
+        Err(e) => {
+            errln!("[SOLVER_ERR] spawn {:?} {}: {}", kind, cnf_path.display(), e);
             let _ = fs::remove_file(&out_path);
-            let _ = fs::remove_file(&err_path);
             return RawSolveResult {
                 status: SolveStatus::Error(-3),
                 wall_sec: 0.0,
@@ -444,6 +447,8 @@ pub fn run_solver_monitored(
         }
     };
 
+    let stderr = child.stderr.take().expect("piped solver stderr");
+    let reader = std::thread::spawn(move || stderr_tail(stderr));
     let (stop_opt, code_opt, ru_cpu) = monitor_child_rusage(
         &mut child,
         eff_timeout,
@@ -457,7 +462,15 @@ pub fn run_solver_monitored(
     let wall_sec = t0.elapsed().as_secs_f64();
     let stdout_txt = fs::read_to_string(&out_path).unwrap_or_default();
     let _ = fs::remove_file(&out_path);
-    let _ = fs::remove_file(&err_path);
+    let detail = reader.join().unwrap_or_default();
+    if stop_opt.is_none() && !matches!(code_opt, Some(0 | 10 | 20)) {
+        let dir = proof_path.parent().unwrap_or(Path::new("."));
+        errln!(
+            "[SOLVER_ERR] {:?} cnf={} rc={:?} proof={} bytes={} available={:.3}GiB stderr={:?}",
+            kind, cnf_path.display(), code_opt, proof_path.display(),
+            proof_path.metadata().map_or(0, |m| m.len()), crate::storage::free_gb(dir), detail
+        );
+    }
 
     let (conflicts, decisions, parsed_sec) = parse_solver_stats(&stdout_txt, kind);
     // Prefer exact kernel `rusage` CPU time (`ru_utime + ru_stime`); fallback to parsed process-time

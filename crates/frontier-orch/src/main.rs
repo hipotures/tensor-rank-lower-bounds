@@ -26,6 +26,7 @@ mod ml;
 mod offline;
 mod orchestrator;
 mod solver;
+mod storage;
 mod types;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -128,7 +129,7 @@ enum Commands {
         /// Directory for independently verified SAT witnesses
         #[arg(long, default_value = "/tmp/rust_orch_scratch/witnesses")]
         witness_dir: PathBuf,
-        /// Ephemeral tmpfs scratch directory for transient .cnf/.drat/.lrat files
+        /// Scratch for CNFs and proofs. Excess raw proofs use temporary space under --lrat-dir.
         #[arg(long, default_value = "/tmp/rust_orch_scratch/run_tmp")]
         tmp_dir: PathBuf,
         /// Optional target_specs_cache directory (defaults to <run-dir>/target_specs_cache)
@@ -1033,7 +1034,11 @@ mod tests {
             controller_log_decisions: false,
         };
 
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let sentinel = tmp_dir.join("unrelated");
+        fs::write(&sentinel, "preserve").unwrap();
         orchestrator::run_orchestrator(cfg).unwrap();
+        assert_eq!(fs::read_to_string(&sentinel).unwrap(), "preserve");
 
         let final_state: CampaignState =
             serde_json::from_str(&fs::read_to_string(run_dir.join("state.json")).unwrap()).unwrap();
@@ -1069,7 +1074,7 @@ mod tests {
         let leftover: Vec<_> = fs::read_dir(&tmp_dir)
             .unwrap()
             .flatten()
-            .filter(|e| e.path().is_file())
+            .filter(|e| e.path() != sentinel)
             .collect();
         assert!(leftover.is_empty());
 
