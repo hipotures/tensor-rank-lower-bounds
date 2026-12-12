@@ -2853,6 +2853,48 @@ mod hold_and_shadow_tests {
     }
 
     #[test]
+    fn growth_policy_dispatches_only_under_calibrated_difficulty() {
+        use crate::tests::{default_test_ctrl_opts, make_dummy_branch};
+        let mut opts = default_test_ctrl_opts(ControllerMode::Active);
+        opts.default_hard_timeout = 460.;
+        let mut ctl = AdaptiveController::new(opts);
+        let branch = make_dummy_branch();
+        let spec: LeafSpec = serde_json::from_value(json!({
+            "target_id":"test_f2","branch_id":0,"branch_tag":"test_f2_b000_R4_c001",
+            "rec_level":4, "cube_lits":[1]
+        }))
+        .unwrap();
+        let decide =
+            |c: &mut AdaptiveController, n| c.decide("test_f2", 2, &spec, &branch, n, "auto").0;
+        let ts = ctl.ensure_target("test_f2", 2);
+        push_samples(ts, 200, |i| i % 2 == 1, true);
+        ts.validate_extension = true;
+        ts.refit("test_f2", 150).unwrap();
+        assert!(ts.recube_validated && ts.is_tail_model_calibrated(150));
+        assert!(decide(&mut ctl, 200).p_timeout >= 0.8);
+        let growing = |c: &mut AdaptiveController, splits: usize| {
+            let ts = c.ensure_target("test_f2", 2);
+            ts.recent_recube_flags = (0..20).map(|i| (i < splits, 4)).collect();
+        };
+        growing(&mut ctl, 8);
+        assert_eq!(decide(&mut ctl, 200).recube_depth, 2);
+        assert_eq!(decide(&mut ctl, 200).timeout_sec, 460.);
+        ctl.adaptive_binary_recube = true;
+        assert_eq!(decide(&mut ctl, 200).recube_depth, 1);
+        assert_ne!(decide(&mut ctl, 63).recube_depth, 1);
+        ctl.adaptive_binary_recube = false;
+        ctl.adaptive_timeout_max = Some(920.);
+        assert_eq!(decide(&mut ctl, 200).timeout_sec, 920.);
+        growing(&mut ctl, 5);
+        assert_eq!(decide(&mut ctl, 200).timeout_sec, 690.);
+        growing(&mut ctl, 4);
+        assert_eq!(decide(&mut ctl, 200).timeout_sec, 460.);
+        growing(&mut ctl, 8);
+        ctl.ensure_target("test_f2", 2).recube_validated = false;
+        assert_eq!(decide(&mut ctl, 200).timeout_sec, 460.);
+    }
+
+    #[test]
     fn degenerate_validation_slice_holds_previous_open_gate() {
         let mut ts = TargetControllerState::new(2, None);
         // Non-degenerate: every 5th leaf times out (8 timeouts / 32 non-timeouts in validation).
