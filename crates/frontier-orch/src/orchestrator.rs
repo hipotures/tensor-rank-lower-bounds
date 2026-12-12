@@ -2333,6 +2333,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             .map_err(|e| format!("Cannot save campaign checkpoint: {e}"))
     };
 
+    let telemetry = crate::mv::Publisher::from_env(&cfg.run_dir);
     let write_status = |label: &str,
                         state: &CampaignState,
                         in_flight_exploit: &HashMap<u64, LeafSpec>,
@@ -2436,6 +2437,9 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         add_flat_status_fields(&mut payload);
         let _ = atomic_write_json(&status_path, &payload, false);
         let _ = append_jsonl(&status_history_path, &payload);
+        if let Some(writer) = &telemetry {
+            writer.submit(&payload);
+        }
     };
 
     write_status(

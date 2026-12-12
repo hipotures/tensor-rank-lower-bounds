@@ -24,6 +24,7 @@ mod features;
 mod fixtures;
 mod horizon;
 mod ml;
+mod mv;
 mod offline;
 mod orchestrator;
 mod recovery;

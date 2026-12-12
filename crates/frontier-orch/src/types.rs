@@ -6,22 +6,31 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn utc_now_iso() -> String {
-    let secs = SystemTime::now()
+    utc_iso(false)
+}
+
+pub fn utc_iso(millis: bool) -> String {
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as libc::time_t;
+        .unwrap_or_default();
+    let secs = now.as_secs() as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe {
         libc::gmtime_r(&secs, &mut tm);
     }
     format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}Z",
         tm.tm_year + 1900,
         tm.tm_mon + 1,
         tm.tm_mday,
         tm.tm_hour,
         tm.tm_min,
-        tm.tm_sec
+        tm.tm_sec,
+        if millis {
+            format!(".{:03}", now.subsec_millis())
+        } else {
+            String::new()
+        }
     )
 }
 

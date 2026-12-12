@@ -30,6 +30,8 @@ Every witness below is decoded and independently verified via `verify_decomposit
 
 Run `python3 tools/check_frontier_results.py` to reconstruct both KT4 targets, check the witness, compare the three mod-2 tensors and audit the SS3 journals without a local campaign.
 
+See [Machina Visualis telemetry](docs/MACHINA_VISUALIS.md) for optional live monitoring of closure per CPU-hour during a resume.
+
 ## Certified Frontier SAT/LRAT Lower Bounds (Runs 016–020)
 
 All refutations below are 100% cube-tree-complete and independently `lrat-check`-verified:
