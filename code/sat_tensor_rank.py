@@ -302,6 +302,9 @@ class EncodedInstance:
     A_vars: List[List[object]]
     B_vars: List[List[object]]
     C_vars: List[List[object]]
+    # Provenance for optional profile enumeration. Unknown layouts cannot
+    # safely assume a lex order or exclude a zero A column.
+    f2_order: Optional[Tuple[bool, int, Optional[Tuple[int, ...]]]] = None
 
 
 def _canonical_mode_perm(dims: Tuple[int, int, int]) -> Tuple[int, int, int]:
@@ -399,7 +402,8 @@ def encode_f2_rank(
         cnf.add_lex(xs, ys, strict=assume_minimal)
 
     return EncodedInstance(
-        q=2, rank=rank, perm=perm, dims_abc=(dA, dB, dC), cnf=cnf, A_vars=A, B_vars=B, C_vars=C
+        q=2, rank=rank, perm=perm, dims_abc=(dA, dB, dC), cnf=cnf, A_vars=A, B_vars=B, C_vars=C,
+        f2_order=(assume_minimal, lex_start_col, None if fixed_A0 is None else tuple(fixed_A0)),
     )
 
 

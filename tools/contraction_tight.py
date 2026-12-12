@@ -179,6 +179,11 @@ def auto_extra_clauses(enc, tensor, branch, assume_minimal):
     alphabet = range(int(assume_minimal), 1 << da)
     fixed_a = branch.get("fixed_A0")
     separate = fixed_a is not None or branch.get("fixed_B0") is not None
+    expected = (assume_minimal, int(separate), None if fixed_a is None else tuple(fixed_a))
+    if type(assume_minimal) is not bool or getattr(enc, "f2_order", None) != expected:
+        # Valid production v1 calls always agree. For custom encoders or
+        # mismatched branch metadata, never infer an ordering from dimensions.
+        return extra_clauses(enc, tensor)
     if fixed_a is not None:
         if len(fixed_a) != da:
             raise ValueError("Unexpected fixed A column width")
