@@ -1701,6 +1701,7 @@ def _build_initial_cubes_for_branch(
     assume_minimal: bool,
     depth: int,
     tmp_dir: Path,
+    existing: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Pre-cube a base branch (e.g. for kg3 which has only 5 branches < 16 cores)."""
     sp = ctx.branch_specs[branch_id]
@@ -1722,27 +1723,34 @@ def _build_initial_cubes_for_branch(
             lex_start_col=lex_start, mode_perm=ctx.mode_perm,
         )
 
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    cnf_p = tmp_dir / f"initcube_{ctx.target_id}_b{branch_id:03d}.cnf"
-    cub_p = tmp_dir / f"initcube_{ctx.target_id}_b{branch_id:03d}.cubes"
-    enc.cnf.write_dimacs(cnf_p)
-    ok, cubes = generate_march_cubes(cnf_p, cub_p, depth=depth, timeout_sec=15.0)
-    cnf_p.unlink(missing_ok=True)
-    cub_p.unlink(missing_ok=True)
+    if existing is not None:
+        cubes = existing["cubes"]
+    else:
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        cnf_p = tmp_dir / f"initcube_{ctx.target_id}_b{branch_id:03d}.cnf"
+        cub_p = tmp_dir / f"initcube_{ctx.target_id}_b{branch_id:03d}.cubes"
+        enc.cnf.write_dimacs(cnf_p)
+        ok, cubes = generate_march_cubes(cnf_p, cub_p, depth=depth, timeout_sec=15.0)
+        cnf_p.unlink(missing_ok=True)
+        cub_p.unlink(missing_ok=True)
 
-    if (not ok) or len(cubes) < 2:
-        cand_vars = []
-        dA = enc.dims_abc[0]
-        for m in range(1, ctx.core_rank):
-            for a in range(dA):
-                v = enc.A_vars[a][m] if ctx.q == 2 else enc.A_vars[a][m][0]
-                cand_vars.append(v)
+        if (not ok) or len(cubes) < 2:
+            cand_vars = []
+            dA = enc.dims_abc[0]
+            for m in range(1, ctx.core_rank):
+                for a in range(dA):
+                    v = enc.A_vars[a][m] if ctx.q == 2 else enc.A_vars[a][m][0]
+                    cand_vars.append(v)
+                    if len(cand_vars) >= 3:
+                        break
                 if len(cand_vars) >= 3:
                     break
-            if len(cand_vars) >= 3:
-                break
-        cubes = generate_tautology_cubes(cand_vars[:3])
+            cubes = generate_tautology_cubes(cand_vars[:3])
 
+    if (len(cubes) < 2 or any(not c or any(type(x) is not int or
+            not 1 <= abs(x) <= enc.cnf.n_vars for x in c)
+            or len(set(map(abs,c))) != len(c) for c in cubes)):
+        raise ValueError(f"Invalid initial split for {ctx.target_id} branch {branch_id}")
     base_tag = f"{ctx.target_id}_b{branch_id:03d}"
     ref_tag = f"{base_tag}_L0_ref"
     tasks: List[Dict[str, Any]] = []
@@ -1783,6 +1791,8 @@ def _build_initial_cubes_for_branch(
         "n_cubes": len(cubes),
         "cubes": cubes,
     }
+    if existing is not None and any(existing.get(k) != v for k,v in edge.items()):
+        raise ValueError(f"Conflicting initial split for {base_tag}")
     return tasks, edge
 
 
@@ -2039,13 +2049,30 @@ def initialize_target_state(
     am = bool(ctx.default_assume_minimal)
     if len(ctx.branch_specs) < 16:
         # Few base branches (< 16 cores) -> immediately pre-cube each at depth 4 so all workers saturate
+        # A crash can leave complete L0 rows before the first checkpoint.
+        # Reuse those exact cubes. A second append would create duplicate
+        # parents, and rerunning a cuber could change the recorded partition.
+        initial = {}
+        if tree_log.exists():
+            text = tree_log.read_text(encoding="utf-8")
+            if text and not text.endswith("\n"):
+                raise ValueError(f"Incomplete initial split journal {tree_log}")
+            for line in text.splitlines():
+                row = json.loads(line)
+                if row["parent_tag"] in initial:
+                    raise ValueError(f"Duplicate parent in {tree_log}")
+                initial[row["parent_tag"]] = row
         pending: List[Dict[str, Any]] = []
         for bid in range(len(ctx.branch_specs)):
+            prior = initial.get(f"{target_id}_b{bid:03d}")
             tasks, edge = _build_initial_cubes_for_branch(
-                ctx, bid, assume_minimal=am, depth=4, tmp_dir=tmp_dir
+                ctx, bid, assume_minimal=am, depth=4, tmp_dir=tmp_dir, existing=prior
             )
             pending.extend(tasks)
-            append_jsonl(tree_log, edge)
+            if prior is None:
+                append_jsonl(tree_log, edge)
+        with tree_log.open("rb") as journal:
+            os.fsync(journal.fileno())
     else:
         # >= 16 base branches: launch directly; adaptive re-cubing splits any straggler!
         pending = []

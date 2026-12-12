@@ -30,3 +30,28 @@ class TreeTests(unittest.TestCase):
             p.write_text((json.dumps(dict(branch_tag='a'))+'\n')*2)
             with self.assertRaises(ValueError):
                 load_jsonl_map(p,'branch_tag')
+
+    def test_partial_initial_split_journal_is_reused(self):
+        from overnight_frontier_orchestrator import initialize_target_state
+        from types import SimpleNamespace
+        from structured_tensors import IntTensor
+        from unittest.mock import patch
+        ctx = SimpleNamespace(target_id='tiny',q=2,core_rank=2,peel_cost=0,
+                              implied_full_lb_if_unsat=3,default_assume_minimal=True,
+                              Tc=IntTensor('tiny',(1,2,2),{(0,0,0):1}),mode_perm=(0,1,2),
+                              branch_specs=[{},{}],aut_meta={})
+        with tempfile.TemporaryDirectory() as td, patch(
+            'overnight_frontier_orchestrator.generate_march_cubes',return_value=(True,[[1],[-1]])
+        ) as march:
+            folder=Path(td)
+            first=initialize_target_state('tiny',ctx,folder,folder)
+            log=folder/'recube_trees_tiny.jsonl'
+            full=log.read_bytes()
+            log.write_bytes(full.splitlines(keepends=True)[0])
+            self.assertEqual(initialize_target_state('tiny',ctx,folder,folder),first)
+            self.assertEqual(log.read_bytes(),full)
+            self.assertEqual(initialize_target_state('tiny',ctx,folder,folder),first)
+            self.assertEqual(march.call_count,3)
+            log.write_bytes(full[:-1])
+            with self.assertRaises(ValueError):
+                initialize_target_state('tiny',ctx,folder,folder)
