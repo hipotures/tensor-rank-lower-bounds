@@ -1,0 +1,1970 @@
+{
+  "binary": "35e7795d7155db87131a2de3e526b2da64313def609e9333ec97d375b71aaa65",
+  "checker": "ab3cbbe5163932d9cd9dcfbd3d37f09c4b3d369cbbdc01b75fcb17e394f359f3",
+  "source": "501a76bdc87974cedb12620bd86395181a101591fdf0387d1032002d03ec5fd1",
+  "seconds": 5,
+  "parent_weights": [
+    5.960464477539063e-08,
+    1.4901161193847656e-08,
+    5.960464477539063e-08,
+    5.960464477539063e-08,
+    5.960464477539063e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    5.960464477539063e-08,
+    5.960464477539063e-08,
+    5.960464477539063e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    5.960464477539063e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    5.960464477539063e-08,
+    5.960464477539063e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    1.4901161193847656e-08,
+    5.960464477539063e-08,
+    1.4901161193847656e-08,
+    5.960464477539063e-08,
+    5.960464477539063e-08,
+    1.4901161193847656e-08,
+    5.960464477539063e-08
+  ],
+  "starts": [
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c001_R9_c003",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c001_R8_c002_R9_c001",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001",
+    "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000",
+    "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000"
+  ],
+  "rows": [
+    {
+      "parent_scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.25,
+        0.25,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.5,
+        0.0,
+        1.0,
+        1.0,
+        0.5,
+        0.0,
+        0.5,
+        0.0,
+        0.5,
+        0.25,
+        0.75,
+        0.0,
+        0.0,
+        0.5,
+        0.0,
+        0.75
+      ],
+      "solver_outcomes": [
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.003,
+          "total_cpu_sec": 5.003
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.021,
+          "total_cpu_sec": 5.021
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.032,
+          "total_cpu_sec": 5.032
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.039,
+          "total_cpu_sec": 5.039
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.019,
+          "total_cpu_sec": 5.019
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.041,
+          "total_cpu_sec": 5.041
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.03,
+          "total_cpu_sec": 5.03
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.04,
+          "total_cpu_sec": 5.04
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.025,
+          "total_cpu_sec": 5.025
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.026,
+          "total_cpu_sec": 5.026
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.038,
+          "total_cpu_sec": 5.038
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.029,
+          "total_cpu_sec": 5.029
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.014,
+          "total_cpu_sec": 5.014
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c001_R8_c002_R9_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 3.039,
+          "total_cpu_sec": 5.951
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.019,
+          "total_cpu_sec": 5.019
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.006,
+          "total_cpu_sec": 5.006
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.015,
+          "total_cpu_sec": 5.015
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.033,
+          "total_cpu_sec": 5.033
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.025,
+          "total_cpu_sec": 5.025
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.992,
+          "total_cpu_sec": 4.992
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.003,
+          "total_cpu_sec": 5.003
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.006,
+          "total_cpu_sec": 5.006
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.848,
+          "total_cpu_sec": 4.848
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.895,
+          "total_cpu_sec": 4.895
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.033,
+          "total_cpu_sec": 5.033
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.965,
+          "total_cpu_sec": 4.965
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.007,
+          "total_cpu_sec": 5.007
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.02,
+          "total_cpu_sec": 5.02
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000_R10_c002",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.005,
+          "total_cpu_sec": 0.082
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.468,
+          "total_cpu_sec": 0.889
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000_R10_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.505,
+          "total_cpu_sec": 1.006
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.031,
+          "total_cpu_sec": 5.031
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.998,
+          "total_cpu_sec": 4.998
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c001_R9_c003",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 3.569,
+          "total_cpu_sec": 7.241
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.964,
+          "total_cpu_sec": 4.964
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.975,
+          "total_cpu_sec": 4.975
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.975,
+          "total_cpu_sec": 4.975
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.967,
+          "total_cpu_sec": 4.967
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.96,
+          "total_cpu_sec": 4.96
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.967,
+          "total_cpu_sec": 4.967
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.967,
+          "total_cpu_sec": 4.967
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.986,
+          "total_cpu_sec": 4.986
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.98,
+          "total_cpu_sec": 4.98
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.978,
+          "total_cpu_sec": 4.978
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.006,
+          "total_cpu_sec": 0.078
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.941,
+          "total_cpu_sec": 4.941
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001_R10_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.004,
+          "total_cpu_sec": 0.088
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.463,
+          "total_cpu_sec": 7.774
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.964,
+          "total_cpu_sec": 4.964
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.987,
+          "total_cpu_sec": 4.987
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.987,
+          "total_cpu_sec": 4.987
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.999,
+          "total_cpu_sec": 4.999
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.979,
+          "total_cpu_sec": 4.979
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.959,
+          "total_cpu_sec": 4.959
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.993,
+          "total_cpu_sec": 4.993
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.974,
+          "total_cpu_sec": 4.974
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.983,
+          "total_cpu_sec": 4.983
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.99,
+          "total_cpu_sec": 4.99
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.995,
+          "total_cpu_sec": 4.995
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.007,
+          "total_cpu_sec": 0.081
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.005,
+          "total_cpu_sec": 0.084
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.974,
+          "total_cpu_sec": 4.974
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.984,
+          "total_cpu_sec": 4.984
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.987,
+          "total_cpu_sec": 4.987
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.971,
+          "total_cpu_sec": 4.971
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001_R10_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 1.169,
+          "total_cpu_sec": 2.165
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001_R10_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 1.028,
+          "total_cpu_sec": 2.114
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.994,
+          "total_cpu_sec": 4.994
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.977,
+          "total_cpu_sec": 4.977
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.949,
+          "total_cpu_sec": 4.949
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.99,
+          "total_cpu_sec": 4.99
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.994,
+          "total_cpu_sec": 4.994
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.992,
+          "total_cpu_sec": 4.992
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.973,
+          "total_cpu_sec": 4.973
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.972,
+          "total_cpu_sec": 4.972
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.959,
+          "total_cpu_sec": 4.959
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.986,
+          "total_cpu_sec": 4.986
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.988,
+          "total_cpu_sec": 4.988
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001_R10_c003",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 2.679,
+          "total_cpu_sec": 5.515
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.971,
+          "total_cpu_sec": 4.971
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003_R10_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.434,
+          "total_cpu_sec": 0.823
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.985,
+          "total_cpu_sec": 4.985
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.986,
+          "total_cpu_sec": 4.986
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.001,
+          "total_cpu_sec": 5.001
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.985,
+          "total_cpu_sec": 4.985
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003_R10_c003",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.615,
+          "total_cpu_sec": 1.208
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003_R10_c002",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 1.281,
+          "total_cpu_sec": 2.238
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.958,
+          "total_cpu_sec": 4.958
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.997,
+          "total_cpu_sec": 4.997
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.971,
+          "total_cpu_sec": 4.971
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.992,
+          "total_cpu_sec": 4.992
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.992,
+          "total_cpu_sec": 4.992
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.994,
+          "total_cpu_sec": 4.994
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.99,
+          "total_cpu_sec": 4.99
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.98,
+          "total_cpu_sec": 4.98
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.983,
+          "total_cpu_sec": 4.983
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.967,
+          "total_cpu_sec": 4.967
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 2.034,
+          "total_cpu_sec": 3.577
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.978,
+          "total_cpu_sec": 4.978
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.984,
+          "total_cpu_sec": 4.984
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003_R10_c003",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 3.319,
+          "total_cpu_sec": 6.193
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.976,
+          "total_cpu_sec": 4.976
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.995,
+          "total_cpu_sec": 4.995
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.992,
+          "total_cpu_sec": 4.992
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.946,
+          "total_cpu_sec": 4.946
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.989,
+          "total_cpu_sec": 4.989
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.986,
+          "total_cpu_sec": 4.986
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.98,
+          "total_cpu_sec": 4.98
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.985,
+          "total_cpu_sec": 4.985
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.972,
+          "total_cpu_sec": 4.972
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.967,
+          "total_cpu_sec": 4.967
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.983,
+          "total_cpu_sec": 4.983
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.989,
+          "total_cpu_sec": 4.989
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.971,
+          "total_cpu_sec": 4.971
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.982,
+          "total_cpu_sec": 4.982
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.229,
+          "total_cpu_sec": 0.444
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.974,
+          "total_cpu_sec": 4.974
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000_R10_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 2.2,
+          "total_cpu_sec": 3.842
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.96,
+          "total_cpu_sec": 4.96
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.993,
+          "total_cpu_sec": 4.993
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.985,
+          "total_cpu_sec": 4.985
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.964,
+          "total_cpu_sec": 4.964
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.982,
+          "total_cpu_sec": 4.982
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.99,
+          "total_cpu_sec": 4.99
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.993,
+          "total_cpu_sec": 4.993
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.984,
+          "total_cpu_sec": 4.984
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.986,
+          "total_cpu_sec": 4.986
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000_R10_c003",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 2.563,
+          "total_cpu_sec": 4.547
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.967,
+          "total_cpu_sec": 4.967
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.977,
+          "total_cpu_sec": 4.977
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.973,
+          "total_cpu_sec": 4.973
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.986,
+          "total_cpu_sec": 4.986
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.985,
+          "total_cpu_sec": 4.985
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.997,
+          "total_cpu_sec": 4.997
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.0,
+          "total_cpu_sec": 5.0
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.984,
+          "total_cpu_sec": 4.984
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.984,
+          "total_cpu_sec": 4.984
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.996,
+          "total_cpu_sec": 4.996
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.978,
+          "total_cpu_sec": 4.978
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.997,
+          "total_cpu_sec": 4.997
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.987,
+          "total_cpu_sec": 4.987
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.996,
+          "total_cpu_sec": 4.996
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003_R10_c002",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.0,
+          "total_cpu_sec": 5.0
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003_R10_c003",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.997,
+          "total_cpu_sec": 4.997
+        }
+      ],
+      "name": "depth2",
+      "flags": [
+        "--kg3-tight",
+        "--closure-telemetry",
+        "--archive-coverage-only",
+        "--max-lrat-archive-gb",
+        "0",
+        "--controller",
+        "shadow",
+        "--recube-depth",
+        "2"
+      ],
+      "cpu": 720.607326,
+      "wall": 48.23396263096947,
+      "effective": 14.939832572190973,
+      "measured": 718.6853312030001,
+      "full": 2,
+      "weight": 6.75,
+      "full_rate": 9.991572025733195,
+      "weight_rate": 33.72155558684953,
+      "pending": 0,
+      "hard": 101,
+      "explore": 9.362,
+      "explore_count": 2,
+      "arms": {
+        "kissat_unsat_smallproof": 152
+      },
+      "outcomes": {
+        "RECUBED": 30,
+        "UNSAT": 21,
+        "HARD_TIMEOUT": 101
+      },
+      "timeouts": {
+        "5.0": 152
+      },
+      "caps": {},
+      "handoff_budgets": {},
+      "dispatch_depths": {
+        "2": 152
+      },
+      "dispatch_budgets_rounded": {
+        "5": 152
+      },
+      "widths": {
+        "4": 30
+      },
+      "reasons": {
+        "TIMEOUT": 30
+      },
+      "coverage": 30,
+      "archives": 30,
+      "calibrated": null,
+      "full_mask": "00000000000000000011000000000000",
+      "direct_hashes": null,
+      "root_weight_per_cpu_h": 1.1166451900154197e-06
+    },
+    {
+      "parent_scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        0.5,
+        0.0,
+        0.5,
+        0.0,
+        0.0,
+        0.0,
+        0.5,
+        0.0,
+        0.0,
+        0.5,
+        0.0,
+        0.5
+      ],
+      "solver_outcomes": [
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.786,
+          "total_cpu_sec": 4.786
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.895,
+          "total_cpu_sec": 4.895
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.544,
+          "total_cpu_sec": 4.544
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.756,
+          "total_cpu_sec": 4.756
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.767,
+          "total_cpu_sec": 4.767
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.933,
+          "total_cpu_sec": 4.933
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.907,
+          "total_cpu_sec": 4.907
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.886,
+          "total_cpu_sec": 4.886
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.882,
+          "total_cpu_sec": 4.882
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.007,
+          "total_cpu_sec": 5.007
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.892,
+          "total_cpu_sec": 4.892
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.904,
+          "total_cpu_sec": 4.904
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 3.538,
+          "total_cpu_sec": 3.538
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.929,
+          "total_cpu_sec": 4.929
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.304,
+          "total_cpu_sec": 4.304
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c001_R8_c002_R9_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 3.21,
+          "total_cpu_sec": 6.09
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.959,
+          "total_cpu_sec": 4.959
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.9,
+          "total_cpu_sec": 4.9
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.787,
+          "total_cpu_sec": 4.787
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.011,
+          "total_cpu_sec": 5.011
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.887,
+          "total_cpu_sec": 4.887
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.916,
+          "total_cpu_sec": 4.916
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.022,
+          "total_cpu_sec": 4.022
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.701,
+          "total_cpu_sec": 4.701
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.641,
+          "total_cpu_sec": 4.641
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.774,
+          "total_cpu_sec": 4.774
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.952,
+          "total_cpu_sec": 4.952
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.817,
+          "total_cpu_sec": 4.817
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.908,
+          "total_cpu_sec": 4.908
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.416,
+          "total_cpu_sec": 4.416
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.479,
+          "total_cpu_sec": 0.94
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.005,
+          "total_cpu_sec": 0.078
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c001_R9_c003",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 3.648,
+          "total_cpu_sec": 7.216
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003",
+          "status": "RECUBED",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.775,
+          "total_cpu_sec": 4.775
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.187,
+          "total_cpu_sec": 4.187
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c002_R8_c001_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.464,
+          "total_cpu_sec": 4.464
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.765,
+          "total_cpu_sec": 4.765
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c002_R7_c002_R8_c002_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.935,
+          "total_cpu_sec": 4.935
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c000_R7_c001_R8_c003_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.982,
+          "total_cpu_sec": 4.982
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.798,
+          "total_cpu_sec": 4.798
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.948,
+          "total_cpu_sec": 4.948
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.818,
+          "total_cpu_sec": 4.818
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c003_R8_c000_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.924,
+          "total_cpu_sec": 4.924
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c001_R5_c003_R6_c003_R7_c002_R8_c002_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.938,
+          "total_cpu_sec": 4.938
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c002_R6_c001_R7_c001_R8_c003_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.5,
+          "total_cpu_sec": 4.5
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.601,
+          "total_cpu_sec": 4.601
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c000_R2_c011_R3_c000_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.658,
+          "total_cpu_sec": 4.658
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c002_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.477,
+          "total_cpu_sec": 4.477
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.846,
+          "total_cpu_sec": 4.846
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.969,
+          "total_cpu_sec": 1.773
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001_R10_c000",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 1.352,
+          "total_cpu_sec": 2.545
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c000_R8_c003_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.87,
+          "total_cpu_sec": 4.87
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.348,
+          "total_cpu_sec": 4.348
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c000_R5_c002_R6_c001_R7_c003_R8_c003_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.593,
+          "total_cpu_sec": 4.593
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c002_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.738,
+          "total_cpu_sec": 4.738
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.78,
+          "total_cpu_sec": 4.78
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c000_R6_c003_R7_c002_R8_c003_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.801,
+          "total_cpu_sec": 4.801
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c001_R9_c002_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.649,
+          "total_cpu_sec": 4.649
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.964,
+          "total_cpu_sec": 4.964
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.863,
+          "total_cpu_sec": 4.863
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.403,
+          "total_cpu_sec": 4.403
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.673,
+          "total_cpu_sec": 4.673
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b000_L0_c015_R1_c001_R2_c002_R3_c003_R4_c003_R5_c003_R6_c001_R7_c001_R8_c003_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.249,
+          "total_cpu_sec": 4.249
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003_R10_c001",
+          "status": "UNSAT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 0.862,
+          "total_cpu_sec": 1.688
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c001_R7_c003_R8_c000_R9_c002_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.941,
+          "total_cpu_sec": 4.941
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.843,
+          "total_cpu_sec": 4.843
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c002_R8_c000_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.431,
+          "total_cpu_sec": 4.431
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c000_R6_c003_R7_c003_R8_c000_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.158,
+          "total_cpu_sec": 4.158
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.961,
+          "total_cpu_sec": 4.961
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c002_R6_c001_R7_c001_R8_c002_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.663,
+          "total_cpu_sec": 4.663
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.861,
+          "total_cpu_sec": 4.861
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.886,
+          "total_cpu_sec": 4.886
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c000_R7_c002_R8_c001_R9_c002_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.882,
+          "total_cpu_sec": 4.882
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.537,
+          "total_cpu_sec": 4.537
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c001_R8_c002_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.82,
+          "total_cpu_sec": 4.82
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c002_R7_c003_R8_c000_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.947,
+          "total_cpu_sec": 4.947
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.929,
+          "total_cpu_sec": 4.929
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c000_R8_c002_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.828,
+          "total_cpu_sec": 4.828
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.457,
+          "total_cpu_sec": 4.457
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c001_R4_c003_R5_c003_R6_c003_R7_c002_R8_c003_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.828,
+          "total_cpu_sec": 4.828
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.544,
+          "total_cpu_sec": 4.544
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c001_R7_c000_R8_c003_R9_c000_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.622,
+          "total_cpu_sec": 4.622
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.734,
+          "total_cpu_sec": 4.734
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c000_R8_c001_R9_c002_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.869,
+          "total_cpu_sec": 4.869
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.725,
+          "total_cpu_sec": 4.725
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c002_R5_c001_R6_c003_R7_c001_R8_c003_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.787,
+          "total_cpu_sec": 4.787
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.0,
+          "total_cpu_sec": 5.0
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c001_R6_c001_R7_c001_R8_c001_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.998,
+          "total_cpu_sec": 4.998
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 4.991,
+          "total_cpu_sec": 4.991
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c001_R8_c001_R9_c001_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.0,
+          "total_cpu_sec": 5.0
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003_R10_c000",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.0,
+          "total_cpu_sec": 5.0
+        },
+        {
+          "branch_tag": "kg3_f2_r13_m1_b001_L0_c015_R1_c002_R2_c012_R3_c003_R4_c003_R5_c002_R6_c002_R7_c003_R8_c000_R9_c003_R10_c001",
+          "status": "HARD_TIMEOUT",
+          "timeout_sec": 5.0,
+          "solve_cpu_sec": 5.0,
+          "total_cpu_sec": 5.0
+        }
+      ],
+      "name": "depth1",
+      "flags": [
+        "--kg3-tight",
+        "--closure-telemetry",
+        "--archive-coverage-only",
+        "--max-lrat-archive-gb",
+        "0",
+        "--controller",
+        "shadow",
+        "--recube-depth",
+        "1"
+      ],
+      "cpu": 425.141831,
+      "wall": 30.93767002702225,
+      "effective": 13.741882650783444,
+      "measured": 423.7432848879999,
+      "full": 2,
+      "weight": 4.5,
+      "full_rate": 16.935524747269575,
+      "weight_rate": 38.10493068135654,
+      "pending": 0,
+      "hard": 55,
+      "explore": 0,
+      "explore_count": 0,
+      "arms": {
+        "kissat_unsat_smallproof": 92
+      },
+      "outcomes": {
+        "RECUBED": 30,
+        "UNSAT": 7,
+        "HARD_TIMEOUT": 55
+      },
+      "timeouts": {
+        "5.0": 92
+      },
+      "caps": {},
+      "handoff_budgets": {},
+      "dispatch_depths": {
+        "1": 92
+      },
+      "dispatch_budgets_rounded": {
+        "5": 92
+      },
+      "widths": {
+        "2": 30
+      },
+      "reasons": {
+        "TIMEOUT": 30
+      },
+      "coverage": 30,
+      "archives": 30,
+      "calibrated": null,
+      "full_mask": "00000000000000000011000000000000",
+      "direct_hashes": null,
+      "root_weight_per_cpu_h": 1.3248846668476651e-06
+    }
+  ]
+}

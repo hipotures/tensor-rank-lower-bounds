@@ -85,7 +85,7 @@ def cut(source, stress=False, tight=False):
     return rows
 
 
-def job(a,tmp,label,extra,starts):
+def job(a,tmp,label,extra,starts,*,seconds=1,generations=1,budget=150,scratch=None):
     old=label=='original'
     binary=a.original if old else a.binary
     source=read(a.source/'state.json')
@@ -100,15 +100,17 @@ def job(a,tmp,label,extra,starts):
     run.mkdir()
     (run/'state.json').write_text(json.dumps(dict(target_order=[TARGET],targets={TARGET:target},
         adaptive_controller=source['adaptive_controller'])))
-    args=[binary,'run','--targets',TARGET,'--run-dir',run,'--tmp-dir',tmp/'scratch',
+    args=[binary,'run','--targets',TARGET,'--run-dir',run,'--tmp-dir',scratch or tmp/'scratch',
           '--lrat-dir',tmp/'archive','--witness-dir',tmp/'witness','--specs-cache-dir',a.specs,
           '--workers','16','--max-cpu-slots','16','--max-verify-concurrent','8',
           '--controller-tier2-min-leaves','50','--controller-refit-every-leaves','30',
           '--controller-explore-workers','1','--controller-log-decisions',
-          '--max-rec-level',str(starts[0]['rec_level']+1),'--hard-timeout','1','--wall-budget','150',
+          '--max-rec-level',str(starts[0]['rec_level']+generations),'--hard-timeout',str(seconds),'--wall-budget',str(budget),
           '--max-raw-lrat-gb','0.12','--status-interval','1']
     if '--controller' not in extra:
         args+=['--controller','active']
+    if scratch:
+        args[args.index('--max-verify-concurrent')+1]='4'
     if a.stress:
         args[args.index('--max-raw-lrat-gb')+1]='3.6'
     with (tmp/'log').open('w+') as log:
@@ -170,7 +172,11 @@ def job(a,tmp,label,extra,starts):
             assert (tmp/'archive'/TARGET/(tag+'.lrat.zst')).is_file()==r['is_refutation']
     if not old:
         assert abs(st['total_cpu_sec']-status['session_cpu_sec']) < .06
-    return dict(name=label,flags=extra,cpu=cpu,wall=wall,effective=cpu/wall,measured=st['total_cpu_sec'],
+    details = {}
+    if scratch:
+        details['parent_scores'] = [x for x,_ in progress]
+        details['solver_outcomes'] = [{k: r.get(k) for k in ('branch_tag','status','timeout_sec','solve_cpu_sec','total_cpu_sec')} for r in outcomes]
+    return dict(**details,name=label,flags=extra,cpu=cpu,wall=wall,effective=cpu/wall,measured=st['total_cpu_sec'],
                 full=closed,weight=weight,full_rate=closed*3600/cpu,weight_rate=weight*3600/cpu,
                 pending=audit['pending'],hard=audit['hard_timeouts']-1,
                 explore=sum(r['total_cpu_sec'] for r in trials),explore_count=len(trials),
