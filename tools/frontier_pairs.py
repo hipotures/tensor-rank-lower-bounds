@@ -17,7 +17,7 @@ import time
 
 from check_frontier_dimacs import emit, ROOT, TARGET, KG, ENCODING, AUTO_ENCODING
 from export_target_base_cnf import verify_sat_model
-from verify_target_closure import sha256_file
+from verify_target_closure import sha256_file, checker_success
 
 STOP = threading.Event()
 
@@ -97,10 +97,10 @@ def certify(a, spec, cnf, tmp, stages):
                                     log, 610, lrat, cap)
         if t['stop']:
             return 'trim_'+t['stop']
-        if t['rc'] or 'VERIFIED' not in log.read_text(errors='replace'):
+        if t['rc'] or not checker_success(log.read_text(errors='replace')):
             return 'trim_error'
     check = stages['check'] = stage([BIN/'lrat-check',cnf,lrat], log, 600)
-    if check['rc'] or 'VERIFIED' not in log.read_text(errors='replace'):
+    if check['rc'] or not checker_success(log.read_text(errors='replace')):
         return 'check_error'
     z = stages['compress'] = stage(['zstd','-q','-3','-T1',lrat,'-o',zst], log,120,zst)
     if z['rc'] or not z['bytes']:

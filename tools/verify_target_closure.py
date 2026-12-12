@@ -67,6 +67,12 @@ NodeLits = Tuple[int, List[int], bool, List[List[int]], bool]
 # Shared helpers (also used by verify_run018_closures.py)
 # ---------------------------------------------------------------------------------------------
 
+def checker_success(text: str) -> bool:
+    lines = {line.strip() for line in text.splitlines()}
+    return bool(lines & {"c VERIFIED", "s VERIFIED"}) and not any(
+        "NOT VERIFIED" in line or "Verification incomplete" in line for line in lines)
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -114,6 +120,8 @@ def load_jsonl_map(path: Path, key_field: str) -> Dict[str, Dict[str, Any]]:
         if not line.strip():
             continue
         rec = json.loads(line)
+        if rec[key_field] in out:
+            raise ValueError(f"Duplicate {key_field} in {path}: {rec[key_field]}")
         out[rec[key_field]] = rec
     return out
 
@@ -146,6 +154,9 @@ def write_cnf_for_node(
         lex_start_col=lex_start,
         mode_perm=mp,
     )
+    if any(type(x) is not int or not 1 <= abs(x) <= enc.cnf.n_vars
+           for cube in [clits, *rcubes] for x in cube):
+        raise ValueError("Persistent cube outside the base variable space")
     for lit in clits:
         enc.cnf.add(lit)
     if is_ref:
@@ -162,7 +173,7 @@ def write_cnf_for_node(
             append_auto_clauses(enc, Tc, sp, assume_minimal)
         else:
             from experimental_kg3_tight_cnf import ENCODING, append_tight_clauses
-            if encoding != ENCODING or not assume_minimal:
+            if q != 2 or encoding != ENCODING or not assume_minimal:
                 raise ValueError(f"Unsupported leaf encoding {encoding}")
             append_tight_clauses(enc, Tc, sp, clits)
     enc.cnf.write_dimacs(cnf_path)
@@ -193,9 +204,14 @@ def replay_retained_lrat(
             subprocess.run(["zstd", "-d", "-f", "-q", str(zf), "-o", str(lrat_p)], check=True)
             raw_sha = sha256_file(lrat_p)
             expected_raw = ver_records[tag]["raw_lrat_sha256"]
-            assert raw_sha == expected_raw, f"Raw SHA mismatch on {tag}!"
+            if raw_sha != expected_raw:
+                raise ValueError(f"Raw SHA mismatch on {tag}")
+            saved = ver_records[tag].get("lrat_zst_sha256")
+            if saved and saved != sha256_file(zf):
+                raise ValueError(f"Compressed SHA mismatch on {tag}")
             chk = subprocess.run([str(LRAT_CHECK_BIN), str(cnf_p), str(lrat_p)], capture_output=True, text=True)
-            assert chk.returncode == 0 and "VERIFIED" in (chk.stdout + chk.stderr), f"lrat-check FAILED on {tag}"
+            if chk.returncode or not checker_success(chk.stdout + chk.stderr):
+                raise ValueError(f"lrat-check failed on {tag}")
             results.append({
                 "branch_tag": tag,
                 "branch_id": bid,
@@ -241,12 +257,14 @@ def replay_fresh_kissat(
                 [str(DRAT_TRIM_BIN), str(cnf_p), str(drat_p), "-L", str(lrat_p)],
                 capture_output=True, text=True, timeout=180,
             )
-            assert dt.returncode == 0 and "VERIFIED" in (dt.stdout + dt.stderr), f"drat-trim failed on {tag}"
+            if dt.returncode or not checker_success(dt.stdout + dt.stderr):
+                raise ValueError(f"drat-trim failed on {tag}")
             chk = subprocess.run(
                 [str(LRAT_CHECK_BIN), str(cnf_p), str(lrat_p)],
                 capture_output=True, text=True, timeout=120,
             )
-            assert chk.returncode == 0 and "VERIFIED" in (chk.stdout + chk.stderr), f"lrat-check failed on {tag}"
+            if chk.returncode or not checker_success(chk.stdout + chk.stderr):
+                raise ValueError(f"lrat-check failed on {tag}")
             elapsed = round(time.time() - t0, 2)
             results.append({
                 "branch_tag": tag,
@@ -293,7 +311,8 @@ def replay_fresh_cadical(
                 [str(LRAT_CHECK_BIN), str(cnf_p), str(lrat_p)],
                 capture_output=True, text=True, timeout=120,
             )
-            assert chk.returncode == 0 and "VERIFIED" in (chk.stdout + chk.stderr), f"lrat-check failed on {tag}"
+            if chk.returncode or not checker_success(chk.stdout + chk.stderr):
+                raise ValueError(f"lrat-check failed on {tag}")
             elapsed = round(time.time() - t0, 2)
             results.append({
                 "branch_tag": tag,
@@ -356,7 +375,16 @@ def audit_tree(
 
     def check_record(tag: str) -> None:
         rec = ver[tag]
-        if rec.get("lrat_verified") is False or not HEX64_RE.match(rec.get("raw_lrat_sha256", "")):
+        from contraction_tight import ENCODING, AUTO_ENCODING
+        from experimental_kg3_tight_cnf import ENCODING as KG, TARGET
+        bid, _, ref, _, minimal = node_lits[tag]
+        encoding = rec.get("cnf_encoding")
+        if (rec.get("lrat_verified", True) is not True
+                or not HEX64_RE.fullmatch(rec.get("raw_lrat_sha256") or "")
+                or rec.get("branch_id", bid) != bid or rec.get("is_refutation", ref) != ref
+                or encoding not in (None, KG, ENCODING, AUTO_ENCODING)
+                or (encoding and (ref or st.get("q", 2) != 2))
+                or (encoding == KG and (target_id != TARGET or not minimal))):
             bad_records.append(tag)
         visited.add(tag)
 
@@ -376,6 +404,9 @@ def audit_tree(
     stack = list(reversed(roots))
     while stack:
         tag, info, depth = stack.pop()
+        if tag in node_lits:
+            bad_edges.append(tag)
+            continue
         bid, plits, is_ref, rcubes, am = info
         rec = ver.get(tag)
         if rec is not None and "assume_minimal" in rec:
@@ -401,7 +432,14 @@ def audit_tree(
             ed = edges[tag]
             used_edges.add(tag)
             by_level.setdefault(depth, Counter())["split"] += 1
-            cubes = ed["cubes"]
+            cubes = ed.get("cubes")
+            if (not isinstance(cubes, list) or not isinstance(ed.get("child_tags"), list)
+                    or not isinstance(ed.get("n_cubes"), int) or not ed.get("ref_tag")
+                    or ed.get("branch_id", bid) != bid or is_ref
+                    or any(not isinstance(c, list) or any(type(x) is not int or not 0 < abs(x) < 2**31
+                                                        for x in c) for c in cubes)):
+                bad_edges.append(tag)
+                continue
             widths = {len(c) for c in cubes}
             if not (len(ed["child_tags"]) == int(ed["n_cubes"]) == len(cubes) >= 2) or 0 in widths or any(
                 len({abs(x) for x in c}) != len(c) for c in cubes
@@ -412,6 +450,9 @@ def audit_tree(
             if len(widths) > 1:
                 mixed_width_edges += 1
             rtag = ed["ref_tag"]
+            if rtag in node_lits:
+                bad_edges.append(tag)
+                continue
             ref_am = bool(ver.get(rtag, {}).get("assume_minimal", am))
             node_lits[rtag] = (bid, list(plits), True, [list(c) for c in cubes], ref_am)
             if rtag in ver:
@@ -419,6 +460,10 @@ def audit_tree(
             elif rtag in imported:
                 imported_seen.add(rtag)
             elif rtag in unver:
+                spec = unver[rtag][0]
+                if (not spec.get("is_refutation") or spec.get("refute_cubes") != cubes
+                        or (spec.get("cube_lits") or []) != plits):
+                    lits_mismatch.append(rtag)
                 unver_seen[unver[rtag][1]] += 1
             else:
                 missing_refs.append(rtag)
@@ -429,6 +474,13 @@ def audit_tree(
 
     orphan_records = sorted(set(ver) - visited)
     orphan_edges = sorted(set(edges) - used_edges)
+    if len(unver) != len(st.get("pending_specs", [])) + len(st.get("hard_timeout_specs", [])):
+        bad_edges.append("duplicate pending node")
+    if not roots:
+        bad_edges.append("empty forest")
+    if start_specs is None:
+        bad_edges.extend(sorted(set(unver) - set(node_lits)))
+    bad_edges.extend(sorted(set(unver) & set(ver)))
     passed = not (missing or missing_refs or lits_mismatch or bad_records or bad_edges or orphan_records or orphan_edges)
     report = {
         "passed": passed,

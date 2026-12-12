@@ -709,7 +709,7 @@ pub fn run_drat_trim(
     }
 
     let ok = code_opt == Some(0)
-        && txt.contains("VERIFIED")
+        && checker_success(&txt)
         && fs::metadata(lrat_path).map(|m| m.len() > 0).unwrap_or(false);
     if !ok {
         let _ = fs::remove_file(lrat_path);
@@ -843,7 +843,7 @@ pub fn verify_and_compress_lrat(
         };
     }
 
-    if code_opt != Some(0) || !txt.contains("VERIFIED") {
+    if code_opt != Some(0) || !checker_success(&txt) {
         let snippet: String = txt.trim().chars().take(240).collect();
         return ProofVerifyResult {
             ok: false,
@@ -1096,4 +1096,18 @@ pub fn verify_sat_via_python(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string())
+}
+
+fn checker_success(text: &str) -> bool {
+    text.lines().any(|l| matches!(l.trim(), "c VERIFIED" | "s VERIFIED"))
+        && !text.contains("NOT VERIFIED") && !text.contains("Verification incomplete")
+}
+
+#[test]
+fn negative_checker_output_is_not_success() {
+    assert!(!checker_success("c NOT VERIFIED"));
+    assert!(!checker_success("c VERIFIED\ns NOT VERIFIED"));
+    assert!(!checker_success("c Verification incomplete\nc VERIFIED"));
+    assert!(checker_success("c VERIFIED\nc time 1"));
+    assert!(checker_success("s VERIFIED"));
 }
