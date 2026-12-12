@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Paired, censored direct certification pilot. All artifacts stay in private scratch."""
 import argparse
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
@@ -18,6 +19,15 @@ from check_frontier_dimacs import emit, ROOT, TARGET, KG, ENCODING, AUTO_ENCODIN
 from export_target_base_cnf import verify_sat_model
 from verify_target_closure import sha256_file
 
+STOP = threading.Event()
+
+
+def monitor_shutdown():
+    # Keep the supervisor alive until each private process group is reaped.
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: STOP.set())
+
+
 BIN = ROOT/'work/bin'
 KISSAT = ['--unsat', '--vivifyeffort=250', '--reduceint=500', '--seed=0']
 CADICAL = ['--unsat', '--modelalllits=true', '--lrat', '--binary=false', '--seed=0']
@@ -25,6 +35,8 @@ CADICAL = ['--unsat', '--modelalllits=true', '--lrat', '--binary=false', '--seed
 
 def stage(args, log, timeout, proof=None, cap=0):
     """Single child, exact wait4 CPU, wall guard and size limit."""
+    if STOP.is_set():
+        raise InterruptedError("shutdown")
     start = time.monotonic()
     stop = None
     with log.open('wb') as f:
@@ -46,6 +58,8 @@ def stage(args, log, timeout, proof=None, cap=0):
                 stop = 'wall'
             if cap and proof and proof.exists() and proof.stat().st_size > cap:
                 stop = 'size'
+            if STOP.is_set():
+                stop = "interrupted"
             if stop:
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
@@ -64,7 +78,7 @@ def certify(a, spec, cnf, tmp, stages):
         cmd, proof = [BIN/'kissat', *KISSAT, f'--time={a.timeout}', cnf, drat], drat
     else:
         cmd, proof = [BIN/'cadical', *CADICAL, '-t', str(a.timeout), cnf, lrat], lrat
-    s = stages['solve'] = stage(cmd, log, a.timeout+10, proof, cap)
+    s = stages['solve'] = stage(cmd, log, a.timeout, proof, cap)
     text = log.read_text(errors='replace')
     matches = re.findall(r'conflicts:\s+([0-9]+)', text)
     s['conflicts'] = int(matches[-1]) if matches else None
@@ -141,6 +155,7 @@ def metadata(a):
 
 
 def main():
+    monitor_shutdown()
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('binary','specs','panel','out'):
         parser.add_argument('--'+key, type=Path, required=True)
