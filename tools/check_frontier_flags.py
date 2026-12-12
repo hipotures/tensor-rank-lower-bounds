@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from check_frontier_dimacs import TARGET, ROOT
-from verify_target_closure import audit_tree,load_jsonl_map,sha256_file
+from verify_target_closure import audit_tree,load_jsonl_map,sha256_file,LRAT_CHECK_BIN
 
 CASES = {
     'original':[], 'default':[],
@@ -148,6 +148,13 @@ def job(a,tmp,label,extra,starts):
     outcomes=[r for r in events if r['event']=='exploit_outcome']
     trials=[r for r in events if r['event']=='explore_outcome']
     caps=Counter(re.findall(r'\[PROOF_CAP\] \S+ bytes=(\d+)',stdout))
+    handoffs = Counter(re.findall(r'\[SPECIALIST_HANDOFF\].*? rem_timeout=(\d+)s',stdout))
+    if a.stress:
+        # The specialist's own cap uses the entire scaled timeout on this panel.
+        if handoffs:
+            raise ValueError(f'Unexpected extended solver attempts: {handoffs}')
+        if len(edges) != sum(e['ref_tag'] in ver for e in edges.values()):
+            raise ValueError('Missing split coverage in the stress sample')
     if label.startswith("proof_"):
         assert int(float(extra[-1])*2**30) in set(map(int,caps))
     if label=='adaptive_proof':
@@ -169,6 +176,7 @@ def job(a,tmp,label,extra,starts):
                 explore=sum(r['total_cpu_sec'] for r in trials),explore_count=len(trials),
                 arms=Counter(r['arm_id'] for r in outcomes),outcomes=Counter(r['status'] for r in outcomes),
                 timeouts=Counter(r.get('timeout_sec') for r in outcomes),caps=caps,
+                handoff_budgets=handoffs,
                 dispatch_depths=Counter(re.findall(r'\[DECIDE\].*? depth=(\d+)',stdout)),
                 dispatch_budgets_rounded=Counter(re.findall(r'\[DECIDE\].*? timeout=([0-9.]+)s',stdout)),
                 widths=Counter(e['n_cubes'] for e in edges.values()),
@@ -195,6 +203,7 @@ if __name__=='__main__':
     a.stress = a.stress or a.tight_stress
     starts=cut(a.source,a.stress,a.tight_stress)
     result=dict(binary=sha256_file(a.binary),original_binary=sha256_file(a.original),
+                checker=sha256_file(LRAT_CHECK_BIN),
                 source=sha256_file(a.source/'state.json'),starts=[s['branch_tag'] for s in starts],rows=[])
     if a.out.exists():
         p.error('Choose an unused output path')
