@@ -1,0 +1,38 @@
+[
+  {
+    "avg_ms": 7.80982484,
+    "iterations": 50,
+    "summary": {
+      "advisory_only": true,
+      "available": true,
+      "closed_fraction": 0.9998711673897831,
+      "closed_roots": 28,
+      "closed_weight": 36.995233193421974,
+      "closed_weight_per_cpu_h": 0.048238517815161384,
+      "conflicting_parents": 0,
+      "imported_history": false,
+      "malformed_edges": 0,
+      "metric": "structural_equal_child_weight_v1",
+      "roots": 37
+    },
+    "target": "ss3_f2_r11"
+  },
+  {
+    "avg_ms": 20.18998998,
+    "iterations": 50,
+    "summary": {
+      "advisory_only": true,
+      "available": true,
+      "closed_fraction": 0.9999544501304627,
+      "closed_roots": 0,
+      "closed_weight": 4.999772250652313,
+      "closed_weight_per_cpu_h": 0.00666817623357844,
+      "conflicting_parents": 0,
+      "imported_history": false,
+      "malformed_edges": 0,
+      "metric": "structural_equal_child_weight_v1",
+      "roots": 5
+    },
+    "target": "kg3_f2_r13_m1"
+  }
+]
