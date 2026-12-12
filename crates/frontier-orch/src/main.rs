@@ -73,6 +73,45 @@ impl From<CliCuberMode> for CuberMode {
     }
 }
 
+fn seconds(text: &str) -> Result<f64, String> {
+    let v = text.parse::<f64>().map_err(|e| e.to_string())?;
+    if v > 0.0 && std::time::Duration::try_from_secs_f64(v).is_ok_and(|d| {
+        !d.is_zero() && std::time::Instant::now().checked_add(d).is_some()
+    }) {
+        Ok(v)
+    } else {
+        Err("Expected a finite positive duration".into())
+    }
+}
+
+fn gib(text: &str) -> Result<f64, String> {
+    let v = text.parse::<f64>().map_err(|e| e.to_string())?;
+    let bytes = v * 1073741824.0;
+    if v == 0.0 || (1.0..u64::MAX as f64).contains(&bytes) {
+        Ok(v)
+    } else {
+        Err("Expected a nonnegative, representable capacity in GiB".into())
+    }
+}
+
+fn positive_count(text: &str) -> Result<usize, String> {
+    let n = text.parse::<usize>().map_err(|e| e.to_string())?;
+    if n > 0 { Ok(n) } else { Err("Expected a positive count".into()) }
+}
+
+fn explorer_count(text: &str) -> Result<usize, String> {
+    match text {
+        "0" => Ok(0),
+        "1" => Ok(1),
+        _ => Err("Expected zero or one".into())
+    }
+}
+
+fn exploration_pct(text: &str) -> Result<f64, String> {
+    let pct = text.parse::<f64>().map_err(|e| e.to_string())?;
+    if (0.0..=10.0).contains(&pct) { Ok(pct) } else { Err("Expected 0 to 10 percent".into()) }
+}
+
 #[derive(Parser)]
 #[command(
     name = "frontier-orch",
@@ -113,9 +152,9 @@ enum Commands {
         tmp_dir: PathBuf,
         #[arg(long, default_value = "runs/rust-adaptive-dev/phase2_arm_benchmarks.json")]
         out: PathBuf,
-        #[arg(long, default_value_t = 16)]
+        #[arg(long, default_value_t = 16, value_parser = positive_count)]
         workers: usize,
-        #[arg(long, default_value_t = 45.0)]
+        #[arg(long, default_value_t = 45.0, value_parser = seconds)]
         timeout_sec: f64,
         #[arg(long, default_value_t = 42)]
         seed: u64,
@@ -144,43 +183,43 @@ enum Commands {
         #[arg(long, default_value = "ss3_f2_r10,kg3_f2_r12,st3_f3_r7,kt4_d1_f2_r11,wt3_f3_r7")]
         targets: String,
         /// Nominal worker count (default value for --max-cpu-slots when unset)
-        #[arg(long, default_value_t = 16)]
+        #[arg(long, default_value_t = 16, value_parser = positive_count)]
         workers: usize,
         /// Hard cap on total concurrent CPU-bound subprocesses across solve_pool + verify_pool (default: --workers)
-        #[arg(long)]
+        #[arg(long, value_parser = positive_count)]
         max_cpu_slots: Option<usize>,
         /// Maximum concurrent verification workers (drat-trim/lrat-check) with priority token acquisition (default: min(6, max(2, max_cpu_slots / 2)))
-        #[arg(long)]
+        #[arg(long, value_parser = positive_count)]
         max_verify_concurrent: Option<usize>,
         /// Wall-clock budget in seconds
-        #[arg(long, default_value_t = 28800.0)]
+        #[arg(long, default_value_t = 28800.0, value_parser = seconds)]
         wall_budget: f64,
         /// Minimum free disk space (GB) before DISK_LOW pause
-        #[arg(long, default_value_t = 10.0)]
+        #[arg(long, default_value_t = 10.0, value_parser = gib)]
         disk_min_gb: f64,
         /// Per-leaf soft timeout (s) for ss3_f2_r10
-        #[arg(long, default_value_t = 420.0)]
+        #[arg(long, default_value_t = 420.0, value_parser = seconds)]
         ss3_timeout: f64,
         /// Per-leaf soft timeout (s) for general targets
-        #[arg(long, default_value_t = 360.0)]
+        #[arg(long, default_value_t = 360.0, value_parser = seconds)]
         hard_timeout: f64,
         /// Dedicated timeout (s) for drat-trim -L conversion
-        #[arg(long, default_value_t = 480.0)]
+        #[arg(long, default_value_t = 480.0, value_parser = seconds)]
         drat_trim_timeout: f64,
         /// Per-worker raw proof size cap (GB) before re-cubing
-        #[arg(long, default_value_t = 2.5)]
+        #[arg(long, default_value_t = 2.5, value_parser = gib)]
         max_raw_lrat_gb: f64,
-        /// Maximum adaptive re-cube recursion depth (default: 24 when --recube-depth is auto or 2, else 12)
+        /// Maximum adaptive re-cube recursion depth (default: 24 when --recube-depth is auto, 1 or 2, else 12)
         #[arg(long)]
         max_rec_level: Option<usize>,
         /// Adaptive re-cube lookahead depth: auto (adaptive {2,3,4} in active mode, 2 otherwise) or fixed 1|2|3|4
         #[arg(long, default_value = "auto")]
         recube_depth: String,
         /// Seconds between status.json updates and stdout [CTRL] summary lines
-        #[arg(long, default_value_t = 30.0)]
+        #[arg(long, default_value_t = 30.0, value_parser = seconds)]
         status_interval: f64,
         /// Seconds between atomic state.json checkpoints
-        #[arg(long, default_value_t = 60.0)]
+        #[arg(long, default_value_t = 60.0, value_parser = seconds)]
         state_interval: f64,
         /// Add rank-tight contraction constraints to ordinary kg3_f2_r13_m1 leaves.
         #[arg(long)]
@@ -190,7 +229,7 @@ enum Commands {
         #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic"])]
         contraction_tight: String,
         /// Start with fresh controller performance history, without changing proof state.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "controller_warm_start")]
         fresh_controller: bool,
         /// Experimental controller cost uses actual spawned children, not requested split width.
         #[arg(long)]
@@ -202,25 +241,25 @@ enum Commands {
         /// Active mode can route among calibrated same-backend arms.
         #[arg(long)]
         horizon_ml: bool,
-        /// Experimental paired exploration CPU budget as a percentage of current-session CPU.
-        #[arg(long)]
+        /// Experimental paired exploration CPU budget as a percentage of current-session CPU (0 to 10).
+        #[arg(long, value_parser = exploration_pct)]
         explore_cpu_pct: Option<f64>,
         /// Report structural certified closure from existing tree and verified logs.
         #[arg(long)]
         closure_telemetry: bool,
         /// Retain every newly certified proof; stop after draining at the archive cap instead of pruning.
         /// In-flight proofs may exceed the cap. Increase the cap or set it to zero to resume.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "no_archive_lrat")]
         retain_all_lrat: bool,
         /// Experimental binary recubing under sustained frontier growth (auto depth only).
         #[arg(long)]
         adaptive_binary_recube: bool,
         /// Experimental maximum extended solver budget in seconds under sustained frontier growth.
-        #[arg(long)]
+        #[arg(long, value_parser = seconds)]
         adaptive_timeout_max: Option<f64>,
         /// Experimental upper bound for resource-aware per-job proof cap (GiB).
         /// The existing raw proof cap remains the floor; omitted means fixed cap.
-        #[arg(long)]
+        #[arg(long, value_parser = gib)]
         adaptive_raw_lrat_max_gb: Option<f64>,
         /// Requeue unresolved hard-timeout and error leaves once on resume.
         #[arg(long)]
@@ -229,10 +268,10 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         no_archive_lrat: bool,
         /// Rolling cap on retained .lrat.zst archive footprint in GB (0 = unlimited)
-        #[arg(long, default_value_t = 16.0)]
+        #[arg(long, default_value_t = 16.0, value_parser = gib)]
         max_lrat_archive_gb: f64,
         /// Baseline solver backend: auto (kissat-unsat-smallproof on F2, cadical-unsat on F3), cadical, cadical-unsat, or kissat-unsat
-        #[arg(long, default_value = "auto")]
+        #[arg(long, default_value = "auto", value_parser = ["auto", "cadical", "cadical-unsat", "kissat-unsat"])]
         solver: String,
         /// Recube cuber backend: auto (native CSR factor-lookahead on F2, march_cu on F3/fallback), factor-lookahead, factor-lookahead-2ply (opt-in two-ply lookahead), or march-cu
         #[arg(long, value_enum, default_value_t = CliCuberMode::Auto)]
@@ -241,16 +280,16 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = CliControllerMode::Off)]
         controller: CliControllerMode,
         /// Number of paired Explore worker slots (0 or 1; default: 1 when controller != off, 0 when off)
-        #[arg(long)]
+        #[arg(long, value_parser = explorer_count)]
         controller_explore_workers: Option<usize>,
         /// Minimum samples per target before engaging Tier-2 contextual GBDT/Ridge routing
-        #[arg(long, default_value_t = 150)]
+        #[arg(long, default_value_t = 150, value_parser = positive_count)]
         controller_tier2_min_leaves: usize,
         /// Trigger Tier-2 model refit every N new exploit leaves
-        #[arg(long, default_value_t = 100)]
+        #[arg(long, default_value_t = 100, value_parser = positive_count)]
         controller_refit_every_leaves: usize,
         /// Trigger Tier-2 model refit at least every SEC seconds
-        #[arg(long, default_value_t = 180.0)]
+        #[arg(long, default_value_t = 180.0, value_parser = seconds)]
         controller_refit_interval: f64,
         /// Optional path to historical campaign directory or verified_<tid>.jsonl to warm-start Tier-2 models at launch
         #[arg(long)]
@@ -2327,4 +2366,32 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         let reparsed: types::RecubeTreeEdge = serde_json::from_str(&ser).unwrap();
         assert_eq!(reparsed.cuber.as_deref(), Some("factor_lookahead"));
     }
+}
+
+#[test]
+fn cli_rejects_bad_budgets_before_opening_campaign() {
+    for (flag,value) in [
+        ("--wall-budget","NaN"),("--status-interval","0"),("--hard-timeout","inf"),
+        ("--adaptive-timeout-max","1e60"),("--adaptive-raw-lrat-max-gb","NaN"),
+        ("--max-lrat-archive-gb","1e-32"),("--max-verify-concurrent","0"),
+        ("--max-cpu-slots","0"),("--workers","0"),("--recube-depth","bad"),
+        ("--explore-cpu-pct","10.1"),("--controller-explore-workers","2"),("--solver","typo"),
+        ("--contraction-tight","typo")
+    ] {
+        let parsed = Cli::try_parse_from(["frontier-orch","run",flag,value]);
+        if flag=="--recube-depth" {
+            assert!(RecubeDepthPolicy::parse(value).is_err());
+        } else {
+            assert!(parsed.is_err(),"{flag} {value}");
+        }
+    }
+    for flags in [
+        vec!["--retain-all-lrat","--no-archive-lrat"],
+        vec!["--fresh-controller","--controller-warm-start","old"],
+    ] {
+        assert!(Cli::try_parse_from(["frontier-orch","run"].into_iter().chain(flags)).is_err());
+    }
+    let valid=Cli::try_parse_from(["frontier-orch","run","--max-lrat-archive-gb","0",
+        "--controller-explore-workers","1","--recube-depth","1","--explore-cpu-pct","0"]).unwrap();
+    assert!(matches!(valid.command,Commands::Run{controller_explore_workers:Some(1),..}));
 }
