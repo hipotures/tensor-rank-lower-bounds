@@ -1,0 +1,184 @@
+{
+  "binary": "0a5c3f61d06fdd5969bebf4749d8f2a6cc19f67db7d9344f144d24a2527e2998",
+  "wall_budget": 15,
+  "rows": [
+    {
+      "checkpoint": "beb7e0ce105f2792e0125e01a055c44877f8bff02618aa10ef20dd55c39007ac",
+      "target": "ss3_f2_r11",
+      "extra": [],
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "460": 10
+      },
+      "wall": 15.43482181004947,
+      "cpu": 150.395688,
+      "effective": 9.74392123542876,
+      "pipeline_cpu": 149.8,
+      "closed_weight": [
+        36.995233193421974,
+        36.995233193421974
+      ],
+      "closed_roots": [
+        28,
+        28
+      ],
+      "delta_per_cpu_hour": 0.0,
+      "new_verified": 0,
+      "pending": 4812,
+      "splits": 0,
+      "encodings": {}
+    },
+    {
+      "checkpoint": "beb7e0ce105f2792e0125e01a055c44877f8bff02618aa10ef20dd55c39007ac",
+      "target": "ss3_f2_r11",
+      "extra": [
+        "--adaptive-timeout-max",
+        "920"
+      ],
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "460": 10
+      },
+      "wall": 15.431238004006445,
+      "cpu": 150.299453,
+      "effective": 9.739947822785018,
+      "pipeline_cpu": 149.7,
+      "closed_weight": [
+        36.995233193421974,
+        36.995233193421974
+      ],
+      "closed_roots": [
+        28,
+        28
+      ],
+      "delta_per_cpu_hour": 0.0,
+      "new_verified": 0,
+      "pending": 4812,
+      "splits": 0,
+      "encodings": {}
+    },
+    {
+      "checkpoint": "b076dc53895e56c2c39212c86722c4ad3f5c9f0fa3583be1bd058c492c9dcce3",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight"
+      ],
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "460": 11
+      },
+      "wall": 16.13308862701524,
+      "cpu": 165.90411899999998,
+      "effective": 10.283469138215084,
+      "pipeline_cpu": 164.5,
+      "closed_weight": [
+        4.999894797801971,
+        4.999894797801971
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 0.0,
+      "new_verified": 0,
+      "pending": 2014,
+      "splits": 0,
+      "encodings": {}
+    },
+    {
+      "checkpoint": "b076dc53895e56c2c39212c86722c4ad3f5c9f0fa3583be1bd058c492c9dcce3",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight",
+        "--adaptive-raw-lrat-max-gb",
+        "7.2"
+      ],
+      "selected_caps_bytes": {
+        "7730941132": 1,
+        "3865470566": 8
+      },
+      "selected_seconds": {
+        "460": 9
+      },
+      "wall": 16.08784522698261,
+      "cpu": 136.08120000000002,
+      "effective": 8.458634334184419,
+      "pipeline_cpu": 134.8,
+      "closed_weight": [
+        4.999894797801971,
+        4.999894797801971
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 0.0,
+      "new_verified": 0,
+      "pending": 2014,
+      "splits": 0,
+      "encodings": {}
+    },
+    {
+      "checkpoint": "beb7e0ce105f2792e0125e01a055c44877f8bff02618aa10ef20dd55c39007ac",
+      "target": "ss3_f2_r11",
+      "extra": [
+        "--contraction-tight",
+        "symbolic",
+        "--fresh-controller"
+      ],
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "460": 427
+      },
+      "wall": 13.334829095983878,
+      "cpu": 109.950591,
+      "effective": 8.245369341337446,
+      "pipeline_cpu": 104.6,
+      "closed_weight": [
+        36.995233193421974,
+        36.996750660431694
+      ],
+      "closed_roots": [
+        28,
+        29
+      ],
+      "delta_per_cpu_hour": 0.049684873771987194,
+      "new_verified": 427,
+      "pending": 4385,
+      "splits": 0,
+      "encodings": {
+        "f2-contraction-tight-v1": 427
+      }
+    },
+    {
+      "checkpoint": "b076dc53895e56c2c39212c86722c4ad3f5c9f0fa3583be1bd058c492c9dcce3",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--contraction-tight",
+        "symbolic",
+        "--fresh-controller"
+      ],
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "460": 11
+      },
+      "wall": 15.14017689297907,
+      "cpu": 163.887495,
+      "effective": 10.82467504563961,
+      "pipeline_cpu": 163.4,
+      "closed_weight": [
+        4.999894797801971,
+        4.999894797801971
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 0.0,
+      "new_verified": 0,
+      "pending": 2014,
+      "splits": 0,
+      "encodings": {}
+    }
+  ]
+}
