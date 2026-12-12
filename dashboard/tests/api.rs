@@ -145,7 +145,7 @@ async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
     append(&dir.join("status_history.jsonl"), &serde_json::json!({
         "ts": iso(T0 + 7 * 60), "state": "STOPPED", "active_target": TID,
         "targets": {TID: {"status": "ACTIVE", "total_verified":21, "pending":3, "in_flight":0,
-             "certified_closure":{"closed_fraction":0.75,"closed_weight_per_cpu_h":null}}}
+             "certified_closure":{"closed_fraction":0.75,"closed_weight_per_cpu_h":null,"closed_roots":0,"roots":5}}}
     }));
     ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
     let (delta, delta_len) =
@@ -168,6 +168,8 @@ async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
     let closure = fresh_charts.iter().find(|c| c["id"] == "certified_closure").unwrap();
     let last = |i: usize| closure["series"][i]["data"].as_array().unwrap().last().unwrap()[1].clone();
     assert_eq!(last(0).as_f64(), Some(75.0));
+    assert_eq!(closure["notes"][0], "0/5 roots closed");
+    assert!(!closure["notes"].to_string().contains("Last hour"));
     assert!(last(1).is_null());
     let state = fresh["kpis"].as_array().unwrap().iter().find(|k| k["key"] == "status").unwrap();
     assert_eq!(state["value"], "STOPPED");
@@ -430,4 +432,27 @@ async fn fallback_counts_coverage_once_and_excludes_it_from_controller_decisions
     assert_eq!(pending[&(T0+120)], 84.);
     let ebf = ebf_fallback(&st.pool, "demo", TID, 60, 200).await.unwrap();
     assert_eq!(ebf[&(T0+120)], 4. / 20.);
+}
+
+#[tokio::test]
+async fn closure_reports_last_hour_separately_from_cumulative_rate() {
+    let dir = tmp_dir("closure-rate");
+    write_minute(&dir, 0);
+    for (minute, cpu, weight) in [(1, 3600, 4.99990), (61, 10800, 4.99994)] {
+        append(&dir.join("status_history.jsonl"), &serde_json::json!({
+            "ts": iso(T0 + minute * 60), "active_target": TID,
+            "targets": {TID: {"cpu_sec":cpu, "certified_closure":{
+                "closed_roots":0,"roots":5,"closed_fraction":weight/5.0,
+                "closed_weight":weight,"closed_weight_per_cpu_h":weight*3600.0/cpu as f64
+            }}}
+        }));
+    }
+    let st = state_for(&dir, "closure-rate", None).await;
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let router = app::server::router(st).await.unwrap();
+    let (snap, _) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+    let chart = snap["charts"].as_array().unwrap().iter().find(|c| c["id"] == "certified_closure").unwrap();
+    assert_eq!(chart["notes"][0], "0/5 roots closed");
+    assert_eq!(chart["notes"][1], "Last hour 2.000e-5 root weight / CPU-h");
+    let _ = std::fs::remove_dir_all(&dir);
 }

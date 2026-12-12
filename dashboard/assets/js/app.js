@@ -184,7 +184,9 @@
           const rows = items.filter((it) => (isTime ? it.value[1] : it.value) != null).map((it) => {
             const v = isTime ? it.value[1] : it.value;
             const ex = isTime ? (extraOf[it.seriesName] || []).map((d, k) => d + '=' + fmtNum(it.value[2 + k])).join(' ') : '';
-            return it.marker + esc(it.seriesName) + ': <b>' + fmtNum(v) + (m.percent && m.series[it.seriesIndex].y_axis === 0 ? '%' : '') + '</b>' + (ex ? ' <span style="opacity:.75">' + esc(ex) + '</span>' : '');
+            const shown = m.id === 'certified_closure'
+              ? (it.seriesIndex === 0 ? v.toFixed(8) + '%' : v.toPrecision(6)) : fmtNum(v);
+            return it.marker + esc(it.seriesName) + ': <b>' + shown + (m.percent && m.series[it.seriesIndex].y_axis === 0 ? '%' : '') + '</b>' + (ex ? ' <span style="opacity:.75">' + esc(ex) + '</span>' : '');
           });
           return '<div style="font-weight:600;margin-bottom:2px">' + head + '</div>' + rows.join('<br>');
         },
