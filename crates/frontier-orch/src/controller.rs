@@ -966,7 +966,7 @@ impl TargetControllerState {
         };
 
         // Honest chronological 80/20 validation metrics on normalized recent window
-        let reg_split = ((reg_n as f64 * 0.80) as usize).clamp(20, reg_n.saturating_sub(10));
+        let reg_split = if reg_n < 30 { reg_n } else { (reg_n * 4 / 5).clamp(20, reg_n - 10) };
         let (val_r2, val_mae) = if reg_split < reg_n && reg_n >= 30 {
             let v_reg = FastGbdt::fit_weighted(
                 &reg_x[..reg_split],
@@ -983,7 +983,7 @@ impl TargetControllerState {
             (0.0, 0.0)
         };
 
-        let clf_split = ((clf_n as f64 * 0.80) as usize).clamp(20, clf_n.saturating_sub(10));
+        let clf_split = if clf_n < 30 { clf_n } else { (clf_n * 4 / 5).clamp(20, clf_n - 10) };
         // A validation slice with too few timeouts (or too few non-timeouts) yields a noisy AUC
         // (e.g. 0.44 with a single timeout) that would wrongly close the tail gate: such a refit
         // holds the previous valid decision instead.
@@ -1778,7 +1778,7 @@ impl AdaptiveController {
                         continue;
                     }
                     if let Some(p) = ts.horizon.predict(&arm.arm_id, horizon, &features) {
-                        if p > best_p + 0.10 {
+                        if p > base_p + 0.10 && p > best_p {
                             chosen_arm = arm.clone();
                             best_p = p;
                         }

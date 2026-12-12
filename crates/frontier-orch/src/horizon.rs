@@ -83,7 +83,14 @@ impl ArmHistory {
                 || !both_classes(&train_y, 10) || !both_classes(&val_y, 5)
             { continue; }
             let model = LogisticL2Classifier::fit(&train_x, &train_y, 10.0);
-            let probs = model.predict_proba_batch(&val_x);
+            // Score the same monotone projection as production. All shorter
+            // models have the same temporal cut and family exclusions.
+            let mut probs = model.predict_proba_batch(&val_x);
+            for shorter in self.models.values() {
+                for (p, x) in probs.iter_mut().zip(&val_x) {
+                    *p = p.max(shorter.model.predict_proba_one(x));
+                }
+            }
             let auc = roc_auc_score(&val_y, &probs);
             let brier = brier_score(&val_y, &probs);
             let prior = train_y.iter().sum::<f64>() / train_y.len() as f64;
@@ -117,6 +124,7 @@ impl HorizonModels {
     }
 
     pub fn predict(&self, arm: &str, horizon: usize, features: &[f64]) -> Option<f64> {
+        if features.len() != N_TOTAL_FEATURES || features.iter().any(|x| !x.is_finite()) { return None; }
         let models = &self.arms.get(arm)?.models;
         // A requested horizon must itself have passed validation. Enforce
         // monotonicity over available shorter horizons by a running maximum.
@@ -160,5 +168,39 @@ mod tests {
         models.observe("arm", "family".into(), [0.0; N_TOTAL_FEATURES], 40.0, true);
         models.refit();
         assert_eq!(models.predict("arm", 30, &[0.0; N_TOTAL_FEATURES]), None);
+    }
+
+    #[test]
+    fn held_out_families_sparse_arms_censoring_and_shift() {
+        let mut h = HorizonModels::default();
+        for i in 0..200 {
+            let mut x = [0.; N_TOTAL_FEATURES];
+            x[0] = (i%2) as f64;
+            // Last 40 duplicate the first 40 families. No sample from
+            // those families is eligible for training, even if censored.
+            let family = (i%160).to_string();
+            h.observe("fit", family.clone(), x, if i%2==0 { 500. } else { 10. }, i%2==1);
+            h.observe("censor", family.clone(), x, if i%2==0 { 35. } else { 10. }, i%2==1);
+            h.observe("degenerate", family.clone(), x, 20., true);
+            h.observe("shift",family,x,if (i%2==1) ^ (i>=160) {10.} else {500.},true);
+        }
+        let mut x = [0.; N_TOTAL_FEATURES];
+        h.observe("bad",String::new(),x,f64::INFINITY,true);
+        h.refit();
+        let info = h.telemetry();
+        assert_eq!(info["fit"]["calibrated_horizons"]["30"]["train_n"],120);
+        let mut last = 0.;
+        for horizon in HORIZONS {
+            let p = h.predict("fit",horizon,&x).unwrap();
+            assert!(p>=last && p<0.5);
+            last=p;
+            assert_eq!(h.predict("degenerate",horizon,&x),None);
+            assert_eq!(h.predict("shift",horizon,&x),None);
+            assert_eq!(h.predict("bad",horizon,&x),None);
+        }
+        assert!(h.predict("censor",30,&x).is_some());
+        assert_eq!(h.predict("censor",60,&x),None);
+        x[0]=f64::NAN;
+        assert_eq!(h.predict("fit",60,&x),None);
     }
 }
