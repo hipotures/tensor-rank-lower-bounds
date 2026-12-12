@@ -73,10 +73,12 @@ def run(a,source,verify,extra,private_scratch=None):
         with (copy/'status_history.jsonl').open() as f:
             history=[s for line in f if (s:=json.loads(line)).get('pid')==p.pid and s['state']=='RUNNING' and s['elapsed_sec']>=2]
         return dict(verify_limit=verify,
+                    initial_ebf=history[0].get("ebf") if history else None,
                     active_cpu_slots=Counter(s['active_solve_tokens']+s['active_verify_tokens'] for s in history),
                     in_flight=Counter(s['active_workers'] for s in history),
                     disk_jobs=Counter(s['disk_proofs'] for s in history),
                     checkpoint=sha256_file(source/'state.json'),target=tid,extra=extra,
+                    selected_depths=Counter(re.findall(r'\[DECIDE\].*? depth=(\d+)',text)),
                     selected_caps_bytes=Counter(re.findall(r'\[PROOF_CAP\] \S+ bytes=(\d+)',text)),
                     selected_seconds=Counter(re.findall(r'\[DECIDE\].*? timeout=(\d+)s',text)),
                     wall=wall,cpu=cpu,effective=cpu/wall,pipeline_cpu=final['session_cpu_sec'],
@@ -91,12 +93,21 @@ if __name__=='__main__':
         p.add_argument('--'+key,type=Path,required=True)
     p.add_argument('--run022',type=Path)
     p.add_argument('--slot-test',action='store_true',help='Use a private work directory on tmpfs to reproduce the two storage pools')
+    p.add_argument('--tail-test',action='store_true',help='Test slot limits and full budgets on stopped RUN023')
     p.add_argument('--seconds',type=int,default=15)
     a=p.parse_args()
     if a.out.exists():
         p.error('Choose an unused output path')
     result=dict(binary=sha256_file(a.binary),wall_budget=a.seconds,rows=[])
-    if a.slot_test:
+    if a.tail_test:
+        if a.slot_test:
+            p.error('Choose one trial set')
+        a.slot_test=True
+        cases=[(a.run023,4,['--kg3-tight']), (a.run023,3,['--kg3-tight']),
+               (a.run023,3,['--kg3-tight','--no-timeout-shortening']),
+               (a.run023,3,['--kg3-tight','--adaptive-binary-recube']),
+               (a.run023,3,['--kg3-tight','--no-timeout-shortening','--adaptive-binary-recube'])]
+    elif a.slot_test:
         cases=[(a.run023,n,['--kg3-tight']) for n in (8,4)]
     elif not a.run022:
         p.error('Missing --run022')

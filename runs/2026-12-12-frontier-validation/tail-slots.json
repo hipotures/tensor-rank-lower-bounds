@@ -1,0 +1,233 @@
+{
+  "binary": "35e7795d7155db87131a2de3e526b2da64313def609e9333ec97d375b71aaa65",
+  "wall_budget": 12,
+  "rows": [
+    {
+      "verify_limit": 4,
+      "initial_ebf": 2.82,
+      "active_cpu_slots": {
+        "15": 3
+      },
+      "in_flight": {
+        "15": 3
+      },
+      "disk_jobs": {
+        "13": 3
+      },
+      "checkpoint": "501a76bdc87974cedb12620bd86395181a101591fdf0387d1032002d03ec5fd1",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight"
+      ],
+      "selected_depths": {
+        "2": 16
+      },
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "230": 1,
+        "460": 15
+      },
+      "wall": 13.08996729599312,
+      "cpu": 180.24954200000002,
+      "effective": 13.770052890443429,
+      "pipeline_cpu": 178.9,
+      "closed_weight": [
+        4.999933823943138,
+        4.999933838844299
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 2.976106330292454e-07,
+      "new_verified": 1,
+      "pending": 4338,
+      "splits": 0,
+      "encodings": {
+        "kg3-tight-v1": 1
+      }
+    },
+    {
+      "verify_limit": 3,
+      "initial_ebf": 2.82,
+      "active_cpu_slots": {
+        "16": 3
+      },
+      "in_flight": {
+        "16": 3
+      },
+      "disk_jobs": {
+        "14": 3
+      },
+      "checkpoint": "501a76bdc87974cedb12620bd86395181a101591fdf0387d1032002d03ec5fd1",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight"
+      ],
+      "selected_depths": {
+        "2": 17
+      },
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "230": 1,
+        "460": 16
+      },
+      "wall": 13.093763003009371,
+      "cpu": 191.27625500000002,
+      "effective": 14.608195898767875,
+      "pipeline_cpu": 189.8,
+      "closed_weight": [
+        4.999933823943138,
+        4.999933838844299
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 2.804539449909847e-07,
+      "new_verified": 1,
+      "pending": 4338,
+      "splits": 0,
+      "encodings": {
+        "kg3-tight-v1": 1
+      }
+    },
+    {
+      "verify_limit": 3,
+      "initial_ebf": 2.82,
+      "active_cpu_slots": {
+        "16": 3
+      },
+      "in_flight": {
+        "16": 3
+      },
+      "disk_jobs": {
+        "14": 3
+      },
+      "checkpoint": "501a76bdc87974cedb12620bd86395181a101591fdf0387d1032002d03ec5fd1",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight",
+        "--no-timeout-shortening"
+      ],
+      "selected_depths": {
+        "2": 17
+      },
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "460": 17
+      },
+      "wall": 13.11806239298312,
+      "cpu": 184.03229199999998,
+      "effective": 14.028923364355947,
+      "pipeline_cpu": 182.6,
+      "closed_weight": [
+        4.999933823943138,
+        4.999933838844299
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 2.9149330106616056e-07,
+      "new_verified": 1,
+      "pending": 4338,
+      "splits": 0,
+      "encodings": {
+        "kg3-tight-v1": 1
+      }
+    },
+    {
+      "verify_limit": 3,
+      "initial_ebf": 2.84,
+      "active_cpu_slots": {
+        "16": 3
+      },
+      "in_flight": {
+        "16": 3
+      },
+      "disk_jobs": {
+        "14": 3
+      },
+      "checkpoint": "501a76bdc87974cedb12620bd86395181a101591fdf0387d1032002d03ec5fd1",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight",
+        "--adaptive-binary-recube"
+      ],
+      "selected_depths": {
+        "1": 17
+      },
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "230": 1,
+        "460": 16
+      },
+      "wall": 13.115623930003494,
+      "cpu": 180.62284,
+      "effective": 13.771578154723127,
+      "pipeline_cpu": 179.2,
+      "closed_weight": [
+        4.999933823943138,
+        4.999933838844299
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 2.9699555326364905e-07,
+      "new_verified": 1,
+      "pending": 4338,
+      "splits": 0,
+      "encodings": {
+        "kg3-tight-v1": 1
+      }
+    },
+    {
+      "verify_limit": 3,
+      "initial_ebf": 2.82,
+      "active_cpu_slots": {
+        "16": 3
+      },
+      "in_flight": {
+        "16": 3
+      },
+      "disk_jobs": {
+        "14": 3
+      },
+      "checkpoint": "501a76bdc87974cedb12620bd86395181a101591fdf0387d1032002d03ec5fd1",
+      "target": "kg3_f2_r13_m1",
+      "extra": [
+        "--kg3-tight",
+        "--no-timeout-shortening",
+        "--adaptive-binary-recube"
+      ],
+      "selected_depths": {
+        "1": 17
+      },
+      "selected_caps_bytes": {},
+      "selected_seconds": {
+        "460": 17
+      },
+      "wall": 13.110837367014028,
+      "cpu": 180.69163799999998,
+      "effective": 13.781853358551134,
+      "pipeline_cpu": 179.3,
+      "closed_weight": [
+        4.999933823943138,
+        4.999933838844299
+      ],
+      "closed_roots": [
+        0,
+        0
+      ],
+      "delta_per_cpu_hour": 2.9688247276750885e-07,
+      "new_verified": 1,
+      "pending": 4338,
+      "splits": 0,
+      "encodings": {
+        "kg3-tight-v1": 1
+      }
+    }
+  ]
+}
