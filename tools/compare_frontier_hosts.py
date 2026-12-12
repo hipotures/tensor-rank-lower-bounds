@@ -44,7 +44,10 @@ def inspect(path):
         verified = load_jsonl_map(path / f'verified_{tid}.jsonl', 'branch_tag')
         if set(verified) != set(t['verified_tags']):
             raise ValueError(f'Inconsistent journal for {tid}')
-        row = dict(status=t['status'], verified=len(verified), cpu_sec=status['targets'][tid]['cpu_sec'])
+        files = [path / 'target_specs_cache' / f'{tid}.json',
+                 path / f'verified_{tid}.jsonl', path / f'recube_trees_{tid}.jsonl']
+        row = dict(status=t['status'], verified=len(verified), cpu_sec=status['targets'][tid]['cpu_sec'],
+                   sha256={str(f.relative_to(path)): sha256_file(f) for f in files if f.is_file()})
         result['targets'][tid] = row
         if t['status'] == 'SAT':
             continue  # Status only. Witness files can be outside the supplied directories.

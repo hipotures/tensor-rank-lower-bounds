@@ -46,6 +46,11 @@
         "status": "ACTIVE",
         "verified": 927,
         "cpu_sec": 139580.1,
+        "sha256": {
+          "target_specs_cache/kg3_f2_r13.json": "b4ed5b277ddaf562f22e13cac3305d8e57fae982ffa34d88f79f4a38c69bea65",
+          "verified_kg3_f2_r13.jsonl": "073efcc509ac0a598cdc93866daf3879ae1f7445eeac7de0b7fd4e147e0befdc",
+          "recube_trees_kg3_f2_r13.jsonl": "36a078b899ab15840fcf6bedc217d874749bd91c4f48e3d9f5f67b77bffecaf6"
+        },
         "tree_audit": true,
         "roots": 5,
         "closed_roots": 0,
@@ -57,12 +62,20 @@
       "kt4_d1_f2_r12": {
         "status": "SAT",
         "verified": 0,
-        "cpu_sec": 0.5
+        "cpu_sec": 0.5,
+        "sha256": {
+          "target_specs_cache/kt4_d1_f2_r12.json": "0121c3bf2f10c62378b954d9de53e426d2807e8ed64873ff58af68b61982255c"
+        }
       },
       "ss3_f2_r11": {
         "status": "UNSAT_LRAT",
         "verified": 11626,
         "cpu_sec": 2762117.6,
+        "sha256": {
+          "target_specs_cache/ss3_f2_r11.json": "43f86d7e77e979d1c8120fdcc16d1e9b2473bd83a11662ca88bd9773889748b8",
+          "verified_ss3_f2_r11.jsonl": "1b9522a93f0c4bfad0c6fdfb6b3f2157ef1551c9b2262ae8052fb0057a487e97",
+          "recube_trees_ss3_f2_r11.jsonl": "500254b41c77678f3033601b5cf8ea228e41b3485f1157c2c2afb16a8976145b"
+        },
         "tree_audit": true,
         "roots": 37,
         "closed_roots": 37,
@@ -98,12 +111,21 @@
       "kt4_d1_f2_r12_m1": {
         "status": "SAT",
         "verified": 15,
-        "cpu_sec": 20.4
+        "cpu_sec": 20.4,
+        "sha256": {
+          "target_specs_cache/kt4_d1_f2_r12_m1.json": "c8799717a78409a2834b473b738385d61222b2c235677db8747bf84b21758299",
+          "verified_kt4_d1_f2_r12_m1.jsonl": "f38cf29460f1861afb585bb6a1bdf4e035d1eba2ec05bbee08db034bb0a1b148"
+        }
       },
       "kg3_f2_r13_m1": {
         "status": "ACTIVE",
         "verified": 21038,
         "cpu_sec": 2959412.9,
+        "sha256": {
+          "target_specs_cache/kg3_f2_r13_m1.json": "d20917a536213deec7e0acacddf2f3c192459767aee15231b1b69b9b61401a32",
+          "verified_kg3_f2_r13_m1.jsonl": "9b159e613062eeda7c6cb3022215c43daa5737d1983bf303ff1dbad18ed0f7e6",
+          "recube_trees_kg3_f2_r13_m1.jsonl": "eb537f486b5f56fc1badddd95f8123ea64fa558e73e337689828bde054d3fcb0"
+        },
         "tree_audit": true,
         "roots": 5,
         "closed_roots": 0,
