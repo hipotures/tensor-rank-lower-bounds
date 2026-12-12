@@ -120,7 +120,7 @@ def independent(ctx,nodes,ver,tag,tmp,archive=None):
         if sha256_file(proof)!=rec['raw_lrat_sha256']:
             raise ValueError(f'{tag} proof digest mismatch')
         rats=check_derivation(cnf,proof)
-        return dict(tag=tag,sha256=rec['raw_lrat_sha256'],independent=True,rat_steps=rats,encoding=rec.get('cnf_encoding'))
+        return dict(tag=tag,cnf_sha256=sha256_file(cnf),sha256=rec['raw_lrat_sha256'],independent=True,rat_steps=rats,encoding=rec.get('cnf_encoding'))
 
 
 def run(a,tmp):
