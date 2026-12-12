@@ -64,6 +64,79 @@ fn no_empty_or_auxiliary_split() {
     }
 }
 
+fn valid_record(tm: &TargetState, rec: &VerifiedRecord) -> bool {
+    use crate::cnf::{AUTO_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING};
+    let eligible = !rec.is_refutation && tm.q == 2;
+    let encoding_ok = match rec.cnf_encoding.as_deref() {
+        None => true,
+        Some(KG3_ENCODING) => {
+            eligible && tm.target_id == KG3_TARGET && rec.assume_minimal != Some(false)
+        }
+        Some(SYMBOLIC_ENCODING | AUTO_ENCODING) => eligible,
+        _ => false,
+    };
+    encoding_ok
+        && rec.lrat_verified
+        && rec.raw_lrat_sha256.len() == 64
+        && rec.raw_lrat_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        && rec.branch_id < tm.n_base_branches
+}
+
+// An empty work queue is insufficient evidence of native target closure.
+// Walk from every base branch and require exact proof roles, including each
+// coverage refutation. Historical imports use their separate trusted checkpoint.
+pub fn check_complete(dir: &Path, tm: &TargetState) -> Result<(), String> {
+    if tm.imported_from.is_some() || tm.imported_verified_count > 0 {
+        return Ok(());
+    }
+    let tid = &tm.target_id;
+    let mut verified = HashMap::new();
+    for rec in records::<VerifiedRecord>(&dir.join(format!("verified_{tid}.jsonl")))? {
+        if !valid_record(tm, &rec)
+            || verified
+                .insert(rec.branch_tag, (rec.branch_id, rec.is_refutation))
+                .is_some()
+        {
+            return Err(format!("Invalid final proof journal for {tid}"));
+        }
+    }
+    let mut splits = HashMap::new();
+    for edge in records::<RecubeTreeEdge>(&dir.join(format!("recube_trees_{tid}.jsonl")))? {
+        if !valid_shape(&edge) || splits.insert(edge.parent_tag.clone(), edge).is_some() {
+            return Err(format!("Invalid final tree for {tid}"));
+        }
+    }
+    let mut queue: Vec<_> = (0..tm.n_base_branches)
+        .map(|id| (format!("{tid}_b{id:03}"), id, false))
+        .collect();
+    if queue.is_empty()
+        || verified.len() != tm.verified_tags.len()
+        || tm.verified_tags.iter().any(|t| !verified.contains_key(t))
+    {
+        return Err(format!("Final checkpoint mismatch for {tid}"));
+    }
+    while let Some((tag, bid, coverage)) = queue.pop() {
+        if let Some(role) = verified.remove(&tag) {
+            if role != (bid, coverage) {
+                return Err(format!("Incorrect proof role for {tag}"));
+            }
+        } else {
+            let edge = splits
+                .remove(&tag)
+                .ok_or_else(|| format!("Missing final proof for {tag}"))?;
+            if coverage || edge.branch_id != bid {
+                return Err(format!("Incorrect split role for {tag}"));
+            }
+            queue.push((edge.ref_tag, bid, true));
+            queue.extend(edge.child_tags.into_iter().map(|t| (t, bid, false)));
+        }
+    }
+    if !verified.is_empty() || !splits.is_empty() {
+        return Err(format!("Detached final records for {tid}"));
+    }
+    Ok(())
+}
+
 pub fn reconcile(dir: &Path, tm: &mut TargetState) -> Result<HashSet<String>, String> {
     let tid = tm.target_id.clone();
     let mut verified: HashSet<_> = tm.verified_tags.iter().cloned().collect();
@@ -71,13 +144,9 @@ pub fn reconcile(dir: &Path, tm: &mut TargetState) -> Result<HashSet<String>, St
     let mut recovered = HashSet::new();
     let path = dir.join(format!("verified_{tid}.jsonl"));
     for rec in records::<VerifiedRecord>(&path)? {
+        let valid = valid_record(tm, &rec);
         let tag = rec.branch_tag;
-        if !seen.insert(tag.clone())
-            || !rec.lrat_verified
-            || rec.raw_lrat_sha256.len() != 64
-            || !rec.raw_lrat_sha256.bytes().all(|b| b.is_ascii_hexdigit())
-            || rec.branch_id >= tm.n_base_branches
-        {
+        if !valid || !seen.insert(tag.clone()) {
             return Err(format!("Invalid or duplicate proof record: {tag}"));
         }
         if verified.insert(tag.clone()) {
@@ -89,13 +158,21 @@ pub fn reconcile(dir: &Path, tm: &mut TargetState) -> Result<HashSet<String>, St
             tm.total_cpu_sec += rec.cpu_sec;
         }
     }
+    if verified.len() != tm.verified_tags.len()
+        || (tm.imported_from.is_none() && tm.imported_verified_count == 0 && verified != seen)
+    {
+        return Err(format!(
+            "Missing or duplicate checkpoint proof tags for {tid}"
+        ));
+    }
     if tm.status == "SAT" || tm.status == "UNSAT_LRAT" {
         return Ok(verified);
     }
     let mut edges = HashMap::new();
     let mut children = HashSet::new();
     for edge in records::<RecubeTreeEdge>(&dir.join(format!("recube_trees_{tid}.jsonl")))? {
-        if !valid_shape(&edge)
+        if edge.branch_id >= tm.n_base_branches
+            || !valid_shape(&edge)
             || edges.contains_key(&edge.parent_tag)
             || verified.contains(&edge.parent_tag)
             || edge
@@ -165,6 +242,36 @@ mod tests {
     use super::*;
     use crate::types::append_jsonl;
     use serde_json::json;
+
+    #[test]
+    fn native_closure_requires_journal_and_proof_roles() {
+        let scratch = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
+        let dir = &scratch.0;
+        let mut tm: TargetState = serde_json::from_value(json!({
+            "target_id":"t","n_base_branches":1,"status":"ACTIVE","q":2,"core_rank":1,
+            "peel_cost":0,"implied_full_lb_if_unsat":2,"core_dims":[1,1,1],
+            "mode_perm":[0,1,2],"aut_meta":{},"verified_tags":["t_b000"]
+        }))
+        .unwrap();
+        assert!(check_complete(dir, &tm).is_err());
+        assert!(reconcile(dir, &mut tm).is_err());
+        let log = dir.join("verified_t.jsonl");
+        let mut proof = json!({"branch_tag":"t_b000","branch_id":0,"is_refutation":false,
+                  "lrat_verified":true,"raw_lrat_sha256":"a".repeat(64)});
+        append_jsonl(&log, &proof).unwrap();
+        check_complete(dir, &tm).unwrap();
+        for patch in [
+            json!({"is_refutation":true}),
+            json!({"cnf_encoding":"future"}),
+        ] {
+            proof
+                .as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            fs::write(&log, format!("{proof}\n")).unwrap();
+            assert!(check_complete(dir, &tm).is_err());
+        }
+    }
 
     #[test]
     fn replay_split_after_last_checkpoint_is_idempotent() {

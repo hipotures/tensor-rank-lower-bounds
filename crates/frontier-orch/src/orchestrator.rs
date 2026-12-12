@@ -2704,6 +2704,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             && tm.pending_specs.is_empty()
                             && tm.hard_timeout_specs.is_empty()
                         {
+                            crate::recovery::check_complete(&cfg.run_dir, tm)?;
                             tm.status = "UNSAT_LRAT".to_string();
                             outln!(
                                 "[{}] *** [CERTIFIED 100% UNSAT+LRAT] {}: {} verified | CPU={:.1}s ***",
@@ -2928,6 +2929,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             && rem_infl == 0
                             && tm.hard_timeout_specs.is_empty()
                         {
+                            crate::recovery::check_complete(&cfg.run_dir, tm)?;
                             tm.status = "UNSAT_LRAT".to_string();
                             outln!(
                                 "[{}] *** [CERTIFIED 100% UNSAT+LRAT] {}: {} verified | CPU={:.1}s ***",
