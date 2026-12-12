@@ -555,6 +555,7 @@ pub struct RunConfig {
     pub explore_cpu_pct: Option<f64>,
     pub closure_telemetry: bool,
     pub retain_all_lrat: bool,
+    pub archive_coverage_only: bool,
     pub adaptive_binary_recube: bool,
     pub adaptive_timeout_max: Option<f64>,
     pub adaptive_raw_lrat_max_gb: Option<f64>,
@@ -1842,6 +1843,10 @@ fn init_target_via_python(
 }
 
 pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
+    if cfg.archive_coverage_only && (!cfg.archive_lrat || cfg.retain_all_lrat) {
+        return Err("Conflicting proof archive policies".into());
+    }
+    let preserve_archives = cfg.retain_all_lrat || cfg.archive_coverage_only;
     if cfg.retain_all_lrat && !cfg.archive_lrat {
         return Err("--retain-all-lrat conflicts with --no-archive-lrat".into());
     }
@@ -2057,7 +2062,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         .collect();
 
     let mut archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
-    if !cfg.retain_all_lrat && cfg.max_lrat_archive_gb > 0.0
+    if !preserve_archives && cfg.archive_lrat && cfg.max_lrat_archive_gb > 0.0
         && archive_bytes_est > (cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64
     {
         let _ = enforce_lrat_archive_budget(
@@ -2263,6 +2268,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             "lrat_archive_gb": ((archive_bytes_est as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
             "archive_lrat": cfg.archive_lrat,
             "retain_all_lrat": cfg.retain_all_lrat,
+            "archive_coverage_only": cfg.archive_coverage_only,
             "max_lrat_archive_gb": cfg.max_lrat_archive_gb,
             "session_solved": session_solved,
             "solved_per_hour": ((session_solved as f64 * 3600.0 / elapsed) * 10.0).round() / 10.0,
@@ -2318,7 +2324,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             {
                 break;
             }
-            archive_limit_hit = cfg.retain_all_lrat && cfg.max_lrat_archive_gb > 0.0
+            archive_limit_hit = preserve_archives && cfg.max_lrat_archive_gb > 0.0
                 && archive_bytes_est as f64 >= cfg.max_lrat_archive_gb * 1073741824.0;
             if archive_limit_hit {
                 break;
@@ -2445,11 +2451,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             let (decision, features) =
                 controller.decide(&tid, q, &spec, &bd, pend_after, &cfg.solver);
 
-            let want_arch = cfg.archive_lrat
-                && (cfg.retain_all_lrat || spec.is_refutation
-                    || cfg.max_lrat_archive_gb <= 0.0
-                    || (archive_bytes_est as f64)
-                        < cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0) * 0.92);
+            let want_arch = request_archive(cfg.archive_lrat, cfg.retain_all_lrat,
+                cfg.archive_coverage_only, spec.is_refutation, archive_bytes_est, cfg.max_lrat_archive_gb);
             let jid = next_job_id.fetch_add(1, Ordering::Relaxed);
             let cf = cancel_flags
                 .entry(tid.clone())
@@ -2496,7 +2499,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 break;
             }
             if archive_limit_hit {
-                outln!("[ARCHIVE_LIMIT] Retaining all proofs; resume with a larger cap or zero.");
+                outln!("[ARCHIVE_LIMIT] Preserving archives. Resume with a larger cap or zero.");
                 campaign_state = "ARCHIVE_LIMIT".to_string();
                 break;
             }
@@ -3018,7 +3021,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
                 last_archive_sync_ts = Instant::now();
             }
-            if !cfg.retain_all_lrat && cfg.max_lrat_archive_gb > 0.0
+            if !preserve_archives && cfg.archive_lrat && cfg.max_lrat_archive_gb > 0.0
                 && archive_bytes_est > (cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64
             {
                 let _ = enforce_lrat_archive_budget(
@@ -3189,4 +3192,20 @@ fn sibling_scan_is_stable_and_respects_priority() {
     }
     assert_eq!(seen.len(),4);
     assert!(seen[3].starts_with("a_"));
+}
+
+fn request_archive(enabled:bool, all:bool, coverage_only:bool, is_ref:bool, used:u64, cap_gib:f64)->bool {
+    enabled && (is_ref || all || (!coverage_only && (cap_gib<=0. ||
+        (used as f64) < cap_gib * 1073741824.0 * 0.92)))
+}
+
+#[test]
+fn archive_policies_respect_coverage_and_never_request_disabled_archives() {
+    for used in [0,23_u64<<30,35_u64<<30] {
+        assert!(request_archive(true,false,true,true,used,0.));
+        assert!(!request_archive(true,false,true,false,used,0.));
+        assert!(request_archive(true,true,false,false,used,24.));
+        assert!(!request_archive(false,false,false,true,used,24.));
+        assert_eq!(request_archive(true,false,false,false,used,24.),used==0);
+    }
 }

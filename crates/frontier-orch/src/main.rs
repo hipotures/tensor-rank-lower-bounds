@@ -251,6 +251,10 @@ enum Commands {
         /// In-flight proofs may exceed the cap. Increase the cap or set it to zero to resume.
         #[arg(long, conflicts_with = "no_archive_lrat")]
         retain_all_lrat: bool,
+        /// Keep split coverage archives and all existing proofs. Ordinary leaves still
+        /// require LRAT verification and a raw SHA-256. A positive cap drains without pruning.
+        #[arg(long, conflicts_with_all = ["no_archive_lrat","retain_all_lrat"])]
+        archive_coverage_only: bool,
         /// Experimental binary recubing under sustained frontier growth (auto depth only).
         #[arg(long)]
         adaptive_binary_recube: bool,
@@ -422,6 +426,7 @@ fn main() {
             explore_cpu_pct,
             closure_telemetry,
             retain_all_lrat,
+            archive_coverage_only,
             adaptive_binary_recube,
             adaptive_timeout_max,
             adaptive_raw_lrat_max_gb,
@@ -505,6 +510,7 @@ fn main() {
                     explore_cpu_pct,
                     closure_telemetry,
                     retain_all_lrat,
+                    archive_coverage_only,
                     adaptive_binary_recube,
                     adaptive_timeout_max,
                     adaptive_raw_lrat_max_gb,
@@ -1086,6 +1092,7 @@ mod tests {
             explore_cpu_pct: None,
             closure_telemetry: false,
             retain_all_lrat: false,
+            archive_coverage_only: false,
             adaptive_binary_recube: false,
             adaptive_timeout_max: None,
             adaptive_raw_lrat_max_gb: None,
