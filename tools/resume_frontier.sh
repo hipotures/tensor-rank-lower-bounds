@@ -34,7 +34,7 @@ for f in "$bin" work/bin/{cadical,kissat,drat-trim,lrat-check,march_cu}; do
   [[ -x "$f" ]] || { echo "Missing executable $f" >&2; exit 1; }
 done
 command -v zstd >/dev/null
-if ! grep -aFq 'work/bin/lrat-check-frontier' "$bin" || ! "$bin" run --help | grep -F -- "$policy" >/dev/null; then
+if ! "$bin" checker-path >/dev/null 2>&1 || ! "$bin" run --help | grep -F -- "$policy" >/dev/null; then
   echo 'Rebuild first with cargo build --release --manifest-path crates/frontier-orch/Cargo.toml' >&2
   exit 1
 fi
@@ -94,6 +94,12 @@ cp -a "$run/target_specs_cache/." "$check/specs/"
 python3 tools/check_frontier_dimacs.py --binary "$bin" --specs "$check/specs" --out "$check/dimacs.json"
 cmp runs/2026-12-12-frontier-validation/dimacs.json "$check/dimacs.json"
 bash tools/ensure_frontier_checker.sh | tee "$check/checker.txt"
+checker=$("$bin" checker-path)
+if [[ "$(sha256sum "$checker" | cut -d' ' -f1)" != "$(tail -1 "$check/checker.txt" | cut -d' ' -f1)" ]]; then
+  echo 'The selected LRAT checker differs from the one that passed both controls.' >&2
+  exit 1
+fi
+sha256sum "$bin" "$checker" work/bin/{cadical,kissat,drat-trim,march_cu} "$(command -v zstd)" > "$check/toolchain.sha256"
 cmd=("$bin" run --run-dir "$run" --targets "$targets" --workers 16 --max-cpu-slots 16
   --max-verify-concurrent "$verify" --controller active --controller-explore-workers 1
   --recube-depth auto --max-rec-level 24 --hard-timeout 460 --max-raw-lrat-gb 3.6
@@ -113,7 +119,7 @@ backup=$(mktemp -d "work/snapshot-run$1-XXXXXXXX")
 cp -a "$run" "$backup/"
 cp -al "$archive" "$backup/"
 if [[ -d "$witness" ]]; then cp -a "$witness" "$backup/"; fi
-cp "$check/checker.txt" "$backup/"
+cp "$check/checker.txt" "$check/toolchain.sha256" "$check/dimacs.json" "$backup/"
 git rev-parse HEAD > "$backup/commit"
 printf '%q ' "${cmd[@]}" > "$backup/command"
 echo "Snapshot in $backup"

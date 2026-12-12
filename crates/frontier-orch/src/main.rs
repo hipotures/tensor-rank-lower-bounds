@@ -136,6 +136,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Print the path of the proof checker selected for a run in this checkout.
+    CheckerPath,
     /// Phase 1: Offline strictly chronological predictability & BCP-0 audit
     EvalOffline {
         #[arg(long, default_value = "runs/2026-12-07-overnight-frontier-campaign")]
@@ -400,6 +402,15 @@ fn main() {
         .unwrap_or_else(|_| cli.repo_root.clone());
 
     let res = match cli.command {
+        Commands::CheckerPath => {
+            outln!(
+                "{}",
+                solver::ToolPaths::from_repo_root(&repo_root)
+                    .lrat_check
+                    .display()
+            );
+            Ok(())
+        }
         Commands::EvalOffline {
             campaign_dir,
             specs_cache_dir,
