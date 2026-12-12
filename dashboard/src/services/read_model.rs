@@ -228,12 +228,17 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
             .bind(tid)
             .fetch_one(pool)
             .await?;
+    let status_ts = s(&st, &["ts"]).and_then(|x| crate::time::parse_iso_epoch(&x));
+    let newest = status_ts.max(last_ts);
+    // Anchor historical runs at the latest observation. The producer's
+    // solved_per_hour is a session average across all targets.
     let last_hour: (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM verified_leaves WHERE run_id = ?1 AND target_id = ?2
-         AND ts_epoch > (SELECT MAX(ts_epoch) FROM verified_leaves WHERE run_id = ?1 AND target_id = ?2) - 3600",
+         AND ts_epoch > ?3 - 3600 AND ts_epoch <= ?3",
     )
     .bind(run)
     .bind(tid)
+    .bind(newest)
     .fetch_one(pool)
     .await?;
     let cpu_events: (Option<f64>,) = sqlx::query_as(
@@ -245,8 +250,6 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
     .fetch_one(pool)
     .await?;
 
-    let status_ts = s(&st, &["ts"]).and_then(|x| crate::time::parse_iso_epoch(&x));
-    let newest = status_ts.max(last_ts);
     let age = newest.map(|x| crate::time::now_epoch() - x);
     let verified = f(&t, &["total_verified"]).map(|v| v as i64).unwrap_or(n_verified);
     let pending = f(&t, &["pending"]);
@@ -258,6 +261,8 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
     let r2_gated = c.get("r2_gated").and_then(Value::as_bool).unwrap_or(false);
     let tail_gated = c.get("tail_gated").and_then(Value::as_bool).unwrap_or(false);
     let status = s(&t, &["status"]).unwrap_or_else(|| "—".into());
+    let run_state = s(&st, &["state"]);
+    let paused = status == "ACTIVE" && run_state.as_deref().is_some_and(|v| v != "RUNNING");
     // Nested `host.*` (current producers) with legacy flat-key fallbacks.
     let host = |k: &str, legacy: &[&str]| -> Option<f64> {
         f(&st, &["host", k]).or_else(|| f(&st, &[k])).or_else(|| legacy.iter().find_map(|l| f(&st, &[l])))
@@ -289,19 +294,19 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
     Ok(vec![
         kpi(
             "status",
-            "Target",
-            status.clone(),
+            if paused { "Run · target open" } else { "Target" },
+            if paused { run_state.unwrap_or_default() } else { status.clone() },
             match age {
                 Some(a) => format!("{tid} · data {}s ago", a.max(0)),
                 None => tid.to_string(),
             },
             match status.as_str() {
                 "UNSAT_LRAT" | "SAT" => "good",
-                _ if age.is_some_and(|a| a > 900) => "warning",
+                _ if paused || age.is_some_and(|a| a > 900) => "warning",
                 _ => "normal",
             },
         ),
-        kpi("verified", "Verified / Pending", format!("{verified} / {}", fmt(pending, 0)), "leaves".into(), "normal"),
+        kpi("verified", "Verified / Pending", format!("{verified} / {}", fmt(pending, 0)), format!("incl. coverage · {} in flight", fmt(f(&t, &["in_flight"]), 0)), "normal"),
         kpi(
             "ebf",
             "EBF",
@@ -322,9 +327,9 @@ pub async fn kpis(pool: &SqlitePool, run: &str, tid: &str) -> Result<Vec<Kpi>> {
         ),
         kpi(
             "solved_per_hour",
-            "Solved / h",
-            fmt(f(&st, &["solved_per_hour"]).or(Some(last_hour.0 as f64)), 1),
-            "last hour".into(),
+            "Verified / h",
+            fmt(last_ts.map(|_| last_hour.0 as f64), 0),
+            "last hour of data".into(),
             "normal",
         ),
         kpi("cpu_h", "Total CPU-h", fmt(cpu_h, 1), "target".into(), "normal"),

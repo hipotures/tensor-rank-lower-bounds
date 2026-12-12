@@ -90,6 +90,11 @@ async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
         let c = chart(id);
         assert!(c["series"].as_array().unwrap().iter().any(|s| !s["data"].as_array().unwrap().is_empty()), "{id} empty");
     }
+    let closure = chart("certified_closure");
+    assert!(closure["series"].as_array().unwrap().iter().all(|s|
+        s["data"].as_array().unwrap().iter().all(|p| p[1].is_null())));
+    let rate = snap1["kpis"].as_array().unwrap().iter().find(|k| k["key"] == "solved_per_hour").unwrap();
+    assert_eq!(rate["value"], "15");
     // nested `$.host.*` extraction
     let hm = chart("host_memory");
     let tree = hm["series"].as_array().unwrap().iter().find(|s| s["name"] == "solver tree RSS MB").unwrap();
@@ -137,6 +142,11 @@ async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
     for k in 5..7 {
         write_minute(&dir, k);
     }
+    append(&dir.join("status_history.jsonl"), &serde_json::json!({
+        "ts": iso(T0 + 7 * 60), "state": "STOPPED", "active_target": TID,
+        "targets": {TID: {"status": "ACTIVE", "total_verified":21, "pending":3, "in_flight":0,
+             "certified_closure":{"closed_fraction":0.75,"closed_weight_per_cpu_h":null}}}
+    }));
     ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
     let (delta, delta_len) =
         get_json(&router, &format!("/api/runs/demo/diff?bucket_sec=60&gen={gen1}&since_rev={rev1}&since_bucket_ts={since}")).await;
@@ -155,6 +165,20 @@ async fn snapshot_plus_diff_equals_fresh_snapshot_and_idle_diff_is_tiny() {
         assert_eq!(comparable(&merge(old, d)), comparable(fc), "chart {id}: snapshot+diff != fresh snapshot");
     }
     assert_eq!(delta["kpis"], fresh["kpis"]);
+    let closure = fresh_charts.iter().find(|c| c["id"] == "certified_closure").unwrap();
+    let last = |i: usize| closure["series"][i]["data"].as_array().unwrap().last().unwrap()[1].clone();
+    assert_eq!(last(0).as_f64(), Some(75.0));
+    assert!(last(1).is_null());
+    let state = fresh["kpis"].as_array().unwrap().iter().find(|k| k["key"] == "status").unwrap();
+    assert_eq!(state["value"], "STOPPED");
+    append(&dir.join("status_history.jsonl"), &serde_json::json!({
+        "ts": iso(T0 + 7200), "state": "RUNNING", "active_target": TID,
+        "targets": {TID: {"status": "ACTIVE", "total_verified":21}}
+    }));
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let (later, _) = get_json(&router, "/api/runs/demo/snapshot?bucket_sec=60").await;
+    let rate = later["kpis"].as_array().unwrap().iter().find(|k| k["key"] == "solved_per_hour").unwrap();
+    assert_eq!(rate["value"], "0");
 
     // A generation change forces a client reset.
     let (reset, _) = get_json(&router, &format!("/api/runs/demo/diff?bucket_sec=60&gen={}&since_rev=0", gen1 + 7)).await;
