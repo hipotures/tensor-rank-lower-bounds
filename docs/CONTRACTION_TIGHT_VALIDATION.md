@@ -1,6 +1,6 @@
 # Experimental frontier optimization series: validation and deployment gates
 
-**Reviewed 2026-12-12.** See the [gate results, per-target decisions and guarded resume commands](../runs/2026-12-12-frontier-validation/report.md). RUN022 still needs preflight on its own host. Several options failed to demonstrate sufficient benefit and remain disabled. The original series arrived untested and opt-in. Baseline `5dd2907994c39ab3a1e0de47a2c9c3341bc0353a`.
+**Reviewed 2026-12-12.** See the [gate results, per-target decisions and guarded resume commands](../runs/2026-12-12-frontier-validation/report.md). Continue RUN023 alone with 16 shared CPU slots and four concurrent verifiers. RUN022 completed SS3 and overlaps RUN023 on KG3 and KT4. Several options failed to demonstrate sufficient benefit and remain disabled. The original series arrived untested and opt-in. Baseline `5dd2907994c39ab3a1e0de47a2c9c3341bc0353a`.
 
 ## Independent changes and activation
 

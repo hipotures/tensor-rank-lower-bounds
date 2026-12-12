@@ -1,20 +1,38 @@
 # Frontier validation on 12 December 2026
 
-Compared the series through `bcf35de` against `5dd2907`. The two stopped campaigns remain distinct from all test runs. The recommended configurations below passed the local checks. The host that owns RUN022 must still run preflight against its own checkout and archive. Options with insufficient benefit or missing activation evidence remain off.
+**Continue RUN023 alone on gpu-new. Leave RUN022 stopped.** The review compared the series through `bcf35de` against `5dd2907`. All solver experiments used separate directories. Experimental policies without convincing target-specific benefits remain off.
 
-## Resume on the host that owns each run
+## Stopped campaigns and results
+
+The [12 December audit](hosts.json) found the same KG3 and KT4 specifications on both hosts after removing only `target_id`. The suffix `_m1` forces minimality. The unsuffixed targets also have minimality enabled from previous rank certificates. Automatic dispatch of RUN022 after SS3 therefore duplicated the KG3 objective. The proof trees diverged under different encodings and schedules. Of 585 ordinary verified KG3 cubes in RUN022, 302 match verified RUN023 cubes by branch, sorted units and minimality. Another 161 unresolved RUN022 cubes were verified directly in RUN023. Do not combine counts or transplant journals.
+
+| KG3 checkpoint (UTC) | Verified including coverage | Pending | Hard timeouts | Complete roots | Structural weight | CPU-h |
+|---|---:|---:|---:|---:|---:|---:|
+| RUN022 09:01:54 | 927 | 714 | 0 | 0/5 | 4.99976039 | 38.77 |
+| RUN023 09:03:21 | 21,038 | 2,711 | 0 | 0/5 | 4.99991971 | 822.06 |
+
+RUN023 retains more structural progress and has space for more simultaneous jobs. Different partitions make pending counts and historical rates poor estimates of remaining work. Rounding to 100% in the dashboard cannot establish completion.
+
+* RUN022 SS3 reached `UNSAT_LRAT` with 37/37 roots. The [SS3 extract](ss3) includes the original proof and split journals and cached geometry, plus only the SS3 target from the state file. It is an audit artifact. Never use it to start a campaign. The [audit](results.json) checks the structure and recorded verification flags. Independent replay of every proof was not performed. The source lists 8,168 archives and 3,458 additional proofs to regenerate.
+* KT4 is SAT on both hosts. The [RUN023 witness](witnesses/witness_kt4_d1_f2_r12_m1.json) passes direct reconstruction against both rebuilt targets. RUN019 excluded rank 11. The depth-1 core thus has rank 12. The supplied RUN022 directory omitted its external witness and LRAT files. Preserve those on its host.
+* Keep the original run directories and separate backups of `work/run022_lrat`, `work/run022_witnesses` and their RUN023 counterparts. The published files do not replace these backups.
+
+## CPU occupancy and storage
+
+Both machines requested 16 CPU slots. Each storage pool reserves 3.6 GiB times `N + min(N, verify_limit + 1)` for N jobs including concurrent conversion and inline exploration. Written blocks count toward the reservation. Free space is quota-aware. The floors are 4 GiB on tmpfs and 16 GiB on disk.
+
+| Session | Starting tmp / disk free (GiB) | Verify limit | Jobs on tmp + disk | Samples at this occupancy |
+|---|---:|---:|---:|---:|
+| RUN022 | 24.995 / 39.156 | 12 | 2 + 3 | 541/543 |
+| RUN023 | 19.393 / 90.375 | 8 | 2 + 11 | 535/536 |
+
+[Matched 32-second trials](slots.json) used the same RUN023 checkpoint and separate scratch on both volumes. With eight verifiers all ten samples had 13 CPU slots occupied. With four verifiers all nine samples had 16 slots occupied and 17 jobs admitted. Effective parallelism including startup rose from 12.61 to 15.40. Structural gain per CPU-hour was zero versus 1.26 × 10⁻⁶, with only three new records and zero new complete roots. This supports a capacity choice. A sustained closure speedup remains unproven. Free space and verification backlog can reduce occupancy.
+
+## Resume on the host that owns the run
+
+These are alternatives. Choose RUN023 for the current checkpoints.
 
 Run from the repository root in a persistent terminal. No campaign files need replacing. Do not copy the review snapshot back. Each invocation checks for a stopped state, target order, pending tree, proof journal, retained file sizes, SAT witnesses, storage and identical DIMACS output. It tests the local LRAT checker and, if necessary, builds a separate corrected one using GCC and a pinned source from GitHub. Omit `--start` for preflight alone. Starting saves a copy of mutable state, witnesses and the command under `work/snapshot-run*-*`. Hard links protect existing proof files against unlink on this volume. Maintain a separate backup for disk failure.
-
-### RUN022 on its original server
-
-```bash
-git pull --ff-only &&
-cargo build --release --locked --manifest-path crates/frontier-orch/Cargo.toml &&
-bash tools/resume_frontier.sh 022 --start
-```
-
-Use symbolic F2 for SS3, KG3 and KT4 in the original order, 16 slots and 12 concurrent verifiers. `--fresh-controller` skips the old model and historical rehydration on **every** launch, including a later restart. It preserves all proof history. The supplied copy had 6,814 verified SS3 entries and 4,812 pending.
 
 ### RUN023 on gpu-new
 
@@ -24,7 +42,17 @@ cargo build --release --locked --manifest-path crates/frontier-orch/Cargo.toml &
 bash tools/resume_frontier.sh 023 --start
 ```
 
-Keep `--kg3-tight` and existing controller learning, 16 slots and 8 verifiers. KT4 m1 already has a SAT witness. Both commands keep auto recubing, 460 s wall timeout, 3.6 GiB raw cap, 600 s trim timeout, 30 s status and a seven-day foreground budget. The script prints the full command. Follow the run's `orchestrator.log` from another terminal.
+Keep `--kg3-tight` and existing controller learning, 16 shared CPU slots and up to 4 simultaneous verifiers. KT4 m1 already has a SAT witness. Both commands keep auto recubing, 460 s wall timeout, 3.6 GiB raw cap, 600 s trim timeout, 30 s status and a seven-day foreground budget. The script prints the full command. Follow the run's `orchestrator.log` from another terminal.
+
+### RUN022 fallback only if RUN023 is retired
+
+```bash
+git pull --ff-only &&
+cargo build --release --locked --manifest-path crates/frontier-orch/Cargo.toml &&
+bash tools/resume_frontier.sh 022 --start
+```
+
+Use symbolic F2 for SS3, KG3 and KT4 in the original order, 16 slots and 12 concurrent verifiers. `--fresh-controller` skips the old model and historical rehydration on **every** launch, including a later restart. It preserves all proof history. SS3 has since closed and KT4 is SAT. Only KG3 would continue. The current disk budget limits concurrency on this host. Run the preflight here before any future start.
 
 **Archive policy.** The previous wrapper enabled full retention with a 32 GiB stop threshold. RUN023 reached ARCHIVE_LIMIT after 3,468 s despite ample filesystem space. In-flight work raised the archive to 34.307 GiB. The revised wrapper enables `--archive-coverage-only --max-lrat-archive-gb 0 --disk-min-gb 16`. It keeps all existing files and all new split coverage proofs. Ordinary proofs are checked and hashed, then discarded. Replaying those leaves needs regeneration. The default has no fixed archive stop or pruning. Low space can still pause dispatch. Monitor both volumes. Set `KEEP_ALL_LRAT=1` for full future retention only when enough space is available. The old 24 GiB policy had already suppressed ordinary storage above 92% utilization. A later policy change cannot restore those files.
 
@@ -39,10 +67,10 @@ For rollback disable generation or scheduling flags individually, preserving eve
 ## Gate A — correctness and compatibility
 
 * **Mathematical review passed for the tested encoder contract.** Over F2 each active summand of the contraction has rank at most one. For k active terms, the image of M lies in their B span and the row space in their C span. Both spans have dimension at most k. If rank(M) = k both inclusions are equalities, even for a nonminimal global decomposition. Parity determines activity and exact guarded thresholds select equality. Signed units and mode permutations follow the base allocation. Lex ordering of concatenated A/B columns implies ordered A prefixes on the sorted suffix. A fixed A0 or B0 is outside the suffix when required. Nonminimal zero columns remain possible. Forbidden vectors are base restrictions. Enumeration must overapproximate feasible profiles or fall back safely. `8721c60` checks provenance. Tiny exhaustive arithmetic and projection tests cover fixed columns, zeros, padding, permutations, rank defects, infeasible ranks, restrictions and fallback. F3 and coverage keep the base CNF.
-* **Build and tests passed.** 53 orchestrator tests plus the separately run release snapshot measurement, 12 Python tests, Rust formatting, locked release build, dashboard release build, 19 dashboard tests, JS syntax, portability and shell checks. CLI bounds and incompatible policies fail early. The health check reported a pre-existing defunct Python process unrelated to these runs.
-* **Local byte identity passed.** [dimacs.json](dimacs.json) records 39 production/restart/Python byte matches and six expected rejections. Cache separation, concurrent initialization and mismatch rejection are tested. `fa46f07` records minimality with backward-compatible replay. Rebuilt SS3 proofs matched all 24 selected digests from the other server. Direct execution of the 39-case suite on that server is **pending**. The wrapper compares the manifest before launch.
+* **Build and tests passed.** 57 orchestrator tests plus the separately run release snapshot measurement, 12 Python tests, Rust formatting, locked release build, dashboard release build, 19 dashboard tests, JS syntax, portability and shell checks. CLI bounds and incompatible policies fail early. The health check reported a pre-existing defunct Python process unrelated to these runs.
+* **Local and cross-host byte identity passed.** [dimacs.json](dimacs.json) records 39 production/restart/Python byte matches and six expected rejections. Cache separation, concurrent initialization and mismatch rejection are tested. `fa46f07` records minimality with backward-compatible replay. Rebuilt SS3 proofs matched all 24 selected digests from the other server. An [independent Ubuntu runner](https://github.com/hipotures/tensor-rank-lower-bounds/actions/runs/48931136678) reproduced the manifest with a clean build and a different Python hash seed. The wrapper compares the manifest before launch.
 * **Checker failed initially, then passed after correction.** [proofs.json](proofs.json) records an invalid empty clause accepted for a satisfiable unit CNF. A pivotless RAT check could succeed without any propagation conflict. `cca9a57` requires a conflict on this path, preserves the original tool and runs positive and negative controls. [proofs-strict.json](proofs-strict.json) and [remote-strict.json](remote-strict.json) cover 64 mixed retained proofs on 16 binary/four-way subtrees using both solver paths, 24 regenerated KG3 and 24 regenerated SS3 proofs. The independent RUP/RAT check and corrected checker passed these samples. This does not constitute a formal verification of the checker or all past proofs. Direct manual launches bypass the wrapper's tool checks.
-* **Persistence passed on private copies.** [resume-latest.json](resume-latest.json) covers graceful stop, kill, journal skew, pressure, fresh and rehydrated controller state with the same verified sets. Invalid splits stay unresolved. Proof writes are durable before credit. Invalid target initialization fails. [transitions-strict.json](transitions-strict.json) covers complete F2 then F3 test targets, 9 and 12 closed roots, 81 and 122 verified entries, four replays and unchanged journals after restart. A native UNSAT transition requires a complete proof tree. These test targets are separate from the campaigns.
+* **Persistence passed on private copies.** [resume-latest.json](resume-latest.json) covers graceful stop, kill, journal skew, pressure, fresh and rehydrated controller state with the same verified sets. [Deployment recovery](resume-deploy.json) also retained 6,814 and 20,443 verified entries across forced termination on earlier checkpoints with the selected encoding and retention flags. Invalid splits stay unresolved. Proof writes are durable before credit. Invalid target initialization fails. [transitions-strict.json](transitions-strict.json) covers complete F2 then F3 test targets, 9 and 12 closed roots, 81 and 122 verified entries, four replays and unchanged journals after restart. A native UNSAT transition requires a complete proof tree. These test targets are separate from the campaigns.
 
 ## Gate B — matched certification costs
 
@@ -76,8 +104,8 @@ Use symbolic for new SS3, KG3 and KT4 work. The small KG3 m1 margin is insuffici
 | `63b9a7c` | Hold. Scaled adaptive selected 10 higher caps out of 220 and closed 95 at 2,009/h. No benefit in fixed controls. |
 | `8409bc5` | Pass for exclusivity and release through verification. One 7.2 GiB selection in the KG3 stopped-copy trial. No sustained high-cap win demonstrated. |
 | `bb2c7a3` | Hold. Adaptive closed 95 at 2,063/h. SS3 stopped-copy decisions stayed at 460 s. |
-| `60b8b9b` | Both growth tiers tested with controlled inputs. No field activation demonstrated. Hold. |
-| `41274f7` | Pass for split coverage. Fixed binary closed 95 at 3,009/h versus four-way 96 at 1,555/h, with 22 actual splits in each. Adaptive produced only widths 4 and 8. Hold at auto because the scaled improvement did not carry over to tightened KG3. |
+| `60b8b9b` | Both growth tiers tested with controlled inputs. Both tiers reached dispatch in controlled tests. Only the first activated on the stress panel. Hold. |
+| `41274f7` | Pass for split coverage. Fixed binary closed 95 at 3,009/h versus four-way 96 at 1,555/h, with 22 actual splits in each. Adaptive produced only widths 4 and 8. Hold at auto pending evidence at realistic timeouts. See the additional panels below. |
 | `ef535bb` | Retention and cap stop passed, 94 closed. The actual archive stop made the 32 GiB policy unsuitable. [Coverage-only trial](coverage.json) stored all 22 coverage records and no ordinary files. |
 | `c6429cc` | Pass, enable for diagnosis. Invalid, orphaned, cyclic and ambiguous edges get no unsupported credit. Full closure is independent of rounding. [50 release samples](snapshots.json) averaged 7.81 ms SS3 and 20.19 ms KG3. |
 | `a7e1d10` | Pass for measured explore CPU including unsuccessful work. 1.32% versus 4.22% default, two jobs, 95 closed. Hold given selective observations and possible one-job overshoot. |
@@ -88,9 +116,26 @@ Use symbolic for new SS3, KG3 and KT4 work. The small KG3 m1 margin is insuffici
 | `f128c01` | Correct on tested enumeration and fallback. 58/58 matching symbolic hashes in pilot. Hold. |
 | `6f4f62e` | Pass on copied checkpoints, 95 in isolation. Use only for RUN022's encoding change. |
 | `e72a5c0` | Pass for dashboard snapshot, diff, absent legacy telemetry and fallback. Rebuild and restart the dashboard separately to serve the new assets. |
-| `bcf35de` | Validation plan. Remaining external checks and limits are identified here. |
+| `bcf35de` | Validation plan. Scope and limits are identified here. |
 
 [Long fixed controls](limits.json) include 21 trials on historically censored units with baseline encoding. For three KG3 cases each of 3.6, 5.4 and 7.2 GiB certified one, with rates 8.686, 8.412 and 8.504 × 10⁻⁶ weight/CPU-h. Raw DRAT never reached 3.6 GiB. SS3 at 460, 690 and 920 s certified 3/4, 4/4 and 4/4 with rates 1.672, 1.544 and 1.540 × 10⁻⁵. Larger limits failed the benefit gate. No production guarantee on RAM or disk follows from the reservations. An earlier interrupted subset was discarded.
+
+### Additional activation and regression checks
+
+The [depth-five stress panel](stress.json) increased the share of difficult parents to 64/160. At a one-second base wall budget default closed 86 at 661 parents/CPU-h. Adaptive binary made 60 binary splits and closed 88 at 988/h. Adaptive timeout extended 17 attempts and closed 87 at 699/h. The 5.4 and 7.2 GiB boosts activated 42 and 43 times respectively, both closing 86. Proof sizes remained below the original cap. No evidence supports paying for increased proof headroom here.
+
+The [initial tight trial](tight-prior.json) exposed a specialist handoff exceeding the remaining wall budget. Commit `14ada5f` removed the 30-second floor and charged elapsed wall time. The [repeat after correction](tight-fixed.json) covered 160 depth-eight parents under legacy KG3, with all 69 coverage proofs checked per variant.
+
+| Policy | Closed parents | Closed parents / CPU-h | Parent weight / CPU-h |
+|---|---:|---:|---:|
+| Auto | 96 | 836 | 886 |
+| Adaptive binary | 96 | 1,006 | 1,061 |
+| Fixed binary | 95 | 1,288 | 1,342 |
+| Adaptive timeout | 96 | 781 | 828 |
+
+The one-generation limit and one-second budget censor many children. Binary splitting is promising in this regime. There is insufficient evidence to change production recubing at 460 seconds. Effective parallelism was 11.65 for the depth-five panel, 10.64 before the handoff correction and 12.24 after it.
+
+Additional fixes cover shadow recommendations without changing dispatch (`3e32842`), dispatch tests of 460/690/920 second decisions (`0334614`), offline signed units and nonminimal replay (`5256ee6`), and hashing the actual selected checker at restart (`df09100`).
 
 [Combinations](combinations.json) followed isolated trials. Legacy with coverage-only storage and closure telemetry, legacy with fixed binary and coverage-only storage, and symbolic with fresh learning, coverage-only storage and telemetry each closed 116/116. Rates were 36,403, 35,411 and 32,773/h respectively. No split occurred. Startup dominates these very short runs.
 
@@ -98,7 +143,7 @@ Use symbolic for new SS3, KG3 and KT4 work. The small KG3 m1 margin is insuffici
 
 ## Reproduction
 
-Use an idle machine with the toolchain recorded in the JSON manifests. Set `COPY22`, `COPY23`, `AFTER23` to isolated stopped directories. COPY23 denotes the 19,271-entry checkpoint and AFTER23 the 20,443-entry checkpoint. Use the existing frozen panels to avoid sampling drift. The raw timing manifests record the exact original binary and tool hashes. Wall outcomes can vary. Do not mix trial scratch with a live campaign.
+Use an idle machine with the toolchain recorded in the JSON manifests. Set `COPY22`, `COPY23`, `AFTER23` to isolated stopped directories. COPY23 denotes the 19,271-entry checkpoint and AFTER23 the 20,443-entry checkpoint. Set STOP22 and STOP23 to the later stopped copies identified in hosts.json. Use the existing frozen panels to avoid sampling drift. The raw timing manifests record the exact original binary and tool hashes. Wall outcomes can vary. Do not mix trial scratch with a live campaign.
 
 ```bash
 set -euo pipefail
@@ -120,6 +165,9 @@ cmp "$out/dimacs.json" "$w/dimacs.json"
 python3 tools/check_frontier_proofs.py --binary "$bin" --specs "$w/specs" --source "$COPY23" --tags "$out/regenerate.json" --out "$w/proofs.json"
 python3 tools/check_frontier_remote.py --binary "$bin" --source "$COPY22" --out "$w/remote.json"
 python3 tools/check_frontier_resume.py --binary "$bin" --source "$COPY22" --source "$AFTER23" --out "$w/resume.json"
+python3 tools/check_frontier_resume.py --binary "$bin" --source "$COPY22" --source "$AFTER23" --deployment --out "$w/resume-deploy.json"
+python3 tools/check_frontier_results.py
+python3 tools/compare_frontier_hosts.py --run022 "$STOP22" --run023 "$STOP23" > "$w/hosts.json"
 python3 tools/check_frontier_transition.py --binary "$bin" --out "$w/transitions.json"
 FRONTIER_COPY="$AFTER23" cargo test --release --manifest-path "$crate/Cargo.toml" measure_snapshot_cost -- --ignored --nocapture
 common=(--binary "$bin" --specs "$w/specs")
@@ -131,6 +179,9 @@ git archive 5dd2907 "$crate" | tar -xf - -C "$w/original"
 cargo build --release --manifest-path "$w/original/$crate/Cargo.toml"
 flags=("${common[@]}" --original "$w/original/$bin" --source "$COPY23")
 python3 tools/check_frontier_flags.py "${flags[@]}" --out "$w/flags.json"
+python3 tools/check_frontier_flags.py "${flags[@]}" --stress --out "$w/stress.json"
+python3 tools/check_frontier_flags.py "${common[@]}" --original "$w/original/$bin" --source "$AFTER23" --tight-stress --out "$w/tight-fixed.json"
+python3 tools/benchmark_frontier_resume.py --binary "$bin" --run023 "$STOP23" --seconds 32 --slot-test --out "$w/slots.json"
 python3 tools/check_frontier_flags.py "${flags[@]}" --combinations --out "$w/combinations.json"
 python3 tools/benchmark_frontier_resume.py --binary "$bin" --run022 "$COPY22" --run023 "$AFTER23" --out "$w/resumed.json"
 ```
