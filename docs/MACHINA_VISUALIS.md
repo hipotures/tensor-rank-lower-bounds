@@ -8,19 +8,15 @@ the commands below. The last command starts computation.
 
 ```bash
 cargo build --release --locked --manifest-path crates/frontier-orch/Cargo.toml
-config="${XDG_CONFIG_HOME:-$HOME/.config}/machina-visualis/source.env"
-(
-  set -e
-  spool=$(sed -n 's/^MV_SPOOL=//p' "$config")
-  [[ "$spool" = /* && -d "$spool" && -w "$spool" ]] || {
-    echo "Missing or unwritable Machina Visualis spool" >&2
-    exit 1
-  }
-  MV_SPOOL="$spool" bash tools/resume_frontier.sh 023 --start
-)
+bash tools/resume_frontier.sh 023 --start
 ```
 
-Omit MV_SPOOL to disable. The producer uses no network or credentials.
+At startup the producer reads the literal `MV_SPOOL=/absolute/path` setting
+from `~/.config/machina-visualis/source.env`. It ignores other settings and
+does not execute the file. An explicit `MV_SPOOL` environment variable
+overrides the file. Set `MV_SPOOL=` to disable telemetry for a run. With no
+configuration, telemetry remains disabled. The producer uses no network or
+credentials.
 Register the running source once with the central service. Reuse it for future
 experiments. To set up a new host, see the Machina Visualis source documentation.
 Keep the source token out of the solver environment. Monitor free space during outages.

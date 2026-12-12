@@ -3,7 +3,7 @@ use rand::RngCore;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
 
@@ -15,12 +15,17 @@ pub struct Publisher {
 impl Publisher {
     pub fn from_env(run: &Path) -> Option<Self> {
         // A test harness must never send synthetic experiments to a live spool.
-        let key = if cfg!(test) {
-            "MV_TEST_SPOOL"
+        let root = if cfg!(test) {
+            std::env::var_os("MV_TEST_SPOOL").map(PathBuf::from)
         } else {
-            "MV_SPOOL"
-        };
-        let root = PathBuf::from(std::env::var_os(key)?);
+            match configured_spool() {
+                Ok(root) => root,
+                Err(e) => {
+                    errln!("[MV] disabled: cannot read source spool configuration: {e}");
+                    return None;
+                }
+            }
+        }?;
         if root.as_os_str().is_empty() {
             return None;
         }
@@ -71,6 +76,46 @@ impl Publisher {
             errln!("[MV] dropped checkpoint: {e}");
         }
     }
+}
+
+fn configured_spool() -> io::Result<Option<PathBuf>> {
+    if let Some(spool) = std::env::var_os("MV_SPOOL") {
+        return Ok(Some(PathBuf::from(spool)));
+    }
+    let Some(home) = std::env::var_os("HOME").filter(|p| !p.is_empty()) else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(home).join(".config/machina-visualis/source.env");
+    match File::open(path) {
+        Ok(file) => read_spool(BufReader::new(file)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn read_spool(config: impl BufRead) -> io::Result<Option<PathBuf>> {
+    let mut spool = None;
+    for line in config.lines() {
+        let line = line?;
+        if let Some(path) = line.strip_prefix("MV_SPOOL=") {
+            if spool.is_some() {
+                return Err(io::Error::other("duplicate MV_SPOOL setting"));
+            }
+            spool = Some(PathBuf::from(path));
+        }
+    }
+    Ok(spool)
+}
+
+#[test]
+fn reads_only_spool_from_source_config() {
+    let config = b"# Source settings\nMV_SPOOL=/tmp/test spool\nMV_SOURCE_TOKEN=ignored\n";
+    assert_eq!(
+        read_spool(&config[..]).unwrap(),
+        Some(PathBuf::from("/tmp/test spool"))
+    );
+    assert!(read_spool(&b"MV_SPOOL=/one\nMV_SPOOL=/two\n"[..]).is_err());
+    assert_eq!(read_spool(&b"MV_SOURCE_TOKEN=ignored\n"[..]).unwrap(), None);
 }
 
 impl Drop for Publisher {
