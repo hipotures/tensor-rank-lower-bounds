@@ -341,17 +341,37 @@ enum Commands {
         target_id: String,
         #[arg(long)]
         branch_id: usize,
-        #[arg(long, default_value_t = true)]
+        #[arg(long, default_value_t = true, action=clap::ArgAction::Set, num_args=0..=1, default_missing_value="true")]
         assume_minimal: bool,
         #[arg(long, default_value = "/tmp/rust_orch_scratch/specs_cache")]
         specs_cache_dir: PathBuf,
         #[arg(long, default_value = "/tmp/rust_orch_scratch/base_cache")]
         base_cache_dir: PathBuf,
-        #[arg(long, default_value = "")]
-        cube_lits: String,
+        #[arg(long, default_value = "", value_parser=parse_cube_units, allow_hyphen_values=true)]
+        cube_lits: CubeUnits,
         #[arg(long)]
         out: PathBuf,
     },
+}
+
+#[derive(Clone)]
+struct CubeUnits(Vec<i32>);
+
+fn parse_cube_units(input: &str) -> Result<CubeUnits, String> {
+    if input.trim().is_empty() {
+        return Ok(CubeUnits(Vec::new()));
+    }
+    input
+        .split(',')
+        .map(|s| {
+            s.trim()
+                .parse::<i32>()
+                .ok()
+                .filter(|&x| x != 0 && x != i32::MIN)
+                .ok_or_else(|| format!("Invalid DIMACS literal {s:?}"))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(CubeUnits)
 }
 
 fn resolve_path(root: &std::path::Path, p: PathBuf) -> PathBuf {
@@ -566,15 +586,17 @@ fn main() {
             out,
         } => {
             let cache = cnf::BaseCnfCache::new(repo_root.clone(), specs_cache_dir, base_cache_dir);
-            let lits: Vec<i32> = cube_lits
-                .split(',')
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| s.trim().parse::<i32>().unwrap())
-                .collect();
             cache
                 .get(&target_id, branch_id, assume_minimal)
                 .and_then(|bd| {
-                    bd.write_leaf_cnf(&out, &lits, &[])
+                    if cube_lits
+                        .0
+                        .iter()
+                        .any(|lit| lit.unsigned_abs() as usize > bd.meta.n_vars)
+                    {
+                        return Err("Cube outside base CNF variable space".to_string());
+                    }
+                    bd.write_leaf_cnf(&out, &cube_lits.0, &[])
                         .map_err(|e| format!("write error: {}", e))
                 })
                 .map(|(nv, nc)| {
@@ -2653,4 +2675,45 @@ fn cli_rejects_bad_budgets_before_opening_campaign() {
             ..
         }
     ));
+}
+
+#[test]
+fn offline_cli_validates_signed_units_and_nonminimal_mode() {
+    let parse = |extra: &[&str]| {
+        Cli::try_parse_from(
+            [
+                "frontier-orch",
+                "write-leaf-cnf",
+                "--target-id",
+                "test_f2",
+                "--branch-id",
+                "0",
+                "--out",
+                "unused",
+            ]
+            .into_iter()
+            .chain(extra.iter().copied()),
+        )
+    };
+    for invalid in ["0", "-2147483648", "1,0", "oops", "1,,3"] {
+        assert!(parse(&["--cube-lits", invalid]).is_err());
+    }
+    for (flags, expected) in [
+        (vec![], true),
+        (vec!["--assume-minimal"], true),
+        (vec!["--assume-minimal", "false"], false),
+    ] {
+        let mut args = flags;
+        args.extend(["--cube-lits", "-2, 3"]);
+        let Commands::WriteLeafCnf {
+            cube_lits,
+            assume_minimal,
+            ..
+        } = parse(&args).unwrap().command
+        else {
+            panic!()
+        };
+        assert_eq!(cube_lits.0, [-2, 3]);
+        assert_eq!(assume_minimal, expected);
+    }
 }
