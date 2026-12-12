@@ -19,6 +19,9 @@ case "${1:-}" in
   *) echo 'Usage: bash tools/resume_frontier.sh 022|023 [--start]' >&2; exit 2 ;;
 esac
 [[ $# == 1 || ( $# == 2 && $2 == --start ) ]] || exit 2
+cap=${ARCHIVE_GIB:-0}
+policy=--archive-coverage-only
+if [[ ${KEEP_ALL_LRAT:-0} == 1 ]]; then policy=--retain-all-lrat; fi
 archive="work/run${1}_lrat"
 witness="work/run${1}_witnesses"
 scratch="/tmp/run${1}_scratch"
@@ -31,11 +34,16 @@ for f in "$bin" work/bin/{cadical,kissat,drat-trim,lrat-check,march_cu}; do
   [[ -x "$f" ]] || { echo "Missing executable $f" >&2; exit 1; }
 done
 command -v zstd >/dev/null
+if ! "$bin" run --help | grep -F -- "$policy" >/dev/null; then
+  echo 'Rebuild first with cargo build --release --manifest-path crates/frontier-orch/Cargo.toml' >&2
+  exit 1
+fi
+echo "Archive policy $policy. Existing archives are preserved."
 exec 9<"$run"
 flock -n 9 || { echo 'Campaign already locked' >&2; exit 1; }
 check=$(mktemp -d "work/check-run$1-XXXXXXXX")
 export TMPDIR="$PWD/$check"
-python3 - "$run" "$targets" "$archive" <<'PY'
+python3 - "$run" "$targets" "$archive" "$cap" <<'PY'
 import json,sys,shutil
 from pathlib import Path
 sys.path.insert(0,'tools')
@@ -44,14 +52,21 @@ from verify_target_closure import audit_tree,load_jsonl_map
 folder,targets,archive=Path(sys.argv[1]),sys.argv[2].split(','),Path(sys.argv[3])
 state=json.loads((folder/'state.json').read_text())
 status=json.loads((folder/'status.json').read_text())
-if status['state'] not in ('STOPPED','BUDGET_EXPIRED','ARCHIVE_LIMIT') or state['target_order']!=targets:
+if status['state'] not in ('STOPPED','BUDGET_EXPIRED','ARCHIVE_LIMIT','UNRESOLVED') or state['target_order']!=targets:
     raise SystemExit('Expected the stopped campaign and original target order')
 if any(s.get('in_flight') for s in status['targets'].values()):
     raise SystemExit('Jobs still in flight')
-if shutil.disk_usage(archive).free < 20*2**30:
-    raise SystemExit('Less than 20 GiB free on the archive volume')
-if status.get('lrat_archive_gb',0)>=32:
-    raise SystemExit('Archive already at the 32 GiB stop threshold')
+cap=int(sys.argv[4])
+used=sum(p.stat().st_size for p in archive.rglob('*') if p.is_file()
+         and not any(part.startswith('.frontier-raw-') for part in p.parts))/2**30
+free=shutil.disk_usage(archive).free/2**30
+limit=f'{cap} GiB' if cap else 'disabled'
+print(f'Archive {used:.3f} GiB, archive stop threshold {limit}, {free:.1f} GiB free')
+print('Dispatch pauses on low disk space. Monitor both volumes during the run.')
+if cap and cap<=used:
+    raise SystemExit('Archive already at threshold. Set ARCHIVE_GIB to a larger integer after checking disk space.')
+if free-max(0,cap-used)<20:
+    raise SystemExit('Insufficient headroom. Allow 20 GiB beyond archive growth for in-flight work and disk reserve.')
 for tid,t in state['targets'].items():
     if not (folder/'target_specs_cache'/f'{tid}.json').is_file():
         raise SystemExit(f'Missing target specification for {tid}')
@@ -65,10 +80,13 @@ for tid,t in state['targets'].items():
             raise SystemExit(f'Incomplete or conflicting tree for {tid}')
     elif not t.get('witness_file') or not Path(t['witness_file']).is_file():
         raise SystemExit(f'Missing SAT witness for {tid}')
-    missing=sum(1 for tag,r in ver.items() if r.get('lrat_zst_bytes') and
-                not (archive/tid/(tag+'.lrat.zst')).is_file())
+    missing=0
+    for tag,r in ver.items():
+        path=archive/tid/(tag+'.lrat.zst')
+        if r.get('lrat_zst_bytes') and (not path.is_file() or path.stat().st_size!=r['lrat_zst_bytes']):
+            missing+=1
     if missing:
-        raise SystemExit(f'Missing {missing} previously archived proofs for {tid}')
+        raise SystemExit(f'Missing or truncated archives ({missing}) for {tid}')
     print(tid,t['status'],len(ver),'verified',len(t['pending_specs']),'pending')
 PY
 mkdir "$check/specs"
@@ -80,7 +98,7 @@ cmd=("$bin" run --run-dir "$run" --targets "$targets" --workers 16 --max-cpu-slo
   --recube-depth auto --max-rec-level 24 --hard-timeout 460 --max-raw-lrat-gb 3.6
   --drat-trim-timeout 600 "${encoding[@]}" --retry-hard-timeouts
   --tmp-dir "$scratch" --lrat-dir "$archive" --witness-dir "$witness"
-  --retain-all-lrat --max-lrat-archive-gb 32 --closure-telemetry
+  "$policy" --max-lrat-archive-gb "$cap" --disk-min-gb 16 --closure-telemetry
   --status-interval 30 --wall-budget 604800)
 printf '%q ' "${cmd[@]}"
 printf '\n'
@@ -97,4 +115,5 @@ if [[ -d "$witness" ]]; then cp -a "$witness" "$backup/"; fi
 git rev-parse HEAD > "$backup/commit"
 printf '%q ' "${cmd[@]}" > "$backup/command"
 echo "Snapshot in $backup"
+echo "Running in the foreground. Follow progress from another terminal with tail -f $run/orchestrator.log"
 exec "${cmd[@]}" >> "$run/orchestrator.log" 2>&1
