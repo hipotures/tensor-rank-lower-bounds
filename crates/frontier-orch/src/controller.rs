@@ -581,6 +581,8 @@ struct TargetControllerState {
     arm_delta_models: HashMap<String, RidgeRegressor>,
     tail_clf: Option<FastGbdt>,
     recube_clf: Option<FastGbdt>,
+    recube_validated: bool,
+    validate_extension: bool,
     refit_count: usize,
     last_refit_ms: f64,
     last_reg_r2: f64,
@@ -629,6 +631,8 @@ impl TargetControllerState {
             arm_delta_models: HashMap::new(),
             tail_clf: None,
             recube_clf: None,
+            recube_validated: false,
+            validate_extension: false,
             refit_count: 0,
             last_refit_ms: 0.0,
             last_reg_r2: 0.0,
@@ -1010,6 +1014,25 @@ impl TargetControllerState {
         let (val_tail_auc, tail_auc_held) =
             hold_tail_auc(self.last_tail_auc, self.tail_auc_valid, fresh_tail_auc);
 
+        // A tail label can be a slow success. Validate the recube predictor
+        // itself before allowing it to spend an extended timeout budget.
+        self.recube_validated = false;
+        if self.validate_extension && clf_n>=100 {
+            let (train, test) = z_rec.split_at(clf_split);
+            let mixed = |ys: &[f64]| {
+                let pos=ys.iter().filter(|&&y| y>0.5).count();
+                pos>=5 && ys.len()-pos>=5
+            };
+            if mixed(train) && mixed(test) {
+                let model = FastGbdt::fit_weighted(&clf_x[..clf_split],train,Some(&clf_w[..clf_split]),clf_params);
+                let predictions=model.predict_batch(&clf_x[clf_split..]);
+                let prior=train.iter().sum::<f64>() / train.len() as f64;
+                let brier=test.iter().zip(&predictions).map(|(y,p)| (y-p).powi(2)).sum::<f64>();
+                let naive=test.iter().map(|y| (y-prior).powi(2)).sum::<f64>();
+                self.recube_validated=roc_auc_score(test,&predictions)>=TIER2_TAIL_AUC_GATE && brier<naive;
+            }
+        }
+
         // Full weighted model fit on the clean recent window
         let base_reg = FastGbdt::fit_weighted(&reg_x, &reg_y, Some(&reg_w), reg_params);
 
@@ -1148,6 +1171,7 @@ impl TargetControllerState {
             "n_zero_gain_features": n_zero_gain_features,
             "n_arm_delta_models": self.arm_delta_models.len(),
             "has_tail_clf": self.tail_clf.is_some(),
+            "recube_validated_for_extension": self.recube_validated,
             "has_recube_clf": self.recube_clf.is_some(),
         }))
     }
@@ -1798,30 +1822,19 @@ impl AdaptiveController {
                 .or_else(|| Some(anchor_arm_for_field(2)))
         });
         let eff_p_timeout = if tail_calibrated { p_timeout } else { 0.0 };
+        let growth = Growth { samples:recent_recube_count, ebf, level:spec.rec_level };
+        let calibrated = ts.recube_validated && tail_calibrated;
         let adapted_depth = if self.adaptive_binary_recube
-            && self.opts.recube_depth_policy == RecubeDepthPolicy::Auto
-            && pending_count >= 64 && spec.rec_level >= 3
-            && recent_recube_count >= 20 && ebf >= 1.0
-        {
+            && growth.binary(self.opts.recube_depth_policy, pending_count) {
             1
         } else {
             self.resolve_recube_depth(pending_count, spec.rec_level, eff_p_timeout)
         };
-        // When the frontier is expanding, do not automatically halve the budget
-        // of a predicted hard leaf. Test a bounded extension instead.
-        let extension = self.adaptive_timeout_max
-            .filter(|m| m.is_finite() && *m > base_to);
-        let adapted_timeout = if let Some(max_to) = extension.filter(|_| {
-            recent_recube_count >= 20 && ebf >= 1.0
-                && spec.rec_level >= 3 && tail_calibrated && p_timeout >= 0.55
-        }) {
-            let factor = if ebf >= 1.5 && p_timeout >= 0.80 { 2.0 } else { 1.5 };
-            (base_to * factor).min(max_to)
+        let adapted_timeout = if let Some(extra)=growth.extension(base_to, self.adaptive_timeout_max, calibrated, p_timeout) {
+            extra
         } else if tail_calibrated && total_timeouts >= 15 && p_timeout >= 0.55 {
             (base_to * 0.5).max(120.0).min(base_to)
-        } else {
-            base_to
-        };
+        } else { base_to };
 
         let early_recube = tail_calibrated
             && !bcp_conflict
@@ -2379,6 +2392,7 @@ impl AdaptiveController {
             let count_trigger = ts.leaves_since_refit >= every_leaves;
             let time_trigger = elapsed >= interval && ts.leaves_since_refit >= min_time_refit_leaves;
             if force || needs_initial_fit || count_trigger || time_trigger {
+                ts.validate_extension = self.adaptive_timeout_max.is_some();
                 if let Some(mut r) = ts.refit(tid, min_leaves) {
                     if horizon_ml {
                         ts.horizon.refit();
@@ -2875,4 +2889,44 @@ fn separate_pipeline_and_expected_children() {
     assert_eq!(outcome.child_cost(false,2,10.),20.);
     outcome.recubed = false;
     assert_eq!(outcome.child_cost(true,2,10.),0.);
+}
+
+#[derive(Clone,Copy)]
+struct Growth {
+    samples: usize,
+    ebf: f64,
+    level: usize,
+}
+impl Growth {
+    fn eligible(self)->bool {
+        self.samples>=20 && self.level>=3 && self.ebf>=1.0 && self.ebf.is_finite()
+    }
+    fn binary(self,policy:RecubeDepthPolicy,pending:usize)->bool {
+        policy==RecubeDepthPolicy::Auto && pending>=64 && self.eligible()
+    }
+    fn extension(self,base:f64,max:Option<f64>,calibrated:bool,p:f64)->Option<f64> {
+        let cap=max.filter(|v| v.is_finite() && *v>base)?;
+        if !self.eligible() || !calibrated || !(0.55..=1.0).contains(&p) {return None;}
+        let factor=if self.ebf>=1.5 && p>=0.80 {2.0} else {1.5};
+        Some((base*factor).min(cap))
+    }
+}
+#[test]
+fn calibrated_extension_and_depth_gates() {
+    let g=Growth{samples:20,level:3,ebf:1.5};
+    let ext=|g:Growth,p|g.extension(460.,Some(920.),true,p);
+    assert_eq!(ext(g,0.55),Some(690.));
+    assert_eq!(ext(g,0.80),Some(920.));
+    assert_eq!(ext(Growth{ebf:1.49,..g},0.80),Some(690.));
+    assert_eq!(g.extension(460.,Some(700.),true,0.9),Some(700.));
+    assert_eq!(g.extension(460.,Some(920.),false,0.9),None);
+    assert_eq!(g.extension(460.,None,true,0.9),None);
+    assert_eq!(ext(g,0.54),None);
+    assert!(g.binary(RecubeDepthPolicy::Auto,64));
+    assert!(!g.binary(RecubeDepthPolicy::Fixed(2),64));
+    assert!(!g.binary(RecubeDepthPolicy::Auto,63));
+    for v in [Growth{samples:19,..g},Growth{level:2,..g},Growth{ebf:0.99,..g}] {
+        assert_eq!(ext(v,0.9),None);
+        assert!(!v.binary(RecubeDepthPolicy::Auto,100));
+    }
 }
