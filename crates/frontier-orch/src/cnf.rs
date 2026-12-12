@@ -1,8 +1,8 @@
 use crate::types::{BaseBranchMeta, LeafSpec};
-use std::os::unix::process::CommandExt;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{BufWriter, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -540,14 +540,9 @@ impl Bcp0Engine {
             return;
         }
 
-        let Some((v, cp, cn, nontrivial)) = self.pick_best_factor_var(
-            assign,
-            rem_len,
-            factor_vars,
-            tmp_assign,
-            tmp_rem_len,
-            queue,
-        ) else {
+        let Some((v, cp, cn, nontrivial)) =
+            self.pick_best_factor_var(assign, rem_len, factor_vars, tmp_assign, tmp_rem_len, queue)
+        else {
             if !cur_path.is_empty() && out_cubes.len() < 16 {
                 out_cubes.push(cur_path.clone());
             }
@@ -746,22 +741,37 @@ impl Bcp0Engine {
         let mut tmp_rem_len = vec![0u16; self.n_base_clauses];
 
         // Ply 1: rank root candidates.
-        let mut ranked =
-            self.probe_both_signs(&assign, &rem_len, &free, &mut tmp_assign, &mut tmp_rem_len, &mut queue);
+        let mut ranked = self.probe_both_signs(
+            &assign,
+            &rem_len,
+            &free,
+            &mut tmp_assign,
+            &mut tmp_rem_len,
+            &mut queue,
+        );
         if let Some(&(v, ..)) = ranked.iter().find(|r| r.1 && r.3) {
             // Both signs fail: the parent itself is refuted by a failed literal (v1 does the same).
             let vi = v as i32;
             return Some(vec![vec![-vi], vec![vi]]);
         }
         let key1 = |r: &(usize, bool, usize, bool, usize)| {
-            (Self::lookahead_score(r.1, r.2, r.3, r.4), (r.2 + r.4) as f64)
+            (
+                Self::lookahead_score(r.1, r.2, r.3, r.4),
+                (r.2 + r.4) as f64,
+            )
         };
         ranked.sort_by(|a, b| {
             let (sa, ta) = key1(a);
             let (sb, tb) = key1(b);
-            sb.total_cmp(&sa).then(tb.total_cmp(&ta)).then(a.0.cmp(&b.0))
+            sb.total_cmp(&sa)
+                .then(tb.total_cmp(&ta))
+                .then(a.0.cmp(&b.0))
         });
-        let second_pool: Vec<usize> = ranked.iter().take(FL2_SECOND_CANDIDATES).map(|r| r.0).collect();
+        let second_pool: Vec<usize> = ranked
+            .iter()
+            .take(FL2_SECOND_CANDIDATES)
+            .map(|r| r.0)
+            .collect();
 
         let mut child_assign = vec![0u8; self.n_vars + 1];
         let mut child_rem = vec![0u16; self.n_base_clauses];
@@ -781,7 +791,8 @@ impl Bcp0Engine {
                 }
                 child_assign.copy_from_slice(&assign);
                 child_rem.copy_from_slice(&rem_len);
-                let _ = self.propagate_inplace(&mut child_assign, &mut child_rem, &[lit], &mut queue);
+                let _ =
+                    self.propagate_inplace(&mut child_assign, &mut child_rem, &[lit], &mut queue);
                 let second = self.probe_both_signs(
                     &child_assign,
                     &child_rem,
@@ -793,7 +804,9 @@ impl Bcp0Engine {
                 let best_u = second.iter().copied().max_by(|a, b| {
                     let (sa, ta) = key1(a);
                     let (sb, tb) = key1(b);
-                    sa.total_cmp(&sb).then(ta.total_cmp(&tb)).then(b.0.cmp(&a.0))
+                    sa.total_cmp(&sb)
+                        .then(ta.total_cmp(&tb))
+                        .then(b.0.cmp(&a.0))
                 });
                 match best_u {
                     None => {
@@ -807,13 +820,18 @@ impl Bcp0Engine {
                         let ui = u as i32;
                         for (ulit, uconf, uprops) in [(-ui, cun, pun), (ui, cup, pup)] {
                             cubes.push(vec![lit, ulit]);
-                            reductions.push(if uconf { closed_reduction } else { (props + uprops) as f64 });
+                            reductions.push(if uconf {
+                                closed_reduction
+                            } else {
+                                (props + uprops) as f64
+                            });
                         }
                     }
                 }
             }
             let min_red = reductions.iter().copied().fold(f64::INFINITY, f64::min);
-            let geo = reductions.iter().map(|r| (1.0 + r).ln()).sum::<f64>() / reductions.len() as f64;
+            let geo =
+                reductions.iter().map(|r| (1.0 + r).ln()).sum::<f64>() / reductions.len() as f64;
             let better = match &best {
                 None => true,
                 Some((bm, bg, ..)) => min_red > *bm || (min_red == *bm && geo > *bg),
@@ -854,13 +872,23 @@ impl BaseBranchData {
             .map_err(|e| format!("Failed reading {}: {}", body_path.display(), e))?;
 
         // Reject corrupt tokens before the fast unchecked BCP parser.
-        if meta.n_vars > i32::MAX as usize || body_bytes.split(|&x| x == b'\n')
-            .filter(|line| !line.is_empty()).count() != meta.n_base_clauses {
-            return Err(format!("Invalid cache dimensions for {}", body_path.display()));
+        if meta.n_vars > i32::MAX as usize
+            || body_bytes
+                .split(|&x| x == b'\n')
+                .filter(|line| !line.is_empty())
+                .count()
+                != meta.n_base_clauses
+        {
+            return Err(format!(
+                "Invalid cache dimensions for {}",
+                body_path.display()
+            ));
         }
         let text = std::str::from_utf8(&body_bytes).map_err(|e| e.to_string())?;
         for line in text.lines() {
-            let Some(lits) = line.strip_suffix(" 0") else { return Err("Missing DIMACS terminator".into()); };
+            let Some(lits) = line.strip_suffix(" 0") else {
+                return Err("Missing DIMACS terminator".into());
+            };
             if lits.split_ascii_whitespace().any(|token| {
                 token.starts_with('+') || !matches!(token.parse::<i32>(), Ok(lit) if lit != 0 && lit.unsigned_abs() as usize <= meta.n_vars)
             }) {
@@ -1004,7 +1032,12 @@ impl Kg3Templates {
         if selectors.is_empty() {
             // Match kg3-tight-v1's explicit contradiction for LRAT replay.
             let sentinel = (base.meta.n_vars + 1) as i32;
-            return base.write_cnf(path, units, &[vec![sentinel], vec![-sentinel]], sentinel as usize);
+            return base.write_cnf(
+                path,
+                units,
+                &[vec![sentinel], vec![-sentinel]],
+                sentinel as usize,
+            );
         }
         let n_vars = base.meta.n_vars + selectors.len();
         clauses[0] = selectors;
@@ -1028,7 +1061,11 @@ pub fn leaf_encoding(
     } else if q == 2 && legacy_kg3 && tight_leaf(spec) {
         Some(KG3_ENCODING)
     } else if symbolic && q == 2 {
-        Some(if auto { AUTO_ENCODING } else { SYMBOLIC_ENCODING })
+        Some(if auto {
+            AUTO_ENCODING
+        } else {
+            SYMBOLIC_ENCODING
+        })
     } else {
         None
     }
@@ -1072,24 +1109,42 @@ impl BaseCnfCache {
     }
 
     /// Single production writer for both the orchestrator and offline audits.
-    pub fn write_job(&self, base: &BaseBranchData, spec: &LeafSpec, encoding: Option<&str>,
-                     templates: Option<&Kg3Templates>, path: &Path) -> std::io::Result<(usize, usize)> {
-        if spec.cube_lits.iter().chain(spec.refute_cubes.iter().flatten())
-            .any(|lit| *lit == 0 || lit.unsigned_abs() as usize > base.meta.n_vars) {
-            return Err(std::io::Error::other("Cube outside base CNF variable space"));
+    pub fn write_job(
+        &self,
+        base: &BaseBranchData,
+        spec: &LeafSpec,
+        encoding: Option<&str>,
+        templates: Option<&Kg3Templates>,
+        path: &Path,
+    ) -> std::io::Result<(usize, usize)> {
+        if spec
+            .cube_lits
+            .iter()
+            .chain(spec.refute_cubes.iter().flatten())
+            .any(|lit| *lit == 0 || lit.unsigned_abs() as usize > base.meta.n_vars)
+        {
+            return Err(std::io::Error::other(
+                "Cube outside base CNF variable space",
+            ));
         }
         match encoding {
             Some(KG3_ENCODING) if tight_leaf(spec) => templates
                 .ok_or_else(|| std::io::Error::other("Missing KG3 templates"))?
                 .write_leaf(base, path, &spec.cube_lits),
-            Some(id @ (SYMBOLIC_ENCODING | AUTO_ENCODING)) if !spec.is_refutation =>
-                self.symbolic_contraction(base, id).map_err(std::io::Error::other)?
-                    .write_leaf(base, path, &spec.cube_lits),
+            Some(id @ (SYMBOLIC_ENCODING | AUTO_ENCODING)) if !spec.is_refutation => self
+                .symbolic_contraction(base, id)
+                .map_err(std::io::Error::other)?
+                .write_leaf(base, path, &spec.cube_lits),
             Some(_) => Err(std::io::Error::other("Unsupported leaf encoding")),
             None => {
                 let extra: Vec<Vec<i32>> = if spec.is_refutation {
-                    spec.refute_cubes.iter().map(|c| c.iter().map(|l| -l).collect()).collect()
-                } else { Vec::new() };
+                    spec.refute_cubes
+                        .iter()
+                        .map(|c| c.iter().map(|l| -l).collect())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 base.write_leaf_cnf(path, &spec.cube_lits, &extra)
             }
         }
@@ -1106,7 +1161,12 @@ impl BaseCnfCache {
         if m.q != 2 {
             return Err("Symbolic contraction encoding requires F2".into());
         }
-        let key = (m.target_id.clone(), m.branch_id, m.assume_minimal, encoding.to_string());
+        let key = (
+            m.target_id.clone(),
+            m.branch_id,
+            m.assume_minimal,
+            encoding.to_string(),
+        );
         let mut cache = self.symbolic.lock().map_err(|e| e.to_string())?;
         if let Some(value) = cache.get(&key) {
             return Ok(Arc::clone(value));
@@ -1114,23 +1174,35 @@ impl BaseCnfCache {
         let out = Command::new("python3")
             .process_group(0)
             .arg(self.repo_root.join("tools/contraction_tight.py"))
-            .arg("--target-id").arg(&m.target_id)
-            .arg("--branch").arg(m.branch_id.to_string())
-            .arg("--encoding").arg(encoding)
-            .arg("--assume-minimal").arg(if m.assume_minimal { "1" } else { "0" })
-            .arg("--cache-dir").arg(&self.specs_cache_dir)
-            .arg("--base-cnf-cache").arg(&self.base_cache_dir)
+            .arg("--target-id")
+            .arg(&m.target_id)
+            .arg("--branch")
+            .arg(m.branch_id.to_string())
+            .arg("--encoding")
+            .arg(encoding)
+            .arg("--assume-minimal")
+            .arg(if m.assume_minimal { "1" } else { "0" })
+            .arg("--cache-dir")
+            .arg(&self.specs_cache_dir)
+            .arg("--base-cnf-cache")
+            .arg(&self.base_cache_dir)
             .output()
             .map_err(|e| e.to_string())?;
         if !out.status.success() {
-            return Err(format!("Symbolic contraction export failed: {}", String::from_utf8_lossy(&out.stderr)));
+            return Err(format!(
+                "Symbolic contraction export failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            ));
         }
-        let value: SymbolicContraction = serde_json::from_slice(&out.stdout)
-            .map_err(|e| e.to_string())?;
-        if value.n_vars < m.n_vars || value.n_vars > i32::MAX as usize
-            || value.clauses.iter().any(|c| c.is_empty() || c.iter().any(|l| {
-                *l == 0 || l.unsigned_abs() as usize > value.n_vars
-            }))
+        let value: SymbolicContraction =
+            serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+        if value.n_vars < m.n_vars
+            || value.n_vars > i32::MAX as usize
+            || value.clauses.iter().any(|c| {
+                c.is_empty()
+                    || c.iter()
+                        .any(|l| *l == 0 || l.unsigned_abs() as usize > value.n_vars)
+            })
         {
             return Err("Invalid symbolic contraction clause layout".into());
         }
@@ -1152,15 +1224,21 @@ impl BaseCnfCache {
             .output()
             .map_err(|e| e.to_string())?;
         if !out.status.success() {
-            return Err(format!("kg3 template export failed: {}", String::from_utf8_lossy(&out.stderr)));
+            return Err(format!(
+                "kg3 template export failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            ));
         }
         let profiles: Vec<Vec<Vec<i32>>> =
             serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
-        if profiles.len() != 809 || profiles.iter().any(|profile| {
-            profile.len() < 39 || profile[..39].iter().enumerate().any(|(i, clause)| {
-                clause.len() != 1 || clause[0].unsigned_abs() as usize != i + 1
+        if profiles.len() != 809
+            || profiles.iter().any(|profile| {
+                profile.len() < 39
+                    || profile[..39].iter().enumerate().any(|(i, clause)| {
+                        clause.len() != 1 || clause[0].unsigned_abs() as usize != i + 1
+                    })
             })
-        }) {
+        {
             return Err("Unexpected kg3-tight-v1 profile layout".into());
         }
         Ok(Kg3Templates(profiles))
@@ -1264,8 +1342,10 @@ impl BaseCnfCache {
             }
         }
         let data = Arc::new(BaseBranchData::load_from_files(&body_path, &meta_path)?);
-        if data.meta.target_id != target_id || data.meta.branch_id != branch_id
-            || data.meta.assume_minimal != assume_minimal {
+        if data.meta.target_id != target_id
+            || data.meta.branch_id != branch_id
+            || data.meta.assume_minimal != assume_minimal
+        {
             return Err(format!("Wrong base cache key for {stem}"));
         }
         guard.insert(key, Arc::clone(&data));
@@ -1278,16 +1358,30 @@ mod cache_tests {
     use super::*;
     #[test]
     fn concurrent_export_and_template_keys() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
         let private = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
-        let cache = BaseCnfCache::new(root.to_owned(), private.0.join("specs"), private.0.join("base"));
+        let cache = BaseCnfCache::new(
+            root.to_owned(),
+            private.0.join("specs"),
+            private.0.join("base"),
+        );
         let tid = "ss2_f2_r6";
         std::thread::scope(|scope| {
-            let jobs: Vec<_> = (0..8).map(|_| scope.spawn(|| {
-                let base = cache.get(tid, 0, true).unwrap();
-                let template = cache.symbolic_contraction(&base, SYMBOLIC_ENCODING).unwrap();
-                (base, template)
-            })).collect();
+            let jobs: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let base = cache.get(tid, 0, true).unwrap();
+                        let template = cache
+                            .symbolic_contraction(&base, SYMBOLIC_ENCODING)
+                            .unwrap();
+                        (base, template)
+                    })
+                })
+                .collect();
             let results: Vec<_> = jobs.into_iter().map(|j| j.join().unwrap()).collect();
             let (base, template) = &results[0];
             for (b, t) in &results[1..] {
@@ -1297,8 +1391,12 @@ mod cache_tests {
             let other = cache.get(tid, 1, true).unwrap();
             for alternative in [
                 cache.symbolic_contraction(base, AUTO_ENCODING).unwrap(),
-                cache.symbolic_contraction(&nonminimal, SYMBOLIC_ENCODING).unwrap(),
-                cache.symbolic_contraction(&other, SYMBOLIC_ENCODING).unwrap(),
+                cache
+                    .symbolic_contraction(&nonminimal, SYMBOLIC_ENCODING)
+                    .unwrap(),
+                cache
+                    .symbolic_contraction(&other, SYMBOLIC_ENCODING)
+                    .unwrap(),
             ] {
                 assert!(!Arc::ptr_eq(template, &alternative));
             }
@@ -1309,12 +1407,19 @@ mod cache_tests {
     fn fallback_and_precedence() {
         let mut spec: LeafSpec = serde_json::from_value(serde_json::json!({
             "target_id":KG3_TARGET,"branch_id":0,"branch_tag":"a"
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(leaf_encoding(&spec, 2, false, false, false), None);
-        assert_eq!(leaf_encoding(&spec, 2, true, true, true), Some(KG3_ENCODING));
+        assert_eq!(
+            leaf_encoding(&spec, 2, true, true, true),
+            Some(KG3_ENCODING)
+        );
         assert_eq!(leaf_encoding(&spec, 3, false, true, true), None);
         spec.assume_minimal = false;
-        assert_eq!(leaf_encoding(&spec, 2, true, true, false), Some(SYMBOLIC_ENCODING));
+        assert_eq!(
+            leaf_encoding(&spec, 2, true, true, false),
+            Some(SYMBOLIC_ENCODING)
+        );
         spec.is_refutation = true;
         assert_eq!(leaf_encoding(&spec, 2, true, true, true), None);
     }

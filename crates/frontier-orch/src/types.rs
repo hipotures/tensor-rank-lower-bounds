@@ -52,7 +52,11 @@ pub fn parse_iso_epoch(ts: &str) -> f64 {
     t as f64
 }
 
-pub fn atomic_write_json<T: Serialize>(path: &Path, data: &T, compact: bool) -> std::io::Result<()> {
+pub fn atomic_write_json<T: Serialize>(
+    path: &Path,
+    data: &T,
+    compact: bool,
+) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }

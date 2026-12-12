@@ -41,11 +41,17 @@ pub fn valid_shape(e: &RecubeTreeEdge) -> bool {
 }
 
 pub fn valid_cubes(cubes: &[Vec<i32>], n_vars: usize) -> bool {
-    cubes.len() >= 2 && cubes.iter().all(|c| {
-        !c.is_empty()
-            && c.iter().all(|&l| l != 0 && l.unsigned_abs() as usize <= n_vars)
-            && c.iter().map(|l| l.unsigned_abs()).collect::<HashSet<_>>().len() == c.len()
-    })
+    cubes.len() >= 2
+        && cubes.iter().all(|c| {
+            !c.is_empty()
+                && c.iter()
+                    .all(|&l| l != 0 && l.unsigned_abs() as usize <= n_vars)
+                && c.iter()
+                    .map(|l| l.unsigned_abs())
+                    .collect::<HashSet<_>>()
+                    .len()
+                    == c.len()
+        })
 }
 
 #[test]
@@ -53,7 +59,7 @@ fn no_empty_or_auxiliary_split() {
     assert!(valid_cubes(&[vec![1], vec![-1]], 1));
     assert!(!valid_cubes(&[], 2));
     assert!(!valid_cubes(&[vec![1]], 2));
-    for cube in [vec![], vec![0], vec![i32::MIN], vec![-3], vec![1,-1]] {
+    for cube in [vec![], vec![0], vec![i32::MIN], vec![-3], vec![1, -1]] {
         assert!(!valid_cubes(&[vec![1], cube], 2));
     }
 }

@@ -113,7 +113,7 @@ pub fn summarize(run_dir: &Path, target: &TargetState) -> Value {
     if verified.len() != target.verified_tags.len() {
         return json!({"available":false,"reason":"duplicate_verified"});
     }
-    let mut reached=HashSet::new();
+    let mut reached = HashSet::new();
     let mut closed = 0usize;
     let mut total_weight = 0.0;
     for bid in 0..target.n_base_branches {
@@ -252,14 +252,18 @@ mod tests {
 fn measure_snapshot_cost() {
     use crate::types::CampaignState;
     let dir = std::path::PathBuf::from(std::env::var("FRONTIER_COPY").unwrap());
-    let state: CampaignState = serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
-    let target=&state.targets[&state.target_order[0]];
+    let state: CampaignState =
+        serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+    let target = &state.targets[&state.target_order[0]];
     let mut progress = Value::Null;
     let start = std::time::Instant::now();
     for _ in 0..50 {
         progress = summarize(&dir, target);
-        assert_eq!(progress["available"],true);
+        assert_eq!(progress["available"], true);
     }
-    let ms = start.elapsed().as_secs_f64()*20.;
-    println!("SNAPSHOT {}",json!({"target":target.target_id,"avg_ms":ms,"iterations":50,"summary":progress}));
+    let ms = start.elapsed().as_secs_f64() * 20.;
+    println!(
+        "SNAPSHOT {}",
+        json!({"target":target.target_id,"avg_ms":ms,"iterations":50,"summary":progress})
+    );
 }

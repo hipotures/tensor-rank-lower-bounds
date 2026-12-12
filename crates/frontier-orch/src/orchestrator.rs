@@ -1,8 +1,11 @@
-use crate::cnf::{leaf_encoding, BaseCnfCache, Kg3Templates, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING, AUTO_ENCODING};
+use crate::cnf::{
+    leaf_encoding, BaseCnfCache, Kg3Templates, AUTO_ENCODING, KG3_ENCODING, KG3_TARGET,
+    SYMBOLIC_ENCODING,
+};
 use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
 use crate::solver::{
-    generate_tautology_cubes, thread_cpu, run_drat_trim, run_march_cu, run_solver_monitored,
+    generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored, thread_cpu,
     verify_and_compress_lrat, verify_sat_via_python, SolveStatus, ToolPaths,
 };
 use crate::storage::{free_gb, ProofStorage, SPILL_PREFIX};
@@ -12,9 +15,9 @@ use crate::types::{
 };
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use serde_json::{json, Value};
-use std::os::unix::process::CommandExt;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -150,7 +153,8 @@ struct ProofBoostPermit(Arc<AtomicBool>);
 impl ProofBoostPermit {
     fn try_acquire(flag: &Arc<AtomicBool>) -> Option<Self> {
         flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .ok().map(|_| Self(Arc::clone(flag)))
+            .ok()
+            .map(|_| Self(Arc::clone(flag)))
     }
 }
 
@@ -174,15 +178,24 @@ fn job_proof_cap_bytes(
     }
     // Check the actual destination (possibly a quota-limited spill volume).
     let scratch = free_gb(dir);
-    let ram = fs::read_to_string("/proc/meminfo").ok()
-        .and_then(|s| s.lines().find_map(|l| {
-            l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<f64>().ok()
-        })).unwrap_or(0.0) / 1048576.0;
+    let ram = fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| {
+            s.lines().find_map(|l| {
+                l.strip_prefix("MemAvailable:")?
+                    .split_whitespace()
+                    .next()?
+                    .parse::<f64>()
+                    .ok()
+            })
+        })
+        .unwrap_or(0.0)
+        / 1048576.0;
     // With only one boosted job, require four times its cap in currently
     // available scratch/RAM after fixed reserves. Other jobs retain baseline
     // caps. This is a conservative heuristic, not a physical reservation.
-    let proposed = (adaptive_proof_cap(base, cfg.adaptive_raw_lrat_max_gb, scratch, ram,
-        2) * 1073741824.0) as u64;
+    let proposed = (adaptive_proof_cap(base, cfg.adaptive_raw_lrat_max_gb, scratch, ram, 2)
+        * 1073741824.0) as u64;
     if proposed <= base_bytes || !storage.can_boost(dir, proposed) {
         return (base_bytes, None);
     }
@@ -214,25 +227,40 @@ fn adaptive_proof_cap_respects_floor_ceiling_and_headroom() {
 /// Prefer one probe from a family before launching many siblings. Bound the
 /// scan to keep dispatch overhead small; retain normal order on ties.
 fn sibling_queue_index(pending: &[LeafSpec], in_flight: &HashMap<u64, LeafSpec>) -> usize {
-    let Some(first) = pending.first() else { return 0; };
-    if first.is_refutation { return 0; }
+    let Some(first) = pending.first() else {
+        return 0;
+    };
+    if first.is_refutation {
+        return 0;
+    }
     let family_of = |spec: &LeafSpec| {
         let p = crate::features::infer_parent_tag(&spec.branch_tag);
-        if p.is_empty() { spec.branch_tag.clone() } else { p }
+        if p.is_empty() {
+            spec.branch_tag.clone()
+        } else {
+            p
+        }
     };
     let mut counts: HashMap<String, usize> = HashMap::new();
-    for spec in in_flight.values().filter(|s| s.target_id == first.target_id && !s.is_refutation) {
+    for spec in in_flight
+        .values()
+        .filter(|s| s.target_id == first.target_id && !s.is_refutation)
+    {
         *counts.entry(family_of(spec)).or_default() += 1;
     }
     let mut best = 0;
     let mut best_count = counts.get(&family_of(first)).copied().unwrap_or(0);
     for (i, spec) in pending.iter().take(256).enumerate().skip(1) {
-        if spec.is_refutation || spec.rec_level != first.rec_level { break; }
+        if spec.is_refutation || spec.rec_level != first.rec_level {
+            break;
+        }
         let count = counts.get(&family_of(spec)).copied().unwrap_or(0);
         if count < best_count {
             best = i;
             best_count = count;
-            if count == 0 { break; }
+            if count == 0 {
+                break;
+            }
         }
     }
     best
@@ -280,7 +308,10 @@ pub fn add_flat_status_fields(payload: &mut Value) {
         }
         cur.clone()
     };
-    let tid = payload.get("active_target").and_then(Value::as_str).map(str::to_string);
+    let tid = payload
+        .get("active_target")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let tgt = |field: &str| -> Value {
         match &tid {
             Some(t) => get(payload, &["targets", t, field]),
@@ -734,7 +765,9 @@ pub(crate) fn select_recube_cubes(
 ) -> (Vec<Vec<i32>>, &'static str, bool, f64) {
     let try_factor = match cuber_mode {
         CuberMode::Auto => q == 2 && !bd.primary_factor_vars.is_empty(),
-        CuberMode::FactorLookahead | CuberMode::FactorLookahead2Ply => !bd.primary_factor_vars.is_empty(),
+        CuberMode::FactorLookahead | CuberMode::FactorLookahead2Ply => {
+            !bd.primary_factor_vars.is_empty()
+        }
         CuberMode::MarchCu => false,
     };
 
@@ -808,15 +841,31 @@ fn execute_recube_inline(
         let _ = fs::remove_file(&ref_cnf_path);
         let _ = fs::remove_file(&cubes_path);
         CompletedEvent::NonTerminal {
-            job_id: job.job_id, spec: job.spec.clone(), q: job.q,
-            decision: job.decision.clone(), features: job.features,
-            status: status.into(), conflicts, cpu_sec, fallback_triggered: false,
-            paired_base_cpu: None, paired_base_arm: None, handoff: None,
+            job_id: job.job_id,
+            spec: job.spec.clone(),
+            q: job.q,
+            decision: job.decision.clone(),
+            features: job.features,
+            status: status.into(),
+            conflicts,
+            cpu_sec,
+            fallback_triggered: false,
+            paired_base_cpu: None,
+            paired_base_arm: None,
+            handoff: None,
         }
     };
     // A selector belongs only to its leaf. March and the split proof must use
     // the original variable space so children remain valid across restarts.
-    if leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto).is_some() {
+    if leaf_encoding(
+        &job.spec,
+        job.q,
+        cfg.kg3_tight,
+        cfg.contraction_tight,
+        cfg.contraction_profile_auto,
+    )
+    .is_some()
+    {
         if let Err(e) = bd.write_leaf_cnf(cnf_path, &job.spec.cube_lits, &[]) {
             errln!("[WRITE_ERR] {}: {}", job.spec.branch_tag, e);
             return failed("WRITE_ERR", solve_cpu);
@@ -834,7 +883,10 @@ fn execute_recube_inline(
     );
 
     if !crate::recovery::valid_cubes(&cubes, bd.meta.n_vars) {
-        errln!("[INVALID_SPLIT] {}: keeping parent unresolved", job.spec.branch_tag);
+        errln!(
+            "[INVALID_SPLIT] {}: keeping parent unresolved",
+            job.spec.branch_tag
+        );
         return failed("INVALID_SPLIT", solve_cpu + mc_sec);
     }
     let next_lvl = job.spec.rec_level + 1;
@@ -1066,7 +1118,11 @@ fn solve_worker_loop(
         let max_raw_bytes = job.max_raw_bytes;
         let proof_boost = job.proof_boost.take();
         if cfg.adaptive_raw_lrat_max_gb.is_some() && !job.decision.is_explore {
-            outln!("[PROOF_CAP] {} bytes={}", job.spec.branch_tag, max_raw_bytes);
+            outln!(
+                "[PROOF_CAP] {} bytes={}",
+                job.spec.branch_tag,
+                max_raw_bytes
+            );
         }
 
         if global_stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
@@ -1116,7 +1172,11 @@ fn solve_worker_loop(
         let stem = format!(
             "j{}_{}_{}",
             job.job_id,
-            if job.decision.is_explore { "exp" } else { "run" },
+            if job.decision.is_explore {
+                "exp"
+            } else {
+                "run"
+            },
             job.spec.branch_tag
         );
         let cnf_path = cfg.tmp_dir.join(format!("{}.cnf", stem));
@@ -1127,13 +1187,24 @@ fn solve_worker_loop(
         let mut proof_path = job.proof_stem.with_extension(proof_ext);
         let lrat_path = job.proof_stem.with_extension("lrat");
 
-        let encoding = leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto);
+        let encoding = leaf_encoding(
+            &job.spec,
+            job.q,
+            cfg.kg3_tight,
+            cfg.contraction_tight,
+            cfg.contraction_profile_auto,
+        );
         let write_start = thread_cpu();
         let written = cache.write_job(&bd, &job.spec, encoding, templates.as_deref(), &cnf_path);
         let (n_vars, _) = match written {
             Ok(x) => x,
             Err(e) => {
-                errln!("[WRITE_ERR] {} {}: {}", job.spec.branch_tag, cnf_path.display(), e);
+                errln!(
+                    "[WRITE_ERR] {} {}: {}",
+                    job.spec.branch_tag,
+                    cnf_path.display(),
+                    e
+                );
                 let _ = fs::remove_file(&cnf_path);
                 let _ = tx_done.send(CompletedEvent::NonTerminal {
                     job_id: job.job_id,
@@ -1411,7 +1482,8 @@ fn solve_worker_loop(
                             handoff: None,
                         });
                     } else {
-                        let is_benign = ver_status == "BUDGET_STOP" || ver_status == "CANCELLED_SAT";
+                        let is_benign =
+                            ver_status == "BUDGET_STOP" || ver_status == "CANCELLED_SAT";
                         let _ = tx_done.send(CompletedEvent::NonTerminal {
                             job_id: job.job_id,
                             spec: job.spec,
@@ -1631,7 +1703,13 @@ fn verify_worker_loop(
             if let Some(sl) = shutdown_stop_label(&dt_st, stopping()) {
                 stop_label = Some(sl);
             } else if dt_st != "OK" {
-                errln!("[VERIFY_ERR] {} {} cpu={:.2}s detail={:?}", vj.spec.branch_tag, dt_st, s, detail);
+                errln!(
+                    "[VERIFY_ERR] {} {} cpu={:.2}s detail={:?}",
+                    vj.spec.branch_tag,
+                    dt_st,
+                    s,
+                    detail
+                );
                 need_fallback = true;
             }
         }
@@ -1680,8 +1758,14 @@ fn verify_worker_loop(
                 // Budget/SAT stop during lrat-check: re-enqueue, NOT a fallback!
                 benign_stop = Some(bs);
             } else {
-                errln!("[VERIFY_ERR] {} {} detail={:?}", vj.spec.branch_tag, ver.status, ver.detail);
-                need_fallback = vj.decision.solver == SolverKind::Kissat && ver.status != "PROOF_STORAGE_FAILED";
+                errln!(
+                    "[VERIFY_ERR] {} {} detail={:?}",
+                    vj.spec.branch_tag,
+                    ver.status,
+                    ver.detail
+                );
+                need_fallback = vj.decision.solver == SolverKind::Kissat
+                    && ver.status != "PROOF_STORAGE_FAILED";
             }
         }
         // Never start a fallback re-solve once the run is stopping.
@@ -1748,10 +1832,19 @@ fn verify_worker_loop(
                 if ver.ok {
                     ver_opt = Some(ver);
                 } else {
-                    errln!("[VERIFY_ERR] {} fallback={} detail={:?}", vj.spec.branch_tag, ver.status, ver.detail);
+                    errln!(
+                        "[VERIFY_ERR] {} fallback={} detail={:?}",
+                        vj.spec.branch_tag,
+                        ver.status,
+                        ver.detail
+                    );
                 }
             } else {
-                errln!("[VERIFY_ERR] {} fallback={:?}", vj.spec.branch_tag, fb_raw.status);
+                errln!(
+                    "[VERIFY_ERR] {} fallback={:?}",
+                    vj.spec.branch_tag,
+                    fb_raw.status
+                );
             }
         }
 
@@ -1792,7 +1885,12 @@ fn verify_worker_loop(
                 q: vj.q,
                 decision: vj.decision,
                 features: vj.features,
-                status: if stopped { "BUDGET_STOP" } else { "VERIFY_FAILED" }.to_string(),
+                status: if stopped {
+                    "BUDGET_STOP"
+                } else {
+                    "VERIFY_FAILED"
+                }
+                .to_string(),
                 conflicts,
                 cpu_sec: solve_cpu + dt_sec + check_cpu + archive_cpu,
                 fallback_triggered: !stopped,
@@ -1967,25 +2065,41 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             return Err(format!("--kg3-tight requires target {}", KG3_TARGET));
         }
         let templates = cache.kg3_templates()?;
-        outln!("[ENCODING] {} ordinary minimal leaves: {}", KG3_TARGET, KG3_ENCODING);
+        outln!(
+            "[ENCODING] {} ordinary minimal leaves: {}",
+            KG3_TARGET,
+            KG3_ENCODING
+        );
         Some(Arc::new(templates))
     } else {
         None
     };
 
     if cfg.contraction_tight {
-        outln!("[ENCODING] ordinary F2 leaves: {} (experimental)",
-            if cfg.contraction_profile_auto { AUTO_ENCODING } else { SYMBOLIC_ENCODING });
+        outln!(
+            "[ENCODING] ordinary F2 leaves: {} (experimental)",
+            if cfg.contraction_profile_auto {
+                AUTO_ENCODING
+            } else {
+                SYMBOLIC_ENCODING
+            }
+        );
     }
 
     // Automatic JSONL crash-recovery sync + deduplicate pending vs verified
     for (tid, tm) in &mut state.targets {
         let vset = crate::recovery::reconcile(&cfg.run_dir, tm)?;
-        if cfg.retry_hard_timeouts && cfg.targets.contains(tid)
-            && tm.status != "SAT" && tm.status != "UNSAT_LRAT"
+        if cfg.retry_hard_timeouts
+            && cfg.targets.contains(tid)
+            && tm.status != "SAT"
+            && tm.status != "UNSAT_LRAT"
             && !tm.hard_timeout_specs.is_empty()
         {
-            outln!("[RETRY] {} requeuing {} unresolved leaves", tid, tm.hard_timeout_specs.len());
+            outln!(
+                "[RETRY] {} requeuing {} unresolved leaves",
+                tid,
+                tm.hard_timeout_specs.len()
+            );
             tm.pending_specs.append(&mut tm.hard_timeout_specs);
             tm.hard_timeout_count = 0;
         }
@@ -1994,10 +2108,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             .retain(|s| !vset.contains(&s.branch_tag) && seen.insert(s.branch_tag.clone()));
         sort_pending_specs(&mut tm.pending_specs);
         verified_sets.insert(tid.clone(), vset);
-        cancel_flags.insert(
-            tid.clone(),
-            Arc::new(AtomicBool::new(tm.status == "SAT")),
-        );
+        cancel_flags.insert(tid.clone(), Arc::new(AtomicBool::new(tm.status == "SAT")));
     }
 
     outln!(
@@ -2062,7 +2173,9 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         .collect();
 
     let mut archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
-    if !preserve_archives && cfg.archive_lrat && cfg.max_lrat_archive_gb > 0.0
+    if !preserve_archives
+        && cfg.archive_lrat
+        && cfg.max_lrat_archive_gb > 0.0
         && archive_bytes_est > (cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64
     {
         let _ = enforce_lrat_archive_budget(
@@ -2076,11 +2189,19 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
     }
 
     let mut storage = ProofStorage::new(
-        &cfg.tmp_dir, &cfg.lrat_dir, cfg.disk_min_gb, cfg.max_raw_lrat_gb,
+        &cfg.tmp_dir,
+        &cfg.lrat_dir,
+        cfg.disk_min_gb,
+        cfg.max_raw_lrat_gb,
         cfg.max_verify_concurrent + cfg.controller_explore_workers,
-    ).map_err(|e| format!("Cannot prepare proof storage: {}", e))?;
-    outln!("[SCRATCH] available_tmp={:.3}GiB available_disk={:.3}GiB proof_cap={:.3}GiB",
-        free_gb(&cfg.tmp_dir), free_gb(&cfg.lrat_dir), cfg.max_raw_lrat_gb);
+    )
+    .map_err(|e| format!("Cannot prepare proof storage: {}", e))?;
+    outln!(
+        "[SCRATCH] available_tmp={:.3}GiB available_disk={:.3}GiB proof_cap={:.3}GiB",
+        free_gb(&cfg.tmp_dir),
+        free_gb(&cfg.lrat_dir),
+        cfg.max_raw_lrat_gb
+    );
     let t_start = Instant::now();
     let deadline = t_start + Duration::from_secs_f64(cfg.wall_budget_sec);
     let global_stop = Arc::new(AtomicBool::new(false));
@@ -2111,7 +2232,16 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         let gs = Arc::clone(&global_stop);
         worker_handles.push(std::thread::spawn(move || {
             solve_worker_loop(
-                rx_s, tx_v, tx_d, tools_c, cache_c, templates_c, cfg_c, pool_c, deadline, gs,
+                rx_s,
+                tx_v,
+                tx_d,
+                tools_c,
+                cache_c,
+                templates_c,
+                cfg_c,
+                pool_c,
+                deadline,
+                gs,
             );
         }));
     }
@@ -2162,7 +2292,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         }
         let mut snap = state.clone();
         snap.updated_utc = utc_now_iso();
-        snap.cumulative_wall_sec = ((state.cumulative_wall_sec + elapsed) * 1000.0).round() / 1000.0;
+        snap.cumulative_wall_sec =
+            ((state.cumulative_wall_sec + elapsed) * 1000.0).round() / 1000.0;
         snap.cumulative_cpu_sec =
             ((state.cumulative_cpu_sec + session_cpu) * 1000.0).round() / 1000.0;
         snap.cumulative_conflicts = state.cumulative_conflicts + session_conflicts;
@@ -2177,7 +2308,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         if cfg.controller_mode != ControllerMode::Off {
             snap.adaptive_controller = Some(controller.state_json());
         }
-        atomic_write_json(&state_path, &snap, true).map_err(|e|format!("Cannot save campaign checkpoint: {e}"))
+        atomic_write_json(&state_path, &snap, true)
+            .map_err(|e| format!("Cannot save campaign checkpoint: {e}"))
     };
 
     let write_status = |label: &str,
@@ -2209,21 +2341,22 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     .filter(|s| s.target_id == *tid)
                     .count();
                 let mut target_status = json!({
-                        "status": tm.status,
-                        "imported_verified": tm.imported_verified_count,
-                        "new_verified": tm.new_verified_count,
-                        "total_verified": tm.imported_verified_count + tm.new_verified_count,
-                        "recubed": tm.recubed_count,
-                        "pending": tm.pending_specs.len(),
-                        "in_flight": infl_t,
-                        "hard_timeout": tm.hard_timeout_count,
-                        "conflicts": tm.total_conflicts,
-                        "cpu_sec": (tm.total_cpu_sec * 10.0).round() / 10.0,
-                        "lrat_zst_gb": ((tm.lrat_zst_bytes as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
-                        "witness_file": tm.witness_file,
-                    });
+                    "status": tm.status,
+                    "imported_verified": tm.imported_verified_count,
+                    "new_verified": tm.new_verified_count,
+                    "total_verified": tm.imported_verified_count + tm.new_verified_count,
+                    "recubed": tm.recubed_count,
+                    "pending": tm.pending_specs.len(),
+                    "in_flight": infl_t,
+                    "hard_timeout": tm.hard_timeout_count,
+                    "conflicts": tm.total_conflicts,
+                    "cpu_sec": (tm.total_cpu_sec * 10.0).round() / 10.0,
+                    "lrat_zst_gb": ((tm.lrat_zst_bytes as f64 / (1024.0 * 1024.0 * 1024.0)) * 1000.0).round() / 1000.0,
+                    "witness_file": tm.witness_file,
+                });
                 if cfg.closure_telemetry {
-                    target_status["certified_closure"] = crate::closure::summarize(&cfg.run_dir, tm);
+                    target_status["certified_closure"] =
+                        crate::closure::summarize(&cfg.run_dir, tm);
                 }
                 t_sum.insert(tid.clone(), target_status);
             } else {
@@ -2324,7 +2457,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             {
                 break;
             }
-            archive_limit_hit = preserve_archives && cfg.max_lrat_archive_gb > 0.0
+            archive_limit_hit = preserve_archives
+                && cfg.max_lrat_archive_gb > 0.0
                 && archive_bytes_est as f64 >= cfg.max_lrat_archive_gb * 1073741824.0;
             if archive_limit_hit {
                 break;
@@ -2335,7 +2469,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             if fd < cfg.disk_min_gb || ft < 4.0 || dest.is_none() {
                 // A full reservation pool is normal while proofs are in flight.
                 // Keep draining workers and retry admission on completion.
-                let blocked = fd < cfg.disk_min_gb || ft < 4.0
+                let blocked = fd < cfg.disk_min_gb
+                    || ft < 4.0
                     || (in_flight_exploit.is_empty() && in_flight_explore.is_empty());
                 if blocked && !disk_low {
                     outln!(
@@ -2349,8 +2484,12 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             disk_low = false;
             let proof_dir = dest.unwrap();
 
-            let explore_budget_ok = exploration_allowed(cfg.explore_cpu_pct, session_cpu,
-                controller.total_explore_cpu_sec - initial_explore_cpu, in_flight_explore.len());
+            let explore_budget_ok = exploration_allowed(
+                cfg.explore_cpu_pct,
+                session_cpu,
+                controller.total_explore_cpu_sec - initial_explore_cpu,
+                in_flight_explore.len(),
+            );
             // Paired Explore worker check (soft measured-CPU budget; one job may overshoot).
             let mut launched_explore = false;
             if cfg.controller_mode != ControllerMode::Off
@@ -2408,7 +2547,11 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             for tid in &cfg.targets {
                 if !state.targets.contains_key(tid) {
                     let mut tm = init_target_via_python(
-                        &cfg.repo_root, tid, &cfg.specs_cache_dir, &cfg.run_dir, &cfg.tmp_dir,
+                        &cfg.repo_root,
+                        tid,
+                        &cfg.specs_cache_dir,
+                        &cfg.run_dir,
+                        &cfg.tmp_dir,
                     )?;
                     let vset = crate::recovery::reconcile(&cfg.run_dir, &mut tm)?;
                     sort_pending_specs(&mut tm.pending_specs);
@@ -2423,7 +2566,9 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     if !tm.pending_specs.is_empty() {
                         let index = if cfg.sibling_aware_queue {
                             sibling_queue_index(&tm.pending_specs, &in_flight_exploit)
-                        } else { 0 };
+                        } else {
+                            0
+                        };
                         let spec = tm.pending_specs.remove(index);
                         let pend = tm.pending_specs.len();
                         next_job = Some((tid.clone(), tm.q, pend, spec));
@@ -2451,8 +2596,14 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             let (decision, features) =
                 controller.decide(&tid, q, &spec, &bd, pend_after, &cfg.solver);
 
-            let want_arch = request_archive(cfg.archive_lrat, cfg.retain_all_lrat,
-                cfg.archive_coverage_only, spec.is_refutation, archive_bytes_est, cfg.max_lrat_archive_gb);
+            let want_arch = request_archive(
+                cfg.archive_lrat,
+                cfg.retain_all_lrat,
+                cfg.archive_coverage_only,
+                spec.is_refutation,
+                archive_bytes_est,
+                cfg.max_lrat_archive_gb,
+            );
             let jid = next_job_id.fetch_add(1, Ordering::Relaxed);
             let cf = cancel_flags
                 .entry(tid.clone())
@@ -2460,8 +2611,13 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 .clone();
 
             let proof_stem = proof_dir.join(format!("j{}_run", jid));
-            let (max_raw_bytes, proof_boost) = job_proof_cap_bytes(&cfg, &boost_slot,
-                &storage, &proof_dir, !spec.is_refutation && spec.rec_level >= 3);
+            let (max_raw_bytes, proof_boost) = job_proof_cap_bytes(
+                &cfg,
+                &boost_slot,
+                &storage,
+                &proof_dir,
+                !spec.is_refutation && spec.rec_level >= 3,
+            );
             match tx_solve.try_send(SolveJob {
                 max_raw_bytes,
                 proof_boost,
@@ -2559,10 +2715,17 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                         }
                     }
                 }
-                campaign_state = if cfg.targets.iter().any(|id| state.targets.get(id)
-                    .is_some_and(|t| t.status != "SAT" && !t.hard_timeout_specs.is_empty())) {
+                campaign_state = if cfg.targets.iter().any(|id| {
+                    state
+                        .targets
+                        .get(id)
+                        .is_some_and(|t| t.status != "SAT" && !t.hard_timeout_specs.is_empty())
+                }) {
                     "UNRESOLVED"
-                } else { "COMPLETED" }.to_string();
+                } else {
+                    "COMPLETED"
+                }
+                .to_string();
                 break;
             }
         }
@@ -2580,18 +2743,53 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             // Charge once, before any SAT, cancellation, exploration or retry
             // branch can return. The future-child estimate is never CPU usage.
             let (jid, leaf, cpu, conflicts, handoff) = match &ev {
-                CompletedEvent::Unsat { job_id, spec, solve_cpu_sec, drat_trim_sec,
-                    lrat_check_sec, zstd_sec, conflicts, handoff, .. } =>
-                    (job_id,spec,solve_cpu_sec+drat_trim_sec+lrat_check_sec+zstd_sec,conflicts,handoff),
-                CompletedEvent::Sat { job_id, spec, cpu_sec, conflicts, handoff, .. }
-                | CompletedEvent::Recubed { job_id, spec, total_cpu_sec:cpu_sec, conflicts, handoff, .. }
-                | CompletedEvent::NonTerminal { job_id, spec, cpu_sec, conflicts, handoff, .. } =>
-                    (job_id,spec,*cpu_sec,conflicts,handoff),
+                CompletedEvent::Unsat {
+                    job_id,
+                    spec,
+                    solve_cpu_sec,
+                    drat_trim_sec,
+                    lrat_check_sec,
+                    zstd_sec,
+                    conflicts,
+                    handoff,
+                    ..
+                } => (
+                    job_id,
+                    spec,
+                    solve_cpu_sec + drat_trim_sec + lrat_check_sec + zstd_sec,
+                    conflicts,
+                    handoff,
+                ),
+                CompletedEvent::Sat {
+                    job_id,
+                    spec,
+                    cpu_sec,
+                    conflicts,
+                    handoff,
+                    ..
+                }
+                | CompletedEvent::Recubed {
+                    job_id,
+                    spec,
+                    total_cpu_sec: cpu_sec,
+                    conflicts,
+                    handoff,
+                    ..
+                }
+                | CompletedEvent::NonTerminal {
+                    job_id,
+                    spec,
+                    cpu_sec,
+                    conflicts,
+                    handoff,
+                    ..
+                } => (job_id, spec, *cpu_sec, conflicts, handoff),
             };
             storage.release(*jid);
             let specialist_cpu = handoff.as_ref().map_or(0.0, |h| h.specialist_cpu_sec);
             let charged_cpu = cpu + specialist_cpu;
-            let charged_conflicts = conflicts + handoff.as_ref().map_or(0, |h| h.specialist_conflicts);
+            let charged_conflicts =
+                conflicts + handoff.as_ref().map_or(0, |h| h.specialist_conflicts);
             session_cpu += charged_cpu;
             session_conflicts += charged_conflicts;
             if let Some(tm) = state.targets.get_mut(&leaf.target_id) {
@@ -2628,7 +2826,9 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     }
                     let tot_cpu = solve_cpu_sec + drat_trim_sec + lrat_check_sec + zstd_sec;
                     if !is_exp && !fallback_triggered && handoff.is_none() {
-                        controller.record_horizon_observation(&spec, q, &decision, &features, tot_cpu, true);
+                        controller.record_horizon_observation(
+                            &spec, q, &decision, &features, tot_cpu, true,
+                        );
                     }
                     if fallback_triggered {
                         session_fallbacks += 1;
@@ -2687,8 +2887,14 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             session_solved += 1;
                             let rec = VerifiedRecord {
                                 assume_minimal: Some(spec.assume_minimal),
-                                cnf_encoding: leaf_encoding(&spec, q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto)
-                                    .map(str::to_string),
+                                cnf_encoding: leaf_encoding(
+                                    &spec,
+                                    q,
+                                    cfg.kg3_tight,
+                                    cfg.contraction_tight,
+                                    cfg.contraction_profile_auto,
+                                )
+                                .map(str::to_string),
                                 branch_tag: spec.branch_tag.clone(),
                                 branch_id: spec.branch_id,
                                 is_refutation: spec.is_refutation,
@@ -2708,9 +2914,11 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                 arm_id: Some(decision.arm_id),
                             };
                             crate::types::append_durable(
-                                &cfg.run_dir.join(format!("verified_{}.jsonl", spec.target_id)),
+                                &cfg.run_dir
+                                    .join(format!("verified_{}.jsonl", spec.target_id)),
                                 &rec,
-                            ).map_err(|e|format!("Cannot persist proof tree: {e}"))?;
+                            )
+                            .map_err(|e| format!("Cannot persist proof tree: {e}"))?;
                         }
                         let rem_infl = in_flight_exploit
                             .values()
@@ -2831,7 +3039,14 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     controller.record_cuber(&spec.target_id, q, &cuber_used);
                     controller.register_child_cuber(&spec.target_id, q, &child_tags, &cuber_used);
                     if handoff.is_none() && (reason == "TIMEOUT" || reason == "LRAT_SIZE_CAP") {
-                        controller.record_horizon_observation(&spec, q, &decision, &features, solve_cpu_sec, false);
+                        controller.record_horizon_observation(
+                            &spec,
+                            q,
+                            &decision,
+                            &features,
+                            solve_cpu_sec,
+                            false,
+                        );
                     }
                     if let Some(ref ho) = handoff {
                         controller.record_specialist_handoff(
@@ -2904,7 +3119,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             &cfg.run_dir
                                 .join(format!("recube_trees_{}.jsonl", spec.target_id)),
                             &edge,
-                        ).map_err(|e|format!("Cannot persist proof tree: {e}"))?;
+                        )
+                        .map_err(|e| format!("Cannot persist proof tree: {e}"))?;
                         let vset = verified_sets.entry(spec.target_id.clone()).or_default();
                         if let Some(ref_rec) = ref_verified {
                             if vset.insert(ref_rec.branch_tag.clone()) {
@@ -2917,7 +3133,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                     &cfg.run_dir
                                         .join(format!("verified_{}.jsonl", spec.target_id)),
                                     &ref_rec,
-                                ).map_err(|e|format!("Cannot persist proof tree: {e}"))?;
+                                )
+                                .map_err(|e| format!("Cannot persist proof tree: {e}"))?;
                             }
                         }
                         for ch in children {
@@ -2964,10 +3181,16 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     if fallback_triggered {
                         session_fallbacks += 1;
                     }
-                    if !is_exp && !fallback_triggered && handoff.is_none()
-                        && (status == "HARD_TIMEOUT" || status == "TIMEOUT" || status == "LRAT_SIZE_CAP")
+                    if !is_exp
+                        && !fallback_triggered
+                        && handoff.is_none()
+                        && (status == "HARD_TIMEOUT"
+                            || status == "TIMEOUT"
+                            || status == "LRAT_SIZE_CAP")
                     {
-                        controller.record_horizon_observation(&spec, q, &decision, &features, cpu_sec, false);
+                        controller.record_horizon_observation(
+                            &spec, q, &decision, &features, cpu_sec, false,
+                        );
                     }
                     if is_exp && matches!(status.as_str(), "BUDGET_STOP" | "CANCELLED_SAT") {
                         controller.charge_cancelled_exploration(&spec.target_id, charged_cpu);
@@ -2989,7 +3212,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                                 recubed: false,
                                 fallback_triggered,
                                 specialist_cpu_sec: specialist_cpu,
-                            n_children_spawned: 0,
+                                n_children_spawned: 0,
                             },
                             paired_base_cpu,
                             paired_base_arm.as_deref(),
@@ -3021,7 +3244,9 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
                 last_archive_sync_ts = Instant::now();
             }
-            if !preserve_archives && cfg.archive_lrat && cfg.max_lrat_archive_gb > 0.0
+            if !preserve_archives
+                && cfg.archive_lrat
+                && cfg.max_lrat_archive_gb > 0.0
                 && archive_bytes_est > (cfg.max_lrat_archive_gb * (1024.0 * 1024.0 * 1024.0)) as u64
             {
                 let _ = enforce_lrat_archive_budget(
@@ -3144,15 +3369,19 @@ mod signal_tests {
             assert!(!GLOBAL_STOP_SIG.load(Ordering::SeqCst));
             // Default disposition would kill the test process; the handler must catch it.
             assert_eq!(unsafe { libc::raise(sig) }, 0);
-            assert!(GLOBAL_STOP_SIG.load(Ordering::SeqCst), "signal {sig} did not set the stop flag");
+            assert!(
+                GLOBAL_STOP_SIG.load(Ordering::SeqCst),
+                "signal {sig} did not set the stop flag"
+            );
         }
         GLOBAL_STOP_SIG.store(false, Ordering::SeqCst);
     }
 }
 
 fn exploration_allowed(pct: Option<f64>, total: f64, spent: f64, active: usize) -> bool {
-    pct.is_none_or(|p| active == 0 && p.is_finite() && p > 0.0 &&
-        spent.max(0.) < total * (p.min(10.) / 100.))
+    pct.is_none_or(|p| {
+        active == 0 && p.is_finite() && p > 0.0 && spent.max(0.) < total * (p.min(10.) / 100.)
+    })
 }
 
 #[test]
@@ -3169,43 +3398,60 @@ fn exploration_uses_only_this_session_and_one_overshoot() {
 fn sibling_scan_is_stable_and_respects_priority() {
     let leaf = |family: &str| -> LeafSpec {
         serde_json::from_value(json!({"branch_tag":format!("{family}_R1_c000"),
-            "branch_id":0,"target_id":"t","rec_level":1})).unwrap()
+            "branch_id":0,"target_id":"t","rec_level":1}))
+        .unwrap()
     };
-    let a=leaf("a");
-    let b=leaf("b");
-    let active=HashMap::from([(1,a.clone())]);
-    assert_eq!(sibling_queue_index(&[a.clone(),b.clone()],&active),1);
-    let mut list=vec![a.clone();256];
+    let a = leaf("a");
+    let b = leaf("b");
+    let active = HashMap::from([(1, a.clone())]);
+    assert_eq!(sibling_queue_index(&[a.clone(), b.clone()], &active), 1);
+    let mut list = vec![a.clone(); 256];
     list.push(b.clone());
-    assert_eq!(sibling_queue_index(&list,&active),0);
-    let mut deeper=b.clone();
-    deeper.rec_level=2;
-    assert_eq!(sibling_queue_index(&[a.clone(),deeper],&active),0);
-    let mut coverage=a.clone();
-    coverage.is_refutation=true;
-    assert_eq!(sibling_queue_index(&[coverage,b.clone()],&active),0);
+    assert_eq!(sibling_queue_index(&list, &active), 0);
+    let mut deeper = b.clone();
+    deeper.rec_level = 2;
+    assert_eq!(sibling_queue_index(&[a.clone(), deeper], &active), 0);
+    let mut coverage = a.clone();
+    coverage.is_refutation = true;
+    assert_eq!(sibling_queue_index(&[coverage, b.clone()], &active), 0);
     // Finite work drains even if the same family remains in flight.
-    let mut queue=vec![a.clone(),b.clone(),a,b];
-    let mut seen=vec![];
+    let mut queue = vec![a.clone(), b.clone(), a, b];
+    let mut seen = vec![];
     while !queue.is_empty() {
-        seen.push(queue.remove(sibling_queue_index(&queue,&active)).branch_tag);
+        seen.push(
+            queue
+                .remove(sibling_queue_index(&queue, &active))
+                .branch_tag,
+        );
     }
-    assert_eq!(seen.len(),4);
+    assert_eq!(seen.len(), 4);
     assert!(seen[3].starts_with("a_"));
 }
 
-fn request_archive(enabled:bool, all:bool, coverage_only:bool, is_ref:bool, used:u64, cap_gib:f64)->bool {
-    enabled && (is_ref || all || (!coverage_only && (cap_gib<=0. ||
-        (used as f64) < cap_gib * 1073741824.0 * 0.92)))
+fn request_archive(
+    enabled: bool,
+    all: bool,
+    coverage_only: bool,
+    is_ref: bool,
+    used: u64,
+    cap_gib: f64,
+) -> bool {
+    enabled
+        && (is_ref
+            || all
+            || (!coverage_only && (cap_gib <= 0. || (used as f64) < cap_gib * 1073741824.0 * 0.92)))
 }
 
 #[test]
 fn archive_policies_respect_coverage_and_never_request_disabled_archives() {
-    for used in [0,23_u64<<30,35_u64<<30] {
-        assert!(request_archive(true,false,true,true,used,0.));
-        assert!(!request_archive(true,false,true,false,used,0.));
-        assert!(request_archive(true,true,false,false,used,24.));
-        assert!(!request_archive(false,false,false,true,used,24.));
-        assert_eq!(request_archive(true,false,false,false,used,24.),used==0);
+    for used in [0, 23_u64 << 30, 35_u64 << 30] {
+        assert!(request_archive(true, false, true, true, used, 0.));
+        assert!(!request_archive(true, false, true, false, used, 0.));
+        assert!(request_archive(true, true, false, false, used, 24.));
+        assert!(!request_archive(false, false, false, true, used, 24.));
+        assert_eq!(
+            request_archive(true, false, false, false, used, 24.),
+            used == 0
+        );
     }
 }

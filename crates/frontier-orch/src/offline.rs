@@ -910,11 +910,7 @@ fn audit_one_target(
             &x_ab,
             &FEATURE_NAMES[0..(N_GROUP_A + N_GROUP_B)],
         ),
-        (
-            "ABC_plus_bcp0",
-            &x_abc,
-            &FEATURE_NAMES[0..N_TOTAL_FEATURES],
-        ),
+        ("ABC_plus_bcp0", &x_abc, &FEATURE_NAMES[0..N_TOTAL_FEATURES]),
     ];
 
     let mut split_map = serde_json::Map::new();
@@ -930,11 +926,15 @@ fn audit_one_target(
         .max(16.0 * med_cpu);
 
     for (name, rows, fnames) in ablations {
-        let s30 = eval_30_70(rows, &y_log, &z_tail, &z_recube, &t_launch, &t_finish, fnames);
-        let (r_gbdt, _, pr_gbdt) =
-            eval_rolling_online(rows, &y_log, &z_tail, &z_recube, &t_launch, &t_finish, 250, true);
-        let (r_ridge, _, _) =
-            eval_rolling_online(rows, &y_log, &z_tail, &z_recube, &t_launch, &t_finish, 250, false);
+        let s30 = eval_30_70(
+            rows, &y_log, &z_tail, &z_recube, &t_launch, &t_finish, fnames,
+        );
+        let (r_gbdt, _, pr_gbdt) = eval_rolling_online(
+            rows, &y_log, &z_tail, &z_recube, &t_launch, &t_finish, 250, true,
+        );
+        let (r_ridge, _, _) = eval_rolling_online(
+            rows, &y_log, &z_tail, &z_recube, &t_launch, &t_finish, 250, false,
+        );
 
         outln!(
             "  [{}] 30/70 GBDT: R2={:.3}, rho={:.3}, tail_AUC={:.3} ({:.1}ms) | Rolling GBDT: R2={:.3}, rho={:.3}, tail_AUC={:.3}, recube_AUC={:.3} (3-model refit={:.1}ms)",
@@ -960,7 +960,10 @@ fn audit_one_target(
             );
         }
         split_map.insert(name.to_string(), s30);
-        roll_map.insert(name.to_string(), json!({ "gbdt": r_gbdt, "ridge": r_ridge }));
+        roll_map.insert(
+            name.to_string(),
+            json!({ "gbdt": r_gbdt, "ridge": r_ridge }),
+        );
     }
 
     if let Some(abc_cf) = cf_map.get("ABC_plus_bcp0") {

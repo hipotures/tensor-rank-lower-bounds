@@ -197,10 +197,18 @@ fn cap_applies_even_after_process_exit() {
     let proof = dir.0.join("buffered");
     fs::write(&proof, b"abc").unwrap();
     let no = AtomicBool::new(false);
-    for cap in [0,2,3] {
+    for cap in [0, 2, 3] {
         let mut child = spawn_in_new_session(&mut Command::new("true")).unwrap();
         std::thread::sleep(Duration::from_millis(40));
-        let (stop, _, _) = monitor_child_rusage(&mut child, 5., Instant::now()+Duration::from_secs(5), &no,&no,Some(&proof),cap);
+        let (stop, _, _) = monitor_child_rusage(
+            &mut child,
+            5.,
+            Instant::now() + Duration::from_secs(5),
+            &no,
+            &no,
+            Some(&proof),
+            cap,
+        );
         assert_eq!(stop.is_some(), cap == 2);
     }
 }
@@ -223,8 +231,10 @@ pub fn monitor_child_rusage(
     loop {
         if let Some((code_opt, ru_cpu)) = try_wait4_rusage(pid) {
             // The final buffered write may have crossed the cap between polls.
-            let over = max_proof_bytes > 0 && proof_path.and_then(|p| p.metadata().ok())
-                .is_some_and(|md| md.len() > max_proof_bytes);
+            let over = max_proof_bytes > 0
+                && proof_path
+                    .and_then(|p| p.metadata().ok())
+                    .is_some_and(|md| md.len() > max_proof_bytes);
             return (over.then_some(SolveStatus::ProofSizeCap), code_opt, ru_cpu);
         }
         if cancel_flag.load(Ordering::Relaxed) {
@@ -325,14 +335,20 @@ fn extract_v_lines(stdout: &str) -> String {
 }
 
 pub fn thread_cpu() -> f64 {
-    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
     time.tv_sec as f64 + time.tv_nsec as f64 * 1e-9
 }
 
 // wait4 isolates this worker's model repair or Python witness verification
 // from other simultaneous children. Drain both pipes before joining.
-fn timed_output(cmd: &mut Command, cpu: &mut f64) -> std::io::Result<(Option<i32>, Vec<u8>, String)> {
+fn timed_output(
+    cmd: &mut Command,
+    cpu: &mut f64,
+) -> std::io::Result<(Option<i32>, Vec<u8>, String)> {
     let mut child = spawn_in_new_session(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))?;
     let stderr = child.stderr.take().unwrap();
     let reader = std::thread::spawn(move || stderr_tail(stderr));
@@ -341,13 +357,21 @@ fn timed_output(cmd: &mut Command, cpu: &mut f64) -> std::io::Result<(Option<i32
     let mut status = 0;
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
     loop {
-        if unsafe { libc::wait4(child.id() as _, &mut status, 0, &mut usage) } >= 0 { break; }
+        if unsafe { libc::wait4(child.id() as _, &mut status, 0, &mut usage) } >= 0 {
+            break;
+        }
         let e = std::io::Error::last_os_error();
-        if e.kind() != std::io::ErrorKind::Interrupted { return Err(e); }
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            return Err(e);
+        }
     }
     *cpu += rusage_total_cpu_sec(&usage);
     result?;
-    Ok((decode_wait_status(status), stdout, reader.join().unwrap_or_default()))
+    Ok((
+        decode_wait_status(status),
+        stdout,
+        reader.join().unwrap_or_default(),
+    ))
 }
 
 fn ensure_complete_sat_model(
@@ -361,11 +385,10 @@ fn ensure_complete_sat_model(
         return extract_v_lines(raw_stdout);
     }
     // Guard against CaDiCaL 3.1.0 witness bug (arminbiere/cadical#229):
-    if let Ok(out) = timed_output(Command::new(&tools.kissat)
-        .arg("--time=60")
-        .arg(cnf_path)
-        ,cpu)
-    {
+    if let Ok(out) = timed_output(
+        Command::new(&tools.kissat).arg("--time=60").arg(cnf_path),
+        cpu,
+    ) {
         if out.0 == Some(10) {
             let txt = String::from_utf8_lossy(&out.1);
             if count_model_vars(&txt) >= expected_vars {
@@ -373,14 +396,15 @@ fn ensure_complete_sat_model(
             }
         }
     }
-    if let Ok(out) = timed_output(Command::new(&tools.cadical)
-        .arg("--compact=false")
-        .arg("--modelalllits=true")
-        .arg("-t")
-        .arg("60")
-        .arg(cnf_path)
-        ,cpu)
-    {
+    if let Ok(out) = timed_output(
+        Command::new(&tools.cadical)
+            .arg("--compact=false")
+            .arg("--modelalllits=true")
+            .arg("-t")
+            .arg("60")
+            .arg(cnf_path),
+        cpu,
+    ) {
         if out.0 == Some(10) {
             let txt = String::from_utf8_lossy(&out.1);
             return extract_v_lines(&txt);
@@ -455,7 +479,7 @@ pub fn run_solver_monitored(
                 decisions: 0,
                 model_text: None,
                 proof_bytes: 0,
-            }
+            };
         }
     };
     let t_int = eff_timeout.round().max(1.0) as u64;
@@ -491,7 +515,12 @@ pub fn run_solver_monitored(
     let mut child = match spawn_in_new_session(&mut cmd) {
         Ok(ch) => ch,
         Err(e) => {
-            errln!("[SOLVER_ERR] spawn {:?} {}: {}", kind, cnf_path.display(), e);
+            errln!(
+                "[SOLVER_ERR] spawn {:?} {}: {}",
+                kind,
+                cnf_path.display(),
+                e
+            );
             let _ = fs::remove_file(&out_path);
             return RawSolveResult {
                 status: SolveStatus::Error(-3),
@@ -526,8 +555,13 @@ pub fn run_solver_monitored(
         let dir = proof_path.parent().unwrap_or(Path::new("."));
         errln!(
             "[SOLVER_ERR] {:?} cnf={} rc={:?} proof={} bytes={} available={:.3}GiB stderr={:?}",
-            kind, cnf_path.display(), code_opt, proof_path.display(),
-            proof_path.metadata().map_or(0, |m| m.len()), crate::storage::free_gb(dir), detail
+            kind,
+            cnf_path.display(),
+            code_opt,
+            proof_path.display(),
+            proof_path.metadata().map_or(0, |m| m.len()),
+            crate::storage::free_gb(dir),
+            detail
         );
     }
 
@@ -555,7 +589,13 @@ pub fn run_solver_monitored(
 
     match code_opt {
         Some(10) => {
-            let model_text = ensure_complete_sat_model(tools, cnf_path, expected_vars, &stdout_txt, &mut solver_sec);
+            let model_text = ensure_complete_sat_model(
+                tools,
+                cnf_path,
+                expected_vars,
+                &stdout_txt,
+                &mut solver_sec,
+            );
             RawSolveResult {
                 status: SolveStatus::Sat,
                 wall_sec,
@@ -710,7 +750,9 @@ pub fn run_drat_trim(
 
     let ok = code_opt == Some(0)
         && checker_success(&txt)
-        && fs::metadata(lrat_path).map(|m| m.len() > 0).unwrap_or(false);
+        && fs::metadata(lrat_path)
+            .map(|m| m.len() > 0)
+            .unwrap_or(false);
     if !ok {
         let _ = fs::remove_file(lrat_path);
         let snippet: String = txt.trim().chars().take(200).collect();
@@ -891,7 +933,11 @@ pub fn verify_and_compress_lrat(
                 let z_dl = Instant::now() + Duration::from_secs(120);
                 let (z_stop, z_rc, z_ru) =
                     monitor_child_rusage(&mut zch, 120.0, z_dl, &dummy_f, &dummy_f, None, 0);
-                zst_sec = if z_ru > 0.0 { z_ru } else { tz.elapsed().as_secs_f64() };
+                zst_sec = if z_ru > 0.0 {
+                    z_ru
+                } else {
+                    tz.elapsed().as_secs_f64()
+                };
                 z_ok = z_stop.is_none() && z_rc == Some(0);
             }
             // Publish without replacing a proof from a previous session.
@@ -921,8 +967,11 @@ pub fn verify_and_compress_lrat(
                     Ok((bytes, digest)) => {
                         zst_bytes = bytes;
                         zst_sha = digest;
-                        zst_rel = dest.strip_prefix(&tools.repo_root).unwrap_or(dest)
-                            .display().to_string();
+                        zst_rel = dest
+                            .strip_prefix(&tools.repo_root)
+                            .unwrap_or(dest)
+                            .display()
+                            .to_string();
                     }
                     Err(e) => errln!("[ARCHIVE_ERR] {}: {}", dest.display(), e),
                 }
@@ -931,12 +980,22 @@ pub fn verify_and_compress_lrat(
         }
     }
 
-    let ok = raw_bytes > 0 && raw_sha.len() == 64
+    let ok = raw_bytes > 0
+        && raw_sha.len() == 64
         && (!archive_lrat || (zst_bytes > 0 && zst_sha.len() == 64 && !zst_rel.is_empty()));
     ProofVerifyResult {
         ok,
-        status: if ok { "VERIFIED" } else { "PROOF_STORAGE_FAILED" }.to_string(),
-        detail: if ok { String::new() } else { format!("Cannot hash or retain proof {:?}", dest_zst_path) },
+        status: if ok {
+            "VERIFIED"
+        } else {
+            "PROOF_STORAGE_FAILED"
+        }
+        .to_string(),
+        detail: if ok {
+            String::new()
+        } else {
+            format!("Cannot hash or retain proof {:?}", dest_zst_path)
+        },
         drat_trim_sec: 0.0,
         lrat_check_sec: chk_sec,
         zstd_sec: zst_sec + (thread_cpu() - hash_start),
@@ -1050,45 +1109,52 @@ pub fn verify_sat_via_python(
     model_text: &str,
     cpu: &mut f64,
 ) -> Result<String, String> {
-    let model_path = tmp_dir.join(format!("sat_model_{}_{}.txt", std::process::id(), branch_tag));
+    let model_path = tmp_dir.join(format!(
+        "sat_model_{}_{}.txt",
+        std::process::id(),
+        branch_tag
+    ));
     {
-        let mut f = File::create(&model_path)
-            .map_err(|e| format!("Failed creating model file: {}", e))?;
+        let mut f =
+            File::create(&model_path).map_err(|e| format!("Failed creating model file: {}", e))?;
         f.write_all(model_text.as_bytes())
             .map_err(|e| format!("Failed writing model file: {}", e))?;
     }
     let bridge = tools.repo_root.join("tools/export_target_base_cnf.py");
-    let out = timed_output(Command::new("python3")
-        .arg(&bridge)
-        .arg("verify-sat")
-        .arg("--target-id")
-        .arg(target_id)
-        .arg("--branch-id")
-        .arg(branch_id.to_string())
-        .arg("--assume-minimal")
-        .arg(if assume_minimal { "1" } else { "0" })
-        .arg("--cache-dir")
-        .arg(specs_cache_dir)
-        .arg("--model-file")
-        .arg(&model_path)
-        .arg("--branch-tag")
-        .arg(branch_tag)
-        .arg("--witness-dir")
-        .arg(witness_dir)
-        , cpu)
-        .map_err(|e| format!("Failed spawning verify-sat: {}", e))?;
+    let out = timed_output(
+        Command::new("python3")
+            .arg(&bridge)
+            .arg("verify-sat")
+            .arg("--target-id")
+            .arg(target_id)
+            .arg("--branch-id")
+            .arg(branch_id.to_string())
+            .arg("--assume-minimal")
+            .arg(if assume_minimal { "1" } else { "0" })
+            .arg("--cache-dir")
+            .arg(specs_cache_dir)
+            .arg("--model-file")
+            .arg(&model_path)
+            .arg("--branch-tag")
+            .arg(branch_tag)
+            .arg("--witness-dir")
+            .arg(witness_dir),
+        cpu,
+    )
+    .map_err(|e| format!("Failed spawning verify-sat: {}", e))?;
     let _ = fs::remove_file(&model_path);
 
     if out.0 != Some(0) {
-        return Err(format!(
-            "SAT witness verification FAILED: {}",
-            out.2
-        ));
+        return Err(format!("SAT witness verification FAILED: {}", out.2));
     }
     let stdout_txt = String::from_utf8_lossy(&out.1);
     let val: serde_json::Value = serde_json::from_str(stdout_txt.trim())
         .map_err(|e| format!("Invalid verify-sat JSON '{}': {}", stdout_txt.trim(), e))?;
-    if !val.get("verified").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if !val
+        .get("verified")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
         return Err("verify-sat returned verified=false".to_string());
     }
     Ok(val
@@ -1099,8 +1165,10 @@ pub fn verify_sat_via_python(
 }
 
 fn checker_success(text: &str) -> bool {
-    text.lines().any(|l| matches!(l.trim(), "c VERIFIED" | "s VERIFIED"))
-        && !text.contains("NOT VERIFIED") && !text.contains("Verification incomplete")
+    text.lines()
+        .any(|l| matches!(l.trim(), "c VERIFIED" | "s VERIFIED"))
+        && !text.contains("NOT VERIFIED")
+        && !text.contains("Verification incomplete")
 }
 
 #[test]

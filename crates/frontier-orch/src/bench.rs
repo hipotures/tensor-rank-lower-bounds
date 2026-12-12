@@ -163,7 +163,10 @@ fn eval_single_arm_leaf(
 
     let stem = format!(
         "p2_{}_{}_{}_{}",
-        spec.target_id, leaf_idx, arm.arm_id, std::process::id()
+        spec.target_id,
+        leaf_idx,
+        arm.arm_id,
+        std::process::id()
     );
     let cnf_path = tmp_dir.join(format!("{}.cnf", stem));
     let proof_ext = match arm.solver {
@@ -250,15 +253,7 @@ fn eval_single_arm_leaf(
             }
             if ok_for_lrat {
                 let ver = verify_and_compress_lrat(
-                    tools,
-                    &cnf_path,
-                    &lrat_path,
-                    None,
-                    false,
-                    120.0,
-                    deadline,
-                    &dummy,
-                    &dummy,
+                    tools, &cnf_path, &lrat_path, None, false, 120.0, deadline, &dummy, &dummy,
                 );
                 lrat_check_sec = ver.lrat_check_sec;
                 raw_lrat_bytes = ver.raw_lrat_bytes;
@@ -370,7 +365,9 @@ fn sample_stratified_leaves(
             }
             let mut hard_lvl5: Vec<&RecubeTreeEdge> = edges
                 .iter()
-                .filter(|e| e.reason.is_some() && e.rec_level == 5 && tag_lits.contains_key(&e.parent_tag))
+                .filter(|e| {
+                    e.reason.is_some() && e.rec_level == 5 && tag_lits.contains_key(&e.parent_tag)
+                })
                 .collect();
             hard_lvl5.shuffle(rng);
             for e in hard_lvl5.into_iter().take(4) {
@@ -417,7 +414,11 @@ fn sample_stratified_leaves(
             fs::read_to_string(&kt4_meta)
                 .ok()
                 .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                .and_then(|v| v.get("branch_specs").and_then(|b| b.as_array()).map(|a| a.len()))
+                .and_then(|v| {
+                    v.get("branch_specs")
+                        .and_then(|b| b.as_array())
+                        .map(|a| a.len())
+                })
                 .unwrap_or(31)
         } else {
             31
@@ -616,11 +617,17 @@ fn benchmark_recube_depths(
             "  leaf {}:{} | d2={:.1}s (to={}) | d3={:.1}s (to={}) | d4={:.1}s (to={})",
             spec.target_id,
             spec.branch_tag,
-            leaf_depths["depth_2"]["total_cpu_sec"].as_f64().unwrap_or(0.0),
+            leaf_depths["depth_2"]["total_cpu_sec"]
+                .as_f64()
+                .unwrap_or(0.0),
             leaf_depths["depth_2"]["children_timeout"],
-            leaf_depths["depth_3"]["total_cpu_sec"].as_f64().unwrap_or(0.0),
+            leaf_depths["depth_3"]["total_cpu_sec"]
+                .as_f64()
+                .unwrap_or(0.0),
             leaf_depths["depth_3"]["children_timeout"],
-            leaf_depths["depth_4"]["total_cpu_sec"].as_f64().unwrap_or(0.0),
+            leaf_depths["depth_4"]["total_cpu_sec"]
+                .as_f64()
+                .unwrap_or(0.0),
             leaf_depths["depth_4"]["children_timeout"],
         );
         per_leaf_results.push(json!({
@@ -711,7 +718,9 @@ pub fn run_bench_arms(
     let total_jobs = jobs.len();
     outln!(
         "[bench-arms] Dispatching {} paired end-to-end jobs across {} workers (timeout={}s)...",
-        total_jobs, workers, timeout_sec
+        total_jobs,
+        workers,
+        timeout_sec
     );
 
     let (tx_job, rx_job) = bounded::<(usize, LeafSpec, ArmConfig)>(total_jobs.max(1));
@@ -797,7 +806,11 @@ pub fn run_bench_arms(
             }
         }
 
-        outln!("\n=== [bench-arms] Target {} (anchor={}) ===", tid, anchor_id);
+        outln!(
+            "\n=== [bench-arms] Target {} (anchor={}) ===",
+            tid,
+            anchor_id
+        );
         let mut arm_summaries: Vec<Value> = Vec::new();
         for arm in &arms {
             let rows: Vec<&ArmRunRow> = t_rows
@@ -919,7 +932,8 @@ pub fn run_bench_arms(
     }
 
     // Run recube_depth benchmark on hard leaves
-    let recube_report = benchmark_recube_depths(&tools, &cache, tmp_dir, &hard_candidates, workers, 45.0);
+    let recube_report =
+        benchmark_recube_depths(&tools, &cache, tmp_dir, &hard_candidates, workers, 45.0);
 
     let report = json!({
         "generated_utc": utc_now_iso(),

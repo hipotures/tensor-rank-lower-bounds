@@ -17,8 +17,8 @@ macro_rules! errln {
 }
 
 mod bench;
-mod cnf;
 mod closure;
+mod cnf;
 mod controller;
 mod features;
 mod fixtures;
@@ -75,9 +75,10 @@ impl From<CliCuberMode> for CuberMode {
 
 fn seconds(text: &str) -> Result<f64, String> {
     let v = text.parse::<f64>().map_err(|e| e.to_string())?;
-    if v > 0.0 && std::time::Duration::try_from_secs_f64(v).is_ok_and(|d| {
-        !d.is_zero() && std::time::Instant::now().checked_add(d).is_some()
-    }) {
+    if v > 0.0
+        && std::time::Duration::try_from_secs_f64(v)
+            .is_ok_and(|d| !d.is_zero() && std::time::Instant::now().checked_add(d).is_some())
+    {
         Ok(v)
     } else {
         Err("Expected a finite positive duration".into())
@@ -96,20 +97,28 @@ fn gib(text: &str) -> Result<f64, String> {
 
 fn positive_count(text: &str) -> Result<usize, String> {
     let n = text.parse::<usize>().map_err(|e| e.to_string())?;
-    if n > 0 { Ok(n) } else { Err("Expected a positive count".into()) }
+    if n > 0 {
+        Ok(n)
+    } else {
+        Err("Expected a positive count".into())
+    }
 }
 
 fn explorer_count(text: &str) -> Result<usize, String> {
     match text {
         "0" => Ok(0),
         "1" => Ok(1),
-        _ => Err("Expected zero or one".into())
+        _ => Err("Expected zero or one".into()),
     }
 }
 
 fn exploration_pct(text: &str) -> Result<f64, String> {
     let pct = text.parse::<f64>().map_err(|e| e.to_string())?;
-    if (0.0..=10.0).contains(&pct) { Ok(pct) } else { Err("Expected 0 to 10 percent".into()) }
+    if (0.0..=10.0).contains(&pct) {
+        Ok(pct)
+    } else {
+        Err("Expected 0 to 10 percent".into())
+    }
 }
 
 #[derive(Parser)]
@@ -135,7 +144,10 @@ enum Commands {
         specs_cache_dir: PathBuf,
         #[arg(long, default_value = "/tmp/rust_orch_scratch/base_cache")]
         base_cache_dir: PathBuf,
-        #[arg(long, default_value = "runs/rust-adaptive-dev/phase1_offline_audit.json")]
+        #[arg(
+            long,
+            default_value = "runs/rust-adaptive-dev/phase1_offline_audit.json"
+        )]
         out: PathBuf,
         #[arg(long)]
         include_live_kissat: Option<PathBuf>,
@@ -150,7 +162,10 @@ enum Commands {
         base_cache_dir: PathBuf,
         #[arg(long, default_value = "/tmp/rust_orch_scratch/bench_tmp")]
         tmp_dir: PathBuf,
-        #[arg(long, default_value = "runs/rust-adaptive-dev/phase2_arm_benchmarks.json")]
+        #[arg(
+            long,
+            default_value = "runs/rust-adaptive-dev/phase2_arm_benchmarks.json"
+        )]
         out: PathBuf,
         #[arg(long, default_value_t = 16, value_parser = positive_count)]
         workers: usize,
@@ -180,7 +195,10 @@ enum Commands {
         #[arg(long)]
         base_cache_dir: Option<PathBuf>,
         /// Comma-separated target priority queue
-        #[arg(long, default_value = "ss3_f2_r10,kg3_f2_r12,st3_f3_r7,kt4_d1_f2_r11,wt3_f3_r7")]
+        #[arg(
+            long,
+            default_value = "ss3_f2_r10,kg3_f2_r12,st3_f3_r7,kt4_d1_f2_r11,wt3_f3_r7"
+        )]
         targets: String,
         /// Nominal worker count (default value for --max-cpu-slots when unset)
         #[arg(long, default_value_t = 16, value_parser = positive_count)]
@@ -451,11 +469,12 @@ fn main() {
                 let eff_verify_conc = max_verify_concurrent
                     .unwrap_or_else(|| (eff_cpu_slots / 2).clamp(2, 6))
                     .clamp(1, eff_cpu_slots);
-                let eff_explore = controller_explore_workers.unwrap_or(if ctrl_mode == ControllerMode::Off {
-                    0
-                } else {
-                    1
-                });
+                let eff_explore =
+                    controller_explore_workers.unwrap_or(if ctrl_mode == ControllerMode::Off {
+                        0
+                    } else {
+                        1
+                    });
                 let eff_max_rec_level = resolve_max_rec_level(max_rec_level, depth_policy);
                 let parsed_arms: Option<Vec<String>> = controller_arms.map(|csv| {
                     csv.split(',')
@@ -531,8 +550,12 @@ fn main() {
                 orchestrator::run_orchestrator(cfg)
             }
         },
-        Commands::EmitFixtures { cases, specs_cache_dir, base_cache_dir, out } =>
-            fixtures::emit(&repo_root, &cases, specs_cache_dir, base_cache_dir, &out),
+        Commands::EmitFixtures {
+            cases,
+            specs_cache_dir,
+            base_cache_dir,
+            out,
+        } => fixtures::emit(&repo_root, &cases, specs_cache_dir, base_cache_dir, &out),
         Commands::WriteLeafCnf {
             target_id,
             branch_id,
@@ -570,7 +593,9 @@ fn main() {
 mod tests {
     use super::*;
     use crate::cnf::{BaseBranchData, BaseCnfCache, Bcp0Engine};
-    use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
+    use crate::controller::{
+        AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy,
+    };
     use crate::features::N_TOTAL_FEATURES;
     use crate::ml::{FastGbdt, GbdtLoss, GbdtParams, RidgeRegressor};
     use crate::orchestrator::{CpuTokenPool, RunConfig};
@@ -711,7 +736,8 @@ mod tests {
         let tmp = PathBuf::from("/tmp/rust_orch_scratch/test_warm_start");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
-        let specs_cache = root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
+        let specs_cache =
+            root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
         let base_cache = tmp.join("base_cache");
         let refits_log = tmp.join("controller_refits.jsonl");
         let cache = BaseCnfCache::new(root.clone(), specs_cache, base_cache);
@@ -721,7 +747,8 @@ mod tests {
         opts.refits_log_path = Some(refits_log.clone());
         let mut ctrl = AdaptiveController::new(opts);
 
-        let ver_path = root.join("runs/2026-12-07-overnight-frontier-campaign/verified_kg3_f2_r12.jsonl");
+        let ver_path =
+            root.join("runs/2026-12-07-overnight-frontier-campaign/verified_kg3_f2_r12.jsonl");
         let mut qs = HashMap::new();
         qs.insert("kg3_f2_r12".to_string(), 2u32);
         let n_loaded = ctrl
@@ -730,7 +757,12 @@ mod tests {
         assert!(n_loaded >= 100, "loaded={}", n_loaded);
         let tel = ctrl.telemetry_json();
         assert_eq!(tel["targets"]["kg3_f2_r12"]["tier"], 2);
-        assert!(tel["targets"]["kg3_f2_r12"]["refit_count"].as_u64().unwrap() >= 1);
+        assert!(
+            tel["targets"]["kg3_f2_r12"]["refit_count"]
+                .as_u64()
+                .unwrap()
+                >= 1
+        );
         assert!(refits_log.exists());
         let _ = fs::remove_dir_all(&tmp);
     }
@@ -935,8 +967,9 @@ mod tests {
             10_000_000,
         );
         assert_eq!(kr.status, SolveStatus::Unsat);
-        let (dt_st, _, _) =
-            run_drat_trim(&tools, &cnf, &drat, &klrat, 30.0, dl, &dummy, &dummy, 10_000_000);
+        let (dt_st, _, _) = run_drat_trim(
+            &tools, &cnf, &drat, &klrat, 30.0, dl, &dummy, &dummy, 10_000_000,
+        );
         assert_eq!(dt_st, "OK");
         let kv =
             verify_and_compress_lrat(&tools, &cnf, &klrat, None, false, 30.0, dl, &dummy, &dummy);
@@ -945,7 +978,17 @@ mod tests {
 
         let dest = tmp.join("proof.lrat.zst");
         let archive = |paths: &ToolPaths| {
-            verify_and_compress_lrat(paths, &cnf, &klrat, Some(&dest), true, 30.0, dl, &dummy, &dummy)
+            verify_and_compress_lrat(
+                paths,
+                &cnf,
+                &klrat,
+                Some(&dest),
+                true,
+                30.0,
+                dl,
+                &dummy,
+                &dummy,
+            )
         };
         let mut broken = tools.clone();
         broken.zstd = tmp.join("no-such-compressor");
@@ -1131,20 +1174,46 @@ mod tests {
             .filter(|l| !l.trim().is_empty())
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        assert!(hist_lines.len() >= 2, "expected startup + final status_history snapshots");
+        assert!(
+            hist_lines.len() >= 2,
+            "expected startup + final status_history snapshots"
+        );
         let last_h = hist_lines.last().unwrap();
         assert!(last_h["ts"].is_string());
         assert!(last_h["host"]["host_mem_total_gb"].as_f64().unwrap() > 0.0);
         assert!(last_h["host"]["tree_rss_mb"].as_f64().unwrap() > 0.0);
         assert!(last_h["host"]["tree_procs"].as_u64().unwrap() >= 1);
         for k in [
-            "eff_par", "solve_tokens", "verify_tokens", "max_cpu_slots", "pending", "verified",
-            "recubed", "solved_per_hour", "fallbacks", "hard_timeouts", "lrat_archive_gb",
-            "free_disk_gb", "free_tmp_gb", "host_loadavg_1m", "proc_tree_rss_mb", "target_id",
-            "tier_status", "arms", "reg_r2", "tail_auc", "ebf", "explore_count",
-            "explore_cpu_sec", "guardrails", "elapsed_sec",
+            "eff_par",
+            "solve_tokens",
+            "verify_tokens",
+            "max_cpu_slots",
+            "pending",
+            "verified",
+            "recubed",
+            "solved_per_hour",
+            "fallbacks",
+            "hard_timeouts",
+            "lrat_archive_gb",
+            "free_disk_gb",
+            "free_tmp_gb",
+            "host_loadavg_1m",
+            "proc_tree_rss_mb",
+            "target_id",
+            "tier_status",
+            "arms",
+            "reg_r2",
+            "tail_auc",
+            "ebf",
+            "explore_count",
+            "explore_cpu_sec",
+            "guardrails",
+            "elapsed_sec",
         ] {
-            assert!(last_h.get(k).is_some(), "status_history line missing flat field `{k}`");
+            assert!(
+                last_h.get(k).is_some(),
+                "status_history line missing flat field `{k}`"
+            );
         }
         assert!(last_h["host_loadavg_1m"].as_f64().unwrap() >= 0.0);
         assert!(last_h["proc_tree_rss_mb"].as_f64().unwrap() > 0.0);
@@ -1222,17 +1291,33 @@ mod tests {
         assert_eq!(ctrl.total_explore_jobs, 0);
         ctrl.explore_cpu_pct = Some(2.);
         let mut hard = LeafOutcome {
-            status: "UNSAT".into(), solve_cpu_sec: 125., drat_trim_sec: 5.,
-            lrat_check_sec: 2., zstd_sec: 1., specialist_cpu_sec: 0.,
-            conflicts: 2, recubed: false, fallback_triggered: false, n_children_spawned: 0,
+            status: "UNSAT".into(),
+            solve_cpu_sec: 125.,
+            drat_trim_sec: 5.,
+            lrat_check_sec: 2.,
+            zstd_sec: 1.,
+            specialist_cpu_sec: 0.,
+            conflicts: 2,
+            recubed: false,
+            fallback_triggered: false,
+            n_children_spawned: 0,
         };
         ctrl.record_outcome(&spec.target_id, 2, &spec, &feat, &dec, &hard, None, None);
-        let (_, trial, base, arm, _) = ctrl.sample_explore_job(&spec.target_id,200,16).unwrap();
+        let (_, trial, base, arm, _) = ctrl.sample_explore_job(&spec.target_id, 200, 16).unwrap();
         assert_eq!(base, 133.);
         assert_eq!(trial.solver, SolverKind::Kissat);
         hard.status = "EXPLORE_VERIFY_FAIL".into();
-        ctrl.record_outcome(&spec.target_id,2,&spec,&feat,&trial,&hard,Some(base),Some(&arm));
-        assert_eq!(ctrl.total_explore_cpu_sec,137.);
+        ctrl.record_outcome(
+            &spec.target_id,
+            2,
+            &spec,
+            &feat,
+            &trial,
+            &hard,
+            Some(base),
+            Some(&arm),
+        );
+        assert_eq!(ctrl.total_explore_cpu_sec, 137.);
         assert!(Path::new("Cargo.toml").exists());
     }
 
@@ -1690,7 +1775,11 @@ mod tests {
             .take(160)
             .map(|s| s.to_string())
             .collect();
-        fs::write(tmp.join("verified_kg3_f2_r12.jsonl"), lines.join("\n") + "\n").unwrap();
+        fs::write(
+            tmp.join("verified_kg3_f2_r12.jsonl"),
+            lines.join("\n") + "\n",
+        )
+        .unwrap();
 
         let specs_cache =
             root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
@@ -1949,7 +2038,8 @@ mod tests {
                 }
             }
         });
-        let mut ctrl_resumed = AdaptiveController::new(default_test_ctrl_opts(ControllerMode::Active));
+        let mut ctrl_resumed =
+            AdaptiveController::new(default_test_ctrl_opts(ControllerMode::Active));
         ctrl_resumed.load_state_json(&legacy_snap);
         let r_arms = &ctrl_resumed.telemetry_json()["targets"]["kg3_f2_r12"]["arms"];
         assert_eq!(
@@ -2011,7 +2101,8 @@ mod tests {
     #[test]
     fn test_primary_factor_vars_match_python_encoder() {
         let root = repo_root();
-        let specs_cache = root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
+        let specs_cache =
+            root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
         let tmp_base = std::env::temp_dir().join(format!(
             "frontier_orch_factor_vars_test_{}",
             std::process::id()
@@ -2090,7 +2181,12 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
             // Verify contiguous 1..=expected_len and strictly no P/Aux vars leaked in
             for &v in &bd.primary_factor_vars {
                 let k = bd.var_info[v].kind;
-                assert!((1..=3).contains(&k), "Non-factor var {} in {}", v, target_id);
+                assert!(
+                    (1..=3).contains(&k),
+                    "Non-factor var {} in {}",
+                    v,
+                    target_id
+                );
             }
         }
         let _ = fs::remove_dir_all(&tmp_base);
@@ -2131,11 +2227,10 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         // 4) Real kt4_d1_f2_r11 branch: verify Auto uses factor_lookahead on q=2, MarchCu on q=3,
         //    and all cubes cover only primary factor vars AND refutation tautology is UNSAT.
         let root = repo_root();
-        let specs_cache = root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "frontier_orch_fcuber_test_{}",
-            std::process::id()
-        ));
+        let specs_cache =
+            root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
+        let tmp_dir =
+            std::env::temp_dir().join(format!("frontier_orch_fcuber_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp_dir);
         fs::create_dir_all(&tmp_dir).unwrap();
         let cache = BaseCnfCache::new(root.clone(), specs_cache, tmp_dir.join("base"));
@@ -2193,7 +2288,11 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
             &dummy,
             0,
         );
-        assert_eq!(raw.status, SolveStatus::Unsat, "Refutation tautology must be UNSAT");
+        assert_eq!(
+            raw.status,
+            SolveStatus::Unsat,
+            "Refutation tautology must be UNSAT"
+        );
         let ver = verify_and_compress_lrat(
             &tools, &ref_cnf, &ref_lrat, None, false, 20.0, dl, &dummy, &dummy,
         );
@@ -2241,7 +2340,11 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
                 .iter()
                 .filter(|c| c.iter().all(|&l| val(l.abs()) == (l > 0)))
                 .count();
-            assert_eq!(hits, 1, "cubes {:?} are not a partition (mask {:b})", cubes, mask);
+            assert_eq!(
+                hits, 1,
+                "cubes {:?} are not a partition (mask {:b})",
+                cubes, mask
+            );
         }
     }
 
@@ -2256,7 +2359,10 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
             .expect("expected a 2-ply split");
         assert!(cubes.len() >= 2 && cubes.len() <= 4, "{:?}", cubes);
         assert!(cubes.iter().all(|c| !c.is_empty() && c.len() <= 2));
-        assert!(cubes.iter().flatten().all(|l| fvars.contains(&(l.unsigned_abs() as usize))));
+        assert!(cubes
+            .iter()
+            .flatten()
+            .all(|l| fvars.contains(&(l.unsigned_abs() as usize))));
         assert_cube_partition(&cubes);
         let binary = eng.factor_lookahead_2ply_cubes(&[], &fvars, 1).unwrap();
         assert_eq!(binary.len(), 2);
@@ -2271,26 +2377,43 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         let fv = vec![1usize, 2, 3, 4];
         let cubes_fl = eng_fl.factor_lookahead_2ply_cubes(&[], &fv, 2).unwrap();
         assert_cube_partition(&cubes_fl);
-        let closed: Vec<&Vec<i32>> = cubes_fl.iter().filter(|c| eng_fl.probe(c).conflict > 0.5).collect();
-        assert!(!closed.is_empty(), "a failed literal must yield a closed cube: {:?}", cubes_fl);
+        let closed: Vec<&Vec<i32>> = cubes_fl
+            .iter()
+            .filter(|c| eng_fl.probe(c).conflict > 0.5)
+            .collect();
+        assert!(
+            !closed.is_empty(),
+            "a failed literal must yield a closed cube: {:?}",
+            cubes_fl
+        );
         //    Both signs of 4 fail under parent: the parent itself is refuted (same as v1).
         let body_both = b"-4 11 0\n-4 -11 0\n4 12 0\n4 -12 0\n-1 2 0\n";
         let eng_both = Bcp0Engine::from_dimacs_body(12, body_both);
-        let c_both = eng_both.factor_lookahead_2ply_cubes(&[], &[1, 2, 4], 2).unwrap();
+        let c_both = eng_both
+            .factor_lookahead_2ply_cubes(&[], &[1, 2, 4], 2)
+            .unwrap();
         assert_eq!(c_both, vec![vec![-4], vec![4]]);
 
         // 3) march_cu fallbacks (None): too few free factor vars, trivial propagation, parent conflict.
-        assert!(eng.factor_lookahead_2ply_cubes(&[1, 2], &fvars, 2).is_none());
+        assert!(eng
+            .factor_lookahead_2ply_cubes(&[1, 2], &fvars, 2)
+            .is_none());
         let trivial = Bcp0Engine::from_dimacs_body(4, b"1 2 3 4 0\n-1 -2 -3 -4 0\n");
-        assert!(trivial.factor_lookahead_2ply_cubes(&[], &[1, 2, 3], 2).is_none());
-        assert!(eng_fl.factor_lookahead_2ply_cubes(&[1, 2], &fv, 2).is_none());
+        assert!(trivial
+            .factor_lookahead_2ply_cubes(&[], &[1, 2, 3], 2)
+            .is_none());
+        assert!(eng_fl
+            .factor_lookahead_2ply_cubes(&[1, 2], &fv, 2)
+            .is_none());
         assert!(eng.factor_lookahead_2ply_cubes(&[], &[], 2).is_none());
 
         // 4) Real kt4_d1_f2_r11 branch: opt-in mode labels its splits, Auto stays on v1, the
         //    split partitions the parent, and the refutation tautology passes lrat-check.
         let root = repo_root();
-        let specs_cache = root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
-        let tmp_dir = std::env::temp_dir().join(format!("frontier_orch_fl2_test_{}", std::process::id()));
+        let specs_cache =
+            root.join("runs/2026-12-07-overnight-frontier-campaign/target_specs_cache");
+        let tmp_dir =
+            std::env::temp_dir().join(format!("frontier_orch_fl2_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp_dir);
         fs::create_dir_all(&tmp_dir).unwrap();
         let cache = BaseCnfCache::new(root.clone(), specs_cache, tmp_dir.join("base"));
@@ -2301,17 +2424,35 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         bd.write_leaf_cnf(&cnf_p, &[], &[]).unwrap();
 
         let (c_auto, l_auto, _, _) = orchestrator::select_recube_cubes(
-            &tools, &bd, CuberMode::Auto, 2, &[], 2, &cnf_p, &cubes_p,
+            &tools,
+            &bd,
+            CuberMode::Auto,
+            2,
+            &[],
+            2,
+            &cnf_p,
+            &cubes_p,
         );
         assert_eq!(l_auto, "factor_lookahead", "Auto must keep v1");
         let (c2, l2, fb2, sec2) = orchestrator::select_recube_cubes(
-            &tools, &bd, CuberMode::FactorLookahead2Ply, 2, &[], 2, &cnf_p, &cubes_p,
+            &tools,
+            &bd,
+            CuberMode::FactorLookahead2Ply,
+            2,
+            &[],
+            2,
+            &cnf_p,
+            &cubes_p,
         );
         assert_eq!(l2, "factor_lookahead_2ply");
         assert!(!fb2);
         assert!(c2.len() >= 2 && c2.len() <= 4, "{:?}", c2);
-        let fset: std::collections::HashSet<usize> = bd.primary_factor_vars.iter().copied().collect();
-        assert!(c2.iter().flatten().all(|l| fset.contains(&(l.unsigned_abs() as usize))));
+        let fset: std::collections::HashSet<usize> =
+            bd.primary_factor_vars.iter().copied().collect();
+        assert!(c2
+            .iter()
+            .flatten()
+            .all(|l| fset.contains(&(l.unsigned_abs() as usize))));
         assert_cube_partition(&c2);
 
         assert!(!c_auto.is_empty());
@@ -2319,7 +2460,9 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         let mut parent: Vec<i32> = Vec::new();
         let mut timings = vec![format!("L0={:.2}ms", sec2 * 1000.0)];
         for lvl in 1..=6 {
-            let split = bd.bcp0.factor_lookahead_2ply_cubes(&parent, &bd.primary_factor_vars, 2);
+            let split = bd
+                .bcp0
+                .factor_lookahead_2ply_cubes(&parent, &bd.primary_factor_vars, 2);
             let Some(cs) = split else { break };
             let Some(open) = cs.iter().find(|c| {
                 let mut lits = parent.clone();
@@ -2330,8 +2473,14 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
             };
             parent.extend_from_slice(open);
             let t = Instant::now();
-            let next = bd.bcp0.factor_lookahead_2ply_cubes(&parent, &bd.primary_factor_vars, 2);
-            timings.push(format!("L{}={:.2}ms", lvl, t.elapsed().as_secs_f64() * 1000.0));
+            let next = bd
+                .bcp0
+                .factor_lookahead_2ply_cubes(&parent, &bd.primary_factor_vars, 2);
+            timings.push(format!(
+                "L{}={:.2}ms",
+                lvl,
+                t.elapsed().as_secs_f64() * 1000.0
+            ));
             if let Some(n) = &next {
                 assert_cube_partition(n);
             }
@@ -2362,8 +2511,14 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
             &dummy,
             0,
         );
-        assert_eq!(raw.status, SolveStatus::Unsat, "2-ply refutation tautology must be UNSAT");
-        let ver = verify_and_compress_lrat(&tools, &ref_cnf, &ref_lrat, None, false, 20.0, dl, &dummy, &dummy);
+        assert_eq!(
+            raw.status,
+            SolveStatus::Unsat,
+            "2-ply refutation tautology must be UNSAT"
+        );
+        let ver = verify_and_compress_lrat(
+            &tools, &ref_cnf, &ref_lrat, None, false, 20.0, dl, &dummy, &dummy,
+        );
         assert!(ver.ok, "2-ply refutation LRAT must pass lrat-check");
 
         let _ = fs::remove_dir_all(&tmp_dir);
@@ -2373,14 +2528,29 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
     fn test_shutdown_cut_verification_requeues_instead_of_failing() {
         use orchestrator::shutdown_stop_label;
         // Explicit stop statuses always re-queue.
-        assert_eq!(shutdown_stop_label("BUDGET_STOP", false).as_deref(), Some("BUDGET_STOP"));
-        assert_eq!(shutdown_stop_label("CANCELLED_SAT", false).as_deref(), Some("CANCELLED_SAT"));
+        assert_eq!(
+            shutdown_stop_label("BUDGET_STOP", false).as_deref(),
+            Some("BUDGET_STOP")
+        );
+        assert_eq!(
+            shutdown_stop_label("CANCELLED_SAT", false).as_deref(),
+            Some("CANCELLED_SAT")
+        );
         // Success is never a stop.
         assert_eq!(shutdown_stop_label("OK", true), None);
         // Run 019 end: drat-trim cut by the budget (timeout/failed inside the grace window)
         // must re-queue the leaf, not mark it VERIFY_FAILED / hard timeout.
-        for st in ["DRAT_TRIM_TIMEOUT", "DRAT_TRIM_FAILED", "LRAT_CHECK_FAILED", "LRAT_CHECK_TIMEOUT"] {
-            assert_eq!(shutdown_stop_label(st, true).as_deref(), Some("BUDGET_STOP"), "{st}");
+        for st in [
+            "DRAT_TRIM_TIMEOUT",
+            "DRAT_TRIM_FAILED",
+            "LRAT_CHECK_FAILED",
+            "LRAT_CHECK_TIMEOUT",
+        ] {
+            assert_eq!(
+                shutdown_stop_label(st, true).as_deref(),
+                Some("BUDGET_STOP"),
+                "{st}"
+            );
             // Before shutdown the same failure is a genuine one (fallback path).
             assert_eq!(shutdown_stop_label(st, false), None, "{st}");
         }
@@ -2410,28 +2580,53 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
 
 #[test]
 fn cli_rejects_bad_budgets_before_opening_campaign() {
-    for (flag,value) in [
-        ("--wall-budget","NaN"),("--status-interval","0"),("--hard-timeout","inf"),
-        ("--adaptive-timeout-max","1e60"),("--adaptive-raw-lrat-max-gb","NaN"),
-        ("--max-lrat-archive-gb","1e-32"),("--max-verify-concurrent","0"),
-        ("--max-cpu-slots","0"),("--workers","0"),("--recube-depth","bad"),
-        ("--explore-cpu-pct","10.1"),("--controller-explore-workers","2"),("--solver","typo"),
-        ("--contraction-tight","typo")
+    for (flag, value) in [
+        ("--wall-budget", "NaN"),
+        ("--status-interval", "0"),
+        ("--hard-timeout", "inf"),
+        ("--adaptive-timeout-max", "1e60"),
+        ("--adaptive-raw-lrat-max-gb", "NaN"),
+        ("--max-lrat-archive-gb", "1e-32"),
+        ("--max-verify-concurrent", "0"),
+        ("--max-cpu-slots", "0"),
+        ("--workers", "0"),
+        ("--recube-depth", "bad"),
+        ("--explore-cpu-pct", "10.1"),
+        ("--controller-explore-workers", "2"),
+        ("--solver", "typo"),
+        ("--contraction-tight", "typo"),
     ] {
-        let parsed = Cli::try_parse_from(["frontier-orch","run",flag,value]);
-        if flag=="--recube-depth" {
+        let parsed = Cli::try_parse_from(["frontier-orch", "run", flag, value]);
+        if flag == "--recube-depth" {
             assert!(RecubeDepthPolicy::parse(value).is_err());
         } else {
-            assert!(parsed.is_err(),"{flag} {value}");
+            assert!(parsed.is_err(), "{flag} {value}");
         }
     }
     for flags in [
-        vec!["--retain-all-lrat","--no-archive-lrat"],
-        vec!["--fresh-controller","--controller-warm-start","old"],
+        vec!["--retain-all-lrat", "--no-archive-lrat"],
+        vec!["--fresh-controller", "--controller-warm-start", "old"],
     ] {
-        assert!(Cli::try_parse_from(["frontier-orch","run"].into_iter().chain(flags)).is_err());
+        assert!(Cli::try_parse_from(["frontier-orch", "run"].into_iter().chain(flags)).is_err());
     }
-    let valid=Cli::try_parse_from(["frontier-orch","run","--max-lrat-archive-gb","0",
-        "--controller-explore-workers","1","--recube-depth","1","--explore-cpu-pct","0"]).unwrap();
-    assert!(matches!(valid.command,Commands::Run{controller_explore_workers:Some(1),..}));
+    let valid = Cli::try_parse_from([
+        "frontier-orch",
+        "run",
+        "--max-lrat-archive-gb",
+        "0",
+        "--controller-explore-workers",
+        "1",
+        "--recube-depth",
+        "1",
+        "--explore-cpu-pct",
+        "0",
+    ])
+    .unwrap();
+    assert!(matches!(
+        valid.command,
+        Commands::Run {
+            controller_explore_workers: Some(1),
+            ..
+        }
+    ));
 }
