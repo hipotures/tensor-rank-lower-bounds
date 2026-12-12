@@ -257,7 +257,9 @@ pub async fn first_ts(pool: &SqlitePool, run: &str, tid: &str) -> Result<Option<
 }
 
 /// Pending leaves per bucket: status-reported where available, otherwise synthesized
-/// from event logs as `C + Σ(n_cubes - 1 per recube) - verified`, with `C` anchored to
+/// from event logs. A split replaces one parent with n children and, when
+/// present, one coverage obligation. Each verification clears one obligation.
+/// The starting count is anchored to
 /// the first status snapshot (0 when the run never wrote `status_history.jsonl`).
 pub async fn pending_series(pool: &SqlitePool, run: &str, tid: &str, b: i64) -> Result<BTreeMap<i64, f64>> {
     let status = status_last_per_bucket(pool, run, tid, b, &[tpath(tid, "pending")]).await?;
@@ -274,10 +276,15 @@ pub async fn pending_series(pool: &SqlitePool, run: &str, tid: &str, b: i64) -> 
     .await?
     .and_then(|(t, v)| v.map(|v| (t, v)));
 
-    let mut deltas: Vec<(i64, f64)> = Vec::new();
-    for (t, n, _, _) in recubes(pool, run, tid).await? {
-        deltas.push((t, (n - 1) as f64));
-    }
+    let mut deltas: Vec<(i64, f64)> = sqlx::query_as(
+        "SELECT ts_epoch, CAST(COALESCE(n_cubes, 0) - 1 +
+            CASE WHEN COALESCE(json_extract(payload_json, '$.ref_tag'), '') != '' THEN 1 ELSE 0 END AS REAL)
+         FROM recubes WHERE run_id = ? AND target_id = ? ORDER BY ts_epoch, id",
+    )
+    .bind(run)
+    .bind(tid)
+    .fetch_all(pool)
+    .await?;
     for (t, ..) in verified(pool, run, tid).await? {
         deltas.push((t, -1.0));
     }
@@ -387,7 +394,16 @@ pub async fn state_pending_by_branch(pool: &SqlitePool, run: &str, tid: &str) ->
 /// `children produced by recubes / completions`. `None` until 20 completions exist.
 pub async fn ebf_fallback(pool: &SqlitePool, run: &str, tid: &str, b: i64, window: usize) -> Result<BTreeMap<i64, f64>> {
     let mut ev: Vec<(i64, f64)> = recubes(pool, run, tid).await?.into_iter().map(|r| (r.0, r.1 as f64)).collect();
-    ev.extend(verified(pool, run, tid).await?.into_iter().map(|v| (v.0, 0.0)));
+    // Coverage proofs are recorded in the verified journal but bypass routing.
+    let ordinary: Vec<i64> = sqlx::query_scalar(
+        "SELECT ts_epoch FROM verified_leaves WHERE run_id = ? AND target_id = ?
+         AND COALESCE(json_extract(payload_json, '$.is_refutation'), 0) = 0 ORDER BY ts_epoch, id",
+    )
+    .bind(run)
+    .bind(tid)
+    .fetch_all(pool)
+    .await?;
+    ev.extend(ordinary.into_iter().map(|t| (t, 0.0)));
     ev.sort_by_key(|e| e.0);
     let mut win: std::collections::VecDeque<f64> = std::collections::VecDeque::with_capacity(window + 1);
     let mut sum = 0.0;

@@ -1,0 +1,50 @@
+{
+  "target": "kg3_f2_r13_m1",
+  "roots": 5,
+  "rows": [
+    {
+      "timestamp_utc": "2026-12-11T20:19:28Z",
+      "verified": 11696,
+      "pending": 8709,
+      "in_flight": 0,
+      "unresolved": 8709,
+      "ebf": 1.5,
+      "splits": 4948,
+      "added_widths": {},
+      "added_ordinary": {},
+      "added_coverage": 0
+    },
+    {
+      "timestamp_utc": "2026-12-12T00:49:36Z",
+      "verified": 19257,
+      "pending": 2844,
+      "in_flight": 20,
+      "unresolved": 2864,
+      "ebf": 0.08,
+      "splits": 5377,
+      "added_widths": {
+        "4": 429
+      },
+      "added_ordinary": {
+        "kg3-tight-v1": 7132
+      },
+      "added_coverage": 429
+    },
+    {
+      "timestamp_utc": "2026-12-12T00:54:37Z",
+      "verified": 19267,
+      "pending": 2842,
+      "in_flight": 20,
+      "unresolved": 2862,
+      "ebf": 0.1,
+      "splits": 5379,
+      "added_widths": {
+        "4": 2
+      },
+      "added_ordinary": {
+        "kg3-tight-v1": 8
+      },
+      "added_coverage": 2
+    }
+  ]
+}

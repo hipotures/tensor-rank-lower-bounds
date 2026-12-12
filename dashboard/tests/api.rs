@@ -406,3 +406,28 @@ async fn cuber_mixed_history_counts_session_and_tree() {
     assert_eq!(d["cuber"], *c);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn fallback_counts_coverage_once_and_excludes_it_from_controller_decisions() {
+    use app::charts::sql::{ebf_fallback, pending_series};
+    use serde_json::json;
+    let dir = tmp_dir("coverage");
+    append(&dir.join("status_history.jsonl"), &json!({
+        "ts": iso(T0), "active_target": TID, "targets": {TID: {"pending": 100}}
+    }));
+    append(&dir.join(format!("recube_trees_{TID}.jsonl")), &json!({
+        "ts": iso(T0+60), "n_cubes": 4, "ref_tag": "coverage"
+    }));
+    let verified = dir.join(format!("verified_{TID}.jsonl"));
+    append(&verified, &json!({"ts": iso(T0+65), "is_refutation": true, "branch_tag": "coverage"}));
+    for j in 0..19 {
+        append(&verified, &json!({"ts": iso(T0+120+j)}));
+    }
+    let st = state_for(&dir, "coverage", None).await;
+    ingest::ingest_run(&st.pool, &st.settings.runs[0]).await.unwrap();
+    let pending = pending_series(&st.pool, "demo", TID, 60).await.unwrap();
+    assert_eq!(pending[&(T0+60)], 103.);
+    assert_eq!(pending[&(T0+120)], 84.);
+    let ebf = ebf_fallback(&st.pool, "demo", TID, 60, 200).await.unwrap();
+    assert_eq!(ebf[&(T0+120)], 4. / 20.);
+}
