@@ -265,6 +265,16 @@ struct Stream {
     previous: Option<(f64, f64)>,
 }
 
+fn target_measurement_status(campaign: &Value, target: &Value) -> &'static str {
+    match (target.as_str(), campaign.as_str()) {
+        (Some("SAT" | "UNSAT_LRAT"), _) => "completed",
+        (_, Some("COMPLETED")) => "completed",
+        (_, Some("UNRESOLVED")) => "failed",
+        (Some("ACTIVE"), Some("RUNNING" | "DISK_LOW")) => "running",
+        _ => "interrupted",
+    }
+}
+
 impl Stream {
     fn open(run: &Path, root: &Path, target: &str) -> io::Result<Self> {
         if target.is_empty()
@@ -325,12 +335,7 @@ impl Stream {
         {
             validate_row(dataset, values)?;
         }
-        let status = match p["state"].as_str() {
-            Some("RUNNING" | "DISK_LOW") => "running",
-            Some("COMPLETED") => "completed",
-            Some("UNRESOLVED") => "failed",
-            _ => "interrupted",
-        };
+        let status = target_measurement_status(&p["state"], &t["status"]);
         let mid = uuid()?;
         let doc = json!({"protocol_version":1,"experiment_id":self.def["experiment_id"],"measurement_id":mid,
             "definition_version":1,"observed_at":p["ts"],"status":status,"datasets":{"progress":[row],"checkpoint":[state]}});
@@ -374,6 +379,24 @@ fn validate_row(dataset: &Value, row: &Value) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finished_targets_stay_completed_while_campaign_runs() {
+        for verdict in ["SAT", "UNSAT_LRAT"] {
+            assert_eq!(
+                target_measurement_status(&json!("RUNNING"), &json!(verdict)),
+                "completed"
+            );
+        }
+        assert_eq!(
+            target_measurement_status(&json!("RUNNING"), &json!("ACTIVE")),
+            "running"
+        );
+        assert_eq!(
+            target_measurement_status(&json!("STOPPED"), &json!("ACTIVE")),
+            "interrupted"
+        );
+    }
 
     #[test]
     fn immutable_resume_and_interval_gain() {
