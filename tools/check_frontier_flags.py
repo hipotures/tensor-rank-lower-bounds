@@ -45,7 +45,24 @@ def read(p):
     return json.loads(p.read_text())
 
 
-def cut(source):
+STRESS = {
+    'default':[],
+    'adaptive_binary':['--adaptive-binary-recube'],
+    'adaptive_timeout':['--adaptive-timeout-max','2'],
+    'proof_5.4':['--adaptive-raw-lrat-max-gb','5.4'],
+    'proof_7.2':['--adaptive-raw-lrat-max-gb','7.2'],
+}
+
+
+TIGHT = {
+    'legacy_auto':COMBINATIONS['resume023'],
+    'legacy_adaptive_binary':[*COMBINATIONS['resume023'],'--adaptive-binary-recube'],
+    'legacy_fixed_binary':[*COMBINATIONS['resume023'],'--recube-depth','1'],
+    'legacy_adaptive_timeout':[*COMBINATIONS['resume023'],'--adaptive-timeout-max','2'],
+}
+
+
+def cut(source, stress=False, tight=False):
     rng = random.Random(20261212)
     target=read(source/'state.json')['targets'][TARGET]
     verified=load_jsonl_map(source/f'verified_{TARGET}.jsonl','branch_tag')
@@ -53,13 +70,18 @@ def cut(source):
     audit,nodes=audit_tree(TARGET,target['n_base_branches'],verified,edges,target)
     assert audit['passed']
     rows=[]
-    for lo,hi,n in [(0,1,84),(1,3,16),(15,1000,16)]:
-        group=[k for k,r in verified.items() if not r['is_refutation'] and r['rec_level']==5 and
-               not r.get('cnf_encoding') and lo<=r['cpu_sec']<hi]
+    level = 8 if tight else 5
+    encoding = 'kg3-tight-v1' if tight else None
+    groups = [(0,1,72),(1,3,24),(15,1000,64)] if stress else [(0,1,84),(1,3,16),(15,1000,16)]
+    for lo,hi,n in groups:
+        group=[k for k,r in verified.items() if not r['is_refutation'] and r['rec_level']==level and
+               r.get('cnf_encoding')==encoding and lo<=r['cpu_sec']<hi]
         for tag in rng.sample(group,n):
             bid,units,_,_,minimal=nodes[tag]
-            rows.append(dict(target_id=TARGET,branch_id=bid,branch_tag=tag,rec_level=5,
+            rows.append(dict(target_id=TARGET,branch_id=bid,branch_tag=tag,rec_level=level,
                              cube_lits=units,assume_minimal=minimal))
+    if stress:
+        rng.shuffle(rows)
     return rows
 
 
@@ -69,7 +91,8 @@ def job(a,tmp,label,extra,starts):
     source=read(a.source/'state.json')
     target=source['targets'][TARGET]
     # The untouched hard sentinel prevents a partial tree from qualifying for UNSAT.
-    sentinel=target['pending_specs'][0]
+    tags={x['branch_tag'] for x in starts}
+    sentinel=next(x for x in target['pending_specs'] if x['branch_tag'] not in tags)
     target.update(total_cpu_sec=0.,total_conflicts=0,recubed_count=0,new_verified_count=0,
                   lrat_zst_bytes=0,verified_tags=[],pending_specs=starts,hard_timeout_specs=[sentinel],
                   hard_timeout_count=1)
@@ -82,10 +105,12 @@ def job(a,tmp,label,extra,starts):
           '--workers','16','--max-cpu-slots','16','--max-verify-concurrent','8',
           '--controller-tier2-min-leaves','50','--controller-refit-every-leaves','30',
           '--controller-explore-workers','1','--controller-log-decisions',
-          '--max-rec-level','6','--hard-timeout','1','--wall-budget','150',
+          '--max-rec-level',str(starts[0]['rec_level']+1),'--hard-timeout','1','--wall-budget','150',
           '--max-raw-lrat-gb','0.12','--status-interval','1']
     if '--controller' not in extra:
         args+=['--controller','active']
+    if a.stress:
+        args[args.index('--max-raw-lrat-gb')+1]='3.6'
     with (tmp/'log').open('w+') as log:
         begin=time.monotonic()
         proc=subprocess.Popen([*args,*extra],stdout=log,stderr=subprocess.STDOUT)
@@ -123,6 +148,8 @@ def job(a,tmp,label,extra,starts):
     outcomes=[r for r in events if r['event']=='exploit_outcome']
     trials=[r for r in events if r['event']=='explore_outcome']
     caps=Counter(re.findall(r'\[PROOF_CAP\] \S+ bytes=(\d+)',stdout))
+    if label.startswith("proof_"):
+        assert int(float(extra[-1])*2**30) in set(map(int,caps))
     if label=='adaptive_proof':
         assert any(int(x)>int(.12*2**30) for x in caps)
     if label=='fresh':
@@ -142,6 +169,8 @@ def job(a,tmp,label,extra,starts):
                 explore=sum(r['total_cpu_sec'] for r in trials),explore_count=len(trials),
                 arms=Counter(r['arm_id'] for r in outcomes),outcomes=Counter(r['status'] for r in outcomes),
                 timeouts=Counter(r.get('timeout_sec') for r in outcomes),caps=caps,
+                dispatch_depths=Counter(re.findall(r'\[DECIDE\].*? depth=(\d+)',stdout)),
+                dispatch_budgets_rounded=Counter(re.findall(r'\[DECIDE\].*? timeout=([0-9.]+)s',stdout)),
                 widths=Counter(e['n_cubes'] for e in edges.values()),
                 reasons=Counter(e['reason'] for e in edges.values()),
                 coverage=sum(e['ref_tag'] in ver for e in edges.values()),
@@ -150,7 +179,7 @@ def job(a,tmp,label,extra,starts):
                             if label in ('horizon','shadow') and (run/'controller_refits.jsonl').exists() else None,
                 full_mask=''.join('1' if ok else '0' for _,ok in progress),
                 direct_hashes={k:r['raw_lrat_sha256'] for k,r in ver.items()
-                               if r['rec_level']==5 and not r['is_refutation']} if label in ('default','original') else None)
+                               if r['rec_level']==starts[0]['rec_level'] and not r['is_refutation']} if label in ('default','original') else None)
 
 
 if __name__=='__main__':
@@ -158,14 +187,23 @@ if __name__=='__main__':
     for key in ['binary','original','source','specs','out']:
         p.add_argument('--'+key,type=Path,required=True)
     p.add_argument('--only',action='append')
-    p.add_argument('--combinations',action='store_true')
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument('--combinations',action='store_true')
+    modes.add_argument('--stress',action='store_true',help='Harder KG3 cut, production raw caps')
+    modes.add_argument('--tight-stress',action='store_true',help='Harder depth-eight cut under legacy KG3')
     a=p.parse_args()
-    starts=cut(a.source)
+    a.stress = a.stress or a.tight_stress
+    starts=cut(a.source,a.stress,a.tight_stress)
     result=dict(binary=sha256_file(a.binary),original_binary=sha256_file(a.original),
                 source=sha256_file(a.source/'state.json'),starts=[s['branch_tag'] for s in starts],rows=[])
     if a.out.exists():
         p.error('Choose an unused output path')
-    for label,flags in (COMBINATIONS if a.combinations else CASES).items():
+    cases=TIGHT if a.tight_stress else STRESS if a.stress else COMBINATIONS if a.combinations else CASES
+    if a.only and not set(a.only).issubset(cases):
+        p.error('Unknown case for selected panel')
+    for label,flags in cases.items():
+        if subprocess.run(['pgrep','-x','frontier-orch'],capture_output=True).returncode==0:
+            raise SystemExit('Another orchestrator is active')
         if a.only and label not in a.only:
             continue
         with tempfile.TemporaryDirectory(dir=ROOT/'work') as d:
