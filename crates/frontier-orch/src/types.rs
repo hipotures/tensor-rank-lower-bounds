@@ -216,6 +216,8 @@ fn default_version() -> u32 {
 pub struct VerifiedRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cnf_encoding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assume_minimal: Option<bool>,
     pub branch_tag: String,
     pub branch_id: usize,
     #[serde(default)]

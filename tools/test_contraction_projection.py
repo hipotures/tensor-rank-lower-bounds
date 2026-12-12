@@ -105,6 +105,20 @@ class ProjectionTests(unittest.TestCase):
             self.assertTrue(satisfiable(cnf.clauses, values + [truth]))
             self.assertFalse(satisfiable(cnf.clauses, values + [-truth]))
 
+    def test_replay_minimality(self):
+        from verify_target_closure import audit_tree
+        root = "test_b000"
+        edge = dict(child_tags=["a", "b"], n_cubes=2, ref_tag="ref", cubes=[[1], [-1]])
+        records = {k: dict(raw_lrat_sha256="a"*64, lrat_verified=True)
+                   for k in ("ref", "a", "b")}
+        records["b"]["assume_minimal"] = True
+        report, nodes = audit_tree("test", 1, records, {root: edge}, {}, default_minimal=False)
+        self.assertTrue(report["passed"])
+        self.assertEqual([nodes[k][-1] for k in ("a", "b", "ref")], [False, True, False])
+        records["ref"]["assume_minimal"] = False
+        _, nodes = audit_tree("test", 1, records, {root: edge}, {})
+        self.assertFalse(nodes["ref"][-1])
+
     def test_published_witness(self):
         path = next(ROOT.glob('runs/*phase-b1*/results/data/witnesses/kk3_f2_r8.json'))
         data = json.loads(path.read_text())

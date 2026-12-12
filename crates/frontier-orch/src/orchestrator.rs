@@ -929,6 +929,7 @@ fn execute_recube_inline(
             ref_cpu += ver.lrat_check_sec + ver.zstd_sec;
             ref_verified = Some(VerifiedRecord {
                 cnf_encoding: None,
+                assume_minimal: Some(job.spec.assume_minimal),
                 branch_tag: ref_tag.clone(),
                 branch_id: job.spec.branch_id,
                 is_refutation: true,
@@ -2692,6 +2693,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             archive_bytes_est += lrat_zst_bytes;
                             session_solved += 1;
                             let rec = VerifiedRecord {
+                                assume_minimal: Some(spec.assume_minimal),
                                 cnf_encoding: leaf_encoding(&spec, q, cfg.kg3_tight, cfg.contraction_tight, cfg.contraction_profile_auto)
                                     .map(str::to_string),
                                 branch_tag: spec.branch_tag.clone(),

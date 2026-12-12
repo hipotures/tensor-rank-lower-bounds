@@ -333,6 +333,7 @@ def audit_tree(
     edges: Dict[str, Dict[str, Any]],
     st: Dict[str, Any],
     start_specs: Optional[List[Dict[str, Any]]] = None,
+    default_minimal: bool = True,
 ) -> Tuple[Dict[str, Any], Dict[str, NodeLits]]:
     imported = {norm_tag(t) for t in st.get("verified_tags", []) if ":" in t} - set(ver)
     unver = {x["branch_tag"]: (x, "pending") for x in st.get("pending_specs", [])}
@@ -362,7 +363,7 @@ def audit_tree(
     roots: List[Tuple[str, NodeLits, int]] = []
     if start_specs is None:
         for b in range(n_base):
-            roots.append((f"{target_id}_b{b:03d}", (b, [], False, [], True), 0))
+            roots.append((f"{target_id}_b{b:03d}", (b, [], False, [], default_minimal), 0))
     else:
         for it in start_specs:
             roots.append((
@@ -411,7 +412,8 @@ def audit_tree(
             if len(widths) > 1:
                 mixed_width_edges += 1
             rtag = ed["ref_tag"]
-            node_lits[rtag] = (bid, list(plits), True, [list(c) for c in cubes], am)
+            ref_am = bool(ver.get(rtag, {}).get("assume_minimal", am))
+            node_lits[rtag] = (bid, list(plits), True, [list(c) for c in cubes], ref_am)
             if rtag in ver:
                 check_record(rtag)
             elif rtag in imported:
@@ -561,7 +563,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.start_specs:
         ck = json.loads(args.start_specs.read_text(encoding="utf-8"))["targets"][args.start_key or tid]
         start_specs = list(ck["hard_timeout_specs"]) + list(ck["pending_specs"])
-    tree, node_lits = audit_tree(tid, len(ctx.branch_specs), ver, edges, st, start_specs)
+    tree, node_lits = audit_tree(tid, len(ctx.branch_specs), ver, edges, st, start_specs,
+                                 ctx.default_assume_minimal)
     closed = (st["status"] == "UNSAT_LRAT" and not st["pending_specs"] and not st["hard_timeout_specs"]
               and tree["pending"] == 0 and tree["hard_timeouts"] == 0)
     tree.update({
