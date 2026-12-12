@@ -693,6 +693,13 @@ impl TargetControllerState {
             })
     }
 
+    fn record_branching(&mut self, recubed: bool, children: usize) {
+        if self.recent_recube_flags.len() >= 200 {
+            self.recent_recube_flags.pop_front();
+        }
+        self.recent_recube_flags.push_back((recubed, children));
+    }
+
     fn effective_branching_factor(&self) -> f64 {
         if self.recent_recube_flags.len() < 20 {
             return 1.5;
@@ -1475,6 +1482,18 @@ impl AdaptiveController {
             let ts = self.ensure_target(&tid, q);
             let anchor_id = ts.anchor_id();
 
+            // Resume the recent growth window from this run only. The merge
+            // excludes coverage records and initial partitions without a reason.
+            // Legacy timestamps have second precision, so boundary ties are approximate.
+            if preserve_existing_counts && ts.recent_recube_flags.is_empty() {
+                for (_, item) in &merged[merged.len().saturating_sub(200)..] {
+                    match item {
+                        WarmItem::Ver(_) => ts.record_branching(false, 0),
+                        WarmItem::Rec(e) => ts.record_branching(true, e.child_tags.len()),
+                    }
+                }
+            }
+
             // Rehydrate parent_info (and cuber provenance) for pending children from recube_trees
             for e in &edge_rows {
                 let reason = e.reason.as_deref().unwrap_or("");
@@ -2246,11 +2265,7 @@ impl AdaptiveController {
             } else if outcome.status == "UNSAT" {
                 ts.avg_child_cpu = 0.96 * ts.avg_child_cpu + 0.04 * measured_cpu;
             }
-            if ts.recent_recube_flags.len() >= 200 {
-                ts.recent_recube_flags.pop_front();
-            }
-            ts.recent_recube_flags
-                .push_back((outcome.recubed, outcome.n_children_spawned));
+            ts.record_branching(outcome.recubed, outcome.n_children_spawned);
 
             let ptag = ts
                 .parent_info

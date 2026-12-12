@@ -1861,6 +1861,8 @@ mod tests {
         let t = &tel["targets"]["kg3_f2_r12"];
         assert_eq!(t["tier"], 2);
         assert!(t["refit_count"].as_u64().unwrap() >= 1);
+        // No split log in this fixture. A cold window would report 1.5.
+        assert_eq!(t["effective_branching_factor"], 0.0);
         // Must NOT double-count exploit_leaves_done (was 180, rehydrated <= 160 -> stays 180)
         assert_eq!(t["exploit_leaves_done"], 180);
 
