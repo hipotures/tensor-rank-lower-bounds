@@ -167,13 +167,42 @@ fn kill_proc_group_wait4(child: &mut Child) -> f64 {
 }
 
 pub fn spawn_in_new_session(cmd: &mut Command) -> std::io::Result<Child> {
+    #[cfg(target_os = "linux")]
+    let parent = std::process::id() as libc::pid_t;
     unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
+        cmd.pre_exec(move || {
+            // Detached solver groups must not keep writing after a fatal
+            // worker error or SIGKILL. Check the fork-to-prctl race too.
+            #[cfg(target_os = "linux")]
+            {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != parent {
+                    return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                }
+            }
+            if libc::setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
             Ok(())
         });
     }
     cmd.spawn()
+}
+
+#[test]
+fn cap_applies_even_after_process_exit() {
+    let dir = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
+    let proof = dir.0.join("buffered");
+    fs::write(&proof, b"abc").unwrap();
+    let no = AtomicBool::new(false);
+    for cap in [0,2,3] {
+        let mut child = spawn_in_new_session(&mut Command::new("true")).unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+        let (stop, _, _) = monitor_child_rusage(&mut child, 5., Instant::now()+Duration::from_secs(5), &no,&no,Some(&proof),cap);
+        assert_eq!(stop.is_some(), cap == 2);
+    }
 }
 
 /// Monitor child process via `wait4(..., WNOHANG, &mut rusage)` to capture exact kernel
@@ -193,7 +222,10 @@ pub fn monitor_child_rusage(
     let hard_limit = Duration::from_secs_f64((timeout_sec + 10.0).max(2.0));
     loop {
         if let Some((code_opt, ru_cpu)) = try_wait4_rusage(pid) {
-            return (None, code_opt, ru_cpu);
+            // The final buffered write may have crossed the cap between polls.
+            let over = max_proof_bytes > 0 && proof_path.and_then(|p| p.metadata().ok())
+                .is_some_and(|md| md.len() > max_proof_bytes);
+            return (over.then_some(SolveStatus::ProofSizeCap), code_opt, ru_cpu);
         }
         if cancel_flag.load(Ordering::Relaxed) {
             let ru_cpu = kill_proc_group_wait4(child);
