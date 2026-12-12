@@ -64,7 +64,7 @@ fn visit(
     } else {
         Progress::default()
     };
-    active.remove(tag);
+    // This set spans all roots. A second visit is a cycle or shared credit.
     Ok(result)
 }
 
@@ -110,6 +110,10 @@ pub fn summarize(run_dir: &Path, target: &TargetState) -> Value {
             "conflicting_parents":invalid.len()});
     }
     let verified: HashSet<&str> = target.verified_tags.iter().map(String::as_str).collect();
+    if verified.len() != target.verified_tags.len() {
+        return json!({"available":false,"reason":"duplicate_verified"});
+    }
+    let mut reached=HashSet::new();
     let mut closed = 0usize;
     let mut total_weight = 0.0;
     for bid in 0..target.n_base_branches {
@@ -117,12 +121,15 @@ pub fn summarize(run_dir: &Path, target: &TargetState) -> Value {
         if children.contains(&root) {
             return json!({"available":false,"reason":"root_reused"});
         }
-        let progress = match visit(&root, &edges, &verified, &mut HashSet::new(), 0) {
+        let progress = match visit(&root, &edges, &verified, &mut reached, 0) {
             Ok(p) => p,
             Err(reason) => return json!({"available":false,"reason":reason}),
         };
         closed += usize::from(progress.closed);
         total_weight += progress.weight;
+    }
+    if edges.keys().any(|tag| !reached.contains(tag)) {
+        return json!({"available":false,"reason":"unreachable_split"});
     }
     let cpu_h = target.total_cpu_sec / 3600.0;
     let imported = target.imported_verified_count > 0 || target.imported_from.is_some();
@@ -228,7 +235,31 @@ mod tests {
             write(&item);
             assert_eq!(measure(&target)["available"], false);
         }
+        let detached = json!({"parent_tag":"orphan","ref_tag":"r1","rec_level":0,"branch_id":0,
+            "child_tags":["left","right"],"n_cubes":2,"cubes":[[1],[-1]]});
+        write(&detached);
+        assert_eq!(measure(&target)["available"], false);
+        crate::types::append_jsonl(&log, &json!({"parent_tag":"left","ref_tag":"r2",
+            "rec_level":1,"branch_id":0,"child_tags":["orphan","z"],"n_cubes":2,"cubes":[[1],[-1]]})).unwrap();
+        assert_eq!(measure(&target)["available"], false);
         fs::write(log, "not json").unwrap();
         assert!(measure(&target)["closed_fraction"].is_null());
     }
+}
+
+#[test]
+#[ignore = "requires a private run copy"]
+fn measure_snapshot_cost() {
+    use crate::types::CampaignState;
+    let dir = std::path::PathBuf::from(std::env::var("FRONTIER_COPY").unwrap());
+    let state: CampaignState = serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
+    let target=&state.targets[&state.target_order[0]];
+    let mut progress = Value::Null;
+    let start = std::time::Instant::now();
+    for _ in 0..50 {
+        progress = summarize(&dir, target);
+        assert_eq!(progress["available"],true);
+    }
+    let ms = start.elapsed().as_secs_f64()*20.;
+    println!("SNAPSHOT {}",json!({"target":target.target_id,"avg_ms":ms,"iterations":50,"summary":progress}));
 }
