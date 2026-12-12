@@ -2401,18 +2401,14 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             let mut next_job: Option<(String, u32, usize, LeafSpec)> = None;
             for tid in &cfg.targets {
                 if !state.targets.contains_key(tid) {
-                    if let Ok(tm) = init_target_via_python(
-                        &cfg.repo_root,
-                        tid,
-                        &cfg.specs_cache_dir,
-                        &cfg.run_dir,
-                        &cfg.tmp_dir,
-                    ) {
-                        let vset: HashSet<String> = tm.verified_tags.iter().cloned().collect();
-                        verified_sets.insert(tid.clone(), vset);
-                        cancel_flags.insert(tid.clone(), Arc::new(AtomicBool::new(false)));
-                        state.targets.insert(tid.clone(), tm);
-                    }
+                    let mut tm = init_target_via_python(
+                        &cfg.repo_root, tid, &cfg.specs_cache_dir, &cfg.run_dir, &cfg.tmp_dir,
+                    )?;
+                    let vset = crate::recovery::reconcile(&cfg.run_dir, &mut tm)?;
+                    sort_pending_specs(&mut tm.pending_specs);
+                    verified_sets.insert(tid.clone(), vset);
+                    cancel_flags.insert(tid.clone(), Arc::new(AtomicBool::new(false)));
+                    state.targets.insert(tid.clone(), tm);
                 }
                 if let Some(tm) = state.targets.get_mut(tid) {
                     if tm.status == "UNSAT_LRAT" || tm.status == "SAT" {
@@ -2560,7 +2556,10 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                         }
                     }
                 }
-                campaign_state = "COMPLETED".to_string();
+                campaign_state = if cfg.targets.iter().any(|id| state.targets.get(id)
+                    .is_some_and(|t| t.status != "SAT" && !t.hard_timeout_specs.is_empty())) {
+                    "UNRESOLVED"
+                } else { "COMPLETED" }.to_string();
                 break;
             }
         }
@@ -3161,4 +3160,33 @@ fn exploration_uses_only_this_session_and_one_overshoot() {
     assert!(exploration_allowed(Some(2.), 51., 1., 0));
     assert!(!exploration_allowed(Some(2.), 51., 1., 1));
     assert!(!exploration_allowed(Some(0.), 500., 0., 0));
+}
+
+#[test]
+fn sibling_scan_is_stable_and_respects_priority() {
+    let leaf = |family: &str| -> LeafSpec {
+        serde_json::from_value(json!({"branch_tag":format!("{family}_R1_c000"),
+            "branch_id":0,"target_id":"t","rec_level":1})).unwrap()
+    };
+    let a=leaf("a");
+    let b=leaf("b");
+    let active=HashMap::from([(1,a.clone())]);
+    assert_eq!(sibling_queue_index(&[a.clone(),b.clone()],&active),1);
+    let mut list=vec![a.clone();256];
+    list.push(b.clone());
+    assert_eq!(sibling_queue_index(&list,&active),0);
+    let mut deeper=b.clone();
+    deeper.rec_level=2;
+    assert_eq!(sibling_queue_index(&[a.clone(),deeper],&active),0);
+    let mut coverage=a.clone();
+    coverage.is_refutation=true;
+    assert_eq!(sibling_queue_index(&[coverage,b.clone()],&active),0);
+    // Finite work drains even if the same family remains in flight.
+    let mut queue=vec![a.clone(),b.clone(),a,b];
+    let mut seen=vec![];
+    while !queue.is_empty() {
+        seen.push(queue.remove(sibling_queue_index(&queue,&active)).branch_tag);
+    }
+    assert_eq!(seen.len(),4);
+    assert!(seen[3].starts_with("a_"));
 }
