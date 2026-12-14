@@ -713,6 +713,18 @@ impl TargetControllerState {
         tot_children as f64 / self.recent_recube_flags.len() as f64
     }
 
+    fn recent_recube_rate(&self) -> f64 {
+        if self.recent_recube_flags.len() < 20 {
+            return 0.0;
+        }
+        let recubed = self
+            .recent_recube_flags
+            .iter()
+            .filter(|(r, _)| *r)
+            .count();
+        recubed as f64 / self.recent_recube_flags.len() as f64
+    }
+
     fn horizon_choice(&self, incumbent: ArmConfig, expected: f64, features: &[f64]) -> ArmConfig {
         if self.q == 2 && incumbent.solver == SolverKind::Cadical {
             return incumbent;
@@ -1901,6 +1913,7 @@ impl AdaptiveController {
         let total_timeouts = ts.total_timeouts;
         let recent_recube_count = ts.recent_recube_flags.len();
         let ebf = ts.effective_branching_factor();
+        let recube_rate = ts.recent_recube_rate();
         let kissat_fallback = best_kissat_arm.or_else(|| {
             ts.active_arms()
                 .into_iter()
@@ -1912,6 +1925,7 @@ impl AdaptiveController {
         let growth = Growth {
             samples: recent_recube_count,
             ebf,
+            recube_rate,
             level: spec.rec_level,
         };
         let calibrated = ts.recube_validated && tail_calibrated;
@@ -2904,6 +2918,18 @@ mod hold_and_shadow_tests {
         ctl.adaptive_binary_recube = true;
         assert_eq!(decide(&mut ctl, 200).recube_depth, 1);
         assert_ne!(decide(&mut ctl, 63).recube_depth, 1);
+        // Binary splits at 45% recube rate yield EBF = 0.90 (< 1.0), but must
+        // stay binary so switching back to 4-way does not bounce EBF to 1.80.
+        ctl.ensure_target("test_f2", 2).recent_recube_flags =
+            (0..20).map(|i| (i < 9, 2)).collect();
+        assert_eq!(decide(&mut ctl, 200).recube_depth, 1);
+        // At 20% recube rate (4-way EBF = 0.80 < 1.0), 4-way splits resume on a
+        // modest queue, but stay binary when the backlog is large (>= 512).
+        ctl.ensure_target("test_f2", 2).recent_recube_flags =
+            (0..20).map(|i| (i < 4, 2)).collect();
+        assert_eq!(decide(&mut ctl, 200).recube_depth, 2);
+        assert_eq!(decide(&mut ctl, 512).recube_depth, 1);
+        growing(&mut ctl, 8);
         ctl.adaptive_binary_recube = false;
         ctl.adaptive_timeout_max = Some(920.);
         assert_eq!(decide(&mut ctl, 200).timeout_sec, 920.);
@@ -3141,6 +3167,7 @@ fn separate_pipeline_and_expected_children() {
 struct Growth {
     samples: usize,
     ebf: f64,
+    recube_rate: f64,
     level: usize,
 }
 impl Growth {
@@ -3148,7 +3175,20 @@ impl Growth {
         self.samples >= 20 && self.level >= 3 && self.ebf >= 1.0 && self.ebf.is_finite()
     }
     fn binary(self, policy: RecubeDepthPolicy, pending: usize) -> bool {
-        policy == RecubeDepthPolicy::Auto && pending >= 64 && self.eligible()
+        if policy != RecubeDepthPolicy::Auto || self.level < 3 {
+            return false;
+        }
+        // Under a large backlog, stay on binary splits so a temporary easy
+        // patch cannot trigger 4-way splits from the lagging 200-leaf window.
+        if pending >= 512 {
+            return true;
+        }
+        // Otherwise stay on binary splits whenever switching back to four-way
+        // splits would push the branching factor back to >= 1.0 (recube_rate >= 0.25).
+        let quad_would_grow = self.samples >= 20
+            && self.recube_rate.is_finite()
+            && 4.0 * self.recube_rate >= 1.0;
+        pending >= 64 && (self.eligible() || quad_would_grow)
     }
     fn extension(self, base: f64, max: Option<f64>, calibrated: bool, p: f64) -> Option<f64> {
         let cap = max.filter(|v| v.is_finite() && *v > base)?;
@@ -3167,8 +3207,9 @@ impl Growth {
 fn calibrated_extension_and_depth_gates() {
     let g = Growth {
         samples: 20,
-        level: 3,
         ebf: 1.5,
+        recube_rate: 0.375,
+        level: 3,
     };
     let ext = |g: Growth, p| g.extension(460., Some(920.), true, p);
     assert_eq!(ext(g, 0.55), Some(690.));
@@ -3181,10 +3222,33 @@ fn calibrated_extension_and_depth_gates() {
     assert!(g.binary(RecubeDepthPolicy::Auto, 64));
     assert!(!g.binary(RecubeDepthPolicy::Fixed(2), 64));
     assert!(!g.binary(RecubeDepthPolicy::Auto, 63));
+    // Under binary splits with 45% recube rate, EBF is 0.90 (< 1.0), so
+    // extensions stop, but binary splitting must stay active because 4-way
+    // splits would jump EBF to 1.80.
+    let binary_shrinking = Growth {
+        ebf: 0.90,
+        recube_rate: 0.45,
+        ..g
+    };
+    assert_eq!(ext(binary_shrinking, 0.9), None);
+    assert!(binary_shrinking.binary(RecubeDepthPolicy::Auto, 100));
+    let low_rate = Growth {
+        ebf: 0.40,
+        recube_rate: 0.20,
+        ..g
+    };
+    assert!(!low_rate.binary(RecubeDepthPolicy::Auto, 511));
+    assert!(low_rate.binary(RecubeDepthPolicy::Auto, 512));
+    assert!(!low_rate.binary(RecubeDepthPolicy::Fixed(2), 512));
+    assert!(!Growth { level: 2, ..low_rate }.binary(RecubeDepthPolicy::Auto, 512));
     for v in [
         Growth { samples: 19, ..g },
         Growth { level: 2, ..g },
-        Growth { ebf: 0.99, ..g },
+        Growth {
+            ebf: 0.99,
+            recube_rate: 0.24,
+            ..g
+        },
     ] {
         assert_eq!(ext(v, 0.9), None);
         assert!(!v.binary(RecubeDepthPolicy::Auto, 100));

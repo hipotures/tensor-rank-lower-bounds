@@ -373,6 +373,25 @@ pub fn add_flat_status_fields(payload: &mut Value) {
     }
 }
 
+// Fields 14..17 of /proc/PID/stat are user, system and waited-for child
+// ticks. A live child moves into its parent's counters when wait() reaps it.
+fn process_ticks(stat: &str) -> Option<(u64, u64)> {
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+    let mut next = || fields.next()?.parse::<u64>().ok();
+    Some((next()? + next()?, next()? + next()?))
+}
+
+fn reaped_ticks() -> Option<u64> {
+    process_ticks(&fs::read_to_string("/proc/self/stat").ok()?).map(|(_, ticks)| ticks)
+}
+
+#[test]
+fn process_ticks_handles_parentheses_and_missing_fields() {
+    let stat = "12 (a ) b) S 1 2 3 4 5 6 7 8 9 10 101 102 201 202 99";
+    assert_eq!(process_ticks(stat), Some((203, 403)));
+    assert_eq!(process_ticks("12 (short) S 1"), None);
+}
+
 /// Sample lightweight Linux `/proc` host telemetry (load average, host RAM,
 /// and RSS of the orchestrator + all descendant solver/verify subprocesses).
 pub fn sample_host_metrics() -> Value {
@@ -415,6 +434,8 @@ pub fn sample_host_metrics() -> Value {
 
     // Walk /proc/<pid>/stat once to compute orchestrator RSS and descendant process-tree RSS
     let self_pid = std::process::id();
+    let reaped = reaped_ticks();
+    let mut cpu_by_pid = HashMap::new();
     let page_bytes = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     let mut rss_by_pid: HashMap<u32, u64> = HashMap::new();
@@ -436,6 +457,9 @@ pub fn sample_host_metrics() -> Value {
             if parts.len() > 21 {
                 if let Ok(ppid) = parts[1].parse::<u32>() {
                     children.entry(ppid).or_default().push(pid);
+                    if let Some((own, waited)) = process_ticks(&stat) {
+                        cpu_by_pid.insert(pid, own + waited);
+                    }
                 }
                 if let Ok(rss_pages) = parts[21].parse::<i64>() {
                     if rss_pages > 0 {
@@ -464,6 +488,15 @@ pub fn sample_host_metrics() -> Value {
         }
     }
 
+    // Discard a sample that raced with wait() instead of counting a job twice.
+    let worker_ticks = reaped.filter(|_| reaped == reaped_ticks()).map(|ticks| {
+        ticks
+            + seen
+                .iter()
+                .filter(|&&pid| pid != self_pid)
+                .filter_map(|pid| cpu_by_pid.get(pid))
+                .sum::<u64>()
+    });
     let bytes_to_mb = |b: u64| ((b as f64 / (1024.0 * 1024.0)) * 100.0).round() / 100.0;
     json!({
         "load_1m": (load_1m * 100.0).round() / 100.0,
@@ -475,6 +508,7 @@ pub fn sample_host_metrics() -> Value {
         "orch_rss_mb": bytes_to_mb(orch_rss_bytes),
         "tree_rss_mb": bytes_to_mb(tree_rss_bytes),
         "tree_procs": tree_procs,
+        "worker_ticks": worker_ticks,
     })
 }
 
@@ -2223,6 +2257,8 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         free_gb(&cfg.lrat_dir),
         cfg.max_raw_lrat_gb
     );
+    let initial_ticks = reaped_ticks();
+    let ticks_per_sec = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     let t_start = Instant::now();
     let deadline = t_start + Duration::from_secs_f64(cfg.wall_budget_sec);
     let global_stop = Arc::new(AtomicBool::new(false));
@@ -2286,6 +2322,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
     let mut in_flight_explore: HashSet<u64> = HashSet::new();
     let mut session_cpu = 0.0f64;
     let mut session_solved = 0u64;
+    let mut session_leaves = 0u64;
     let mut session_conflicts = 0u64;
     let mut session_fallbacks = 0u64;
     let initial_explore_cpu = controller.total_explore_cpu_sec;
@@ -2341,6 +2378,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                         controller: &AdaptiveController,
                         session_cpu: f64,
                         session_solved: u64,
+                        session_leaves: u64,
                         session_conflicts: u64,
                         session_fallbacks: u64,
                         archive_bytes_est: u64,
@@ -2390,6 +2428,14 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         }
         let (cuber_factor_tot, cuber_factor2_tot, cuber_march_tot) = controller.cuber_totals();
         let ts_now = utc_now_iso();
+        let host = sample_host_metrics();
+        let worker_cpu = host["worker_ticks"]
+            .as_u64()
+            .zip(initial_ticks)
+            .filter(|_| ticks_per_sec > 0)
+            .map(|(now, start)| now.saturating_sub(start) as f64 / ticks_per_sec as f64)
+            .unwrap_or(session_cpu);
+        let parallelism = ((worker_cpu / elapsed) * 100.0).round() / 100.0;
         let mut payload = json!({
             "ts": ts_now,
             "timestamp_utc": ts_now,
@@ -2426,11 +2472,14 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             "archive_coverage_only": cfg.archive_coverage_only,
             "max_lrat_archive_gb": cfg.max_lrat_archive_gb,
             "session_solved": session_solved,
+            "session_verified_leaves": session_leaves,
+            "verified_leaves_per_hour": (session_leaves as f64 * 36000.0 / elapsed).round() / 10.0,
             "solved_per_hour": ((session_solved as f64 * 3600.0 / elapsed) * 10.0).round() / 10.0,
             "session_conflicts": session_conflicts,
             "session_cpu_sec": (session_cpu * 10.0).round() / 10.0,
-            "effective_parallelism": ((session_cpu / elapsed) * 100.0).round() / 100.0,
-            "host": sample_host_metrics(),
+            "worker_cpu_sec": (worker_cpu * 10.0).round() / 10.0,
+            "effective_parallelism": parallelism,
+            "host": host,
             "adaptive_controller": controller.telemetry_json(),
             "targets": Value::Object(t_sum),
         });
@@ -2440,6 +2489,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         if let Some(writer) = &telemetry {
             writer.submit(&payload);
         }
+        parallelism
     };
 
     write_status(
@@ -2450,6 +2500,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         &controller,
         session_cpu,
         session_solved,
+        session_leaves,
         session_conflicts,
         session_fallbacks,
         archive_bytes_est,
@@ -2693,6 +2744,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                     &controller,
                     session_cpu,
                     session_solved,
+                    session_leaves,
                     session_conflicts,
                     session_fallbacks,
                     archive_bytes_est,
@@ -2911,6 +2963,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                             tm.lrat_zst_bytes += lrat_zst_bytes;
                             archive_bytes_est += lrat_zst_bytes;
                             session_solved += 1;
+                            session_leaves += 1;
                             let rec = VerifiedRecord {
                                 assume_minimal: Some(spec.assume_minimal),
                                 cnf_encoding: leaf_encoding(
@@ -3285,7 +3338,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 );
                 archive_bytes_est = dir_size_bytes(&cfg.lrat_dir);
             }
-            write_status(
+            let parallelism = write_status(
                 if disk_low { "DISK_LOW" } else { "RUNNING" },
                 &state,
                 &in_flight_exploit,
@@ -3293,6 +3346,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 &controller,
                 session_cpu,
                 session_solved,
+                session_leaves,
                 session_conflicts,
                 session_fallbacks,
                 archive_bytes_est,
@@ -3307,7 +3361,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
                 utc_now_iso(),
                 el,
                 cfg.wall_budget_sec,
-                session_cpu / el,
+                parallelism,
                 cfg.max_cpu_slots,
                 s_tok,
                 v_tok,
@@ -3358,6 +3412,7 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         &controller,
         session_cpu,
         session_solved,
+        session_leaves,
         session_conflicts,
         session_fallbacks,
         archive_bytes_est,

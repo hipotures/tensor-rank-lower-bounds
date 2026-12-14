@@ -8,14 +8,20 @@ case "${1:-}" in
     run=runs/2026-12-10-run022-f2-frontier
     targets=ss3_f2_r11,kg3_f2_r13,kt4_d1_f2_r12
     verify=12
+    hard_timeout=460
+    drat_trim_timeout=600
     encoding=(--contraction-tight symbolic --fresh-controller)
     ;;
   023)
     run=runs/2026-12-10-run023-kg3-kt4
     targets=kg3_f2_r13_m1,kt4_d1_f2_r12_m1
-    # Reserve conversion space for three verifiers to fit 16 jobs on the current volumes.
-    verify=3
-    encoding=(--kg3-tight --adaptive-binary-recube)
+    # Six verification slots share the same 16 CPU tokens with the solvers.
+    verify=6
+    # Give hard KG3 leaves enough budget to beat 50% closure under binary splits
+    # without halving timeouts to 230s.
+    hard_timeout=720
+    drat_trim_timeout=900
+    encoding=(--kg3-tight --adaptive-binary-recube --no-timeout-shortening)
     ;;
   *) echo 'Usage: bash tools/resume_frontier.sh 022|023 [--start]' >&2; exit 2 ;;
 esac
@@ -25,12 +31,32 @@ policy=--archive-coverage-only
 if [[ ${KEEP_ALL_LRAT:-0} == 1 ]]; then policy=--retain-all-lrat; fi
 archive="work/run${1}_lrat"
 witness="work/run${1}_witnesses"
-scratch="/tmp/run${1}_scratch"
 bin=crates/frontier-orch/target/release/frontier-orch
 for f in "$run/state.json" "$run/status.json" "$run/target_specs_cache" \
          "$run/verified_${targets%%,*}.jsonl" "$run/recube_trees_${targets%%,*}.jsonl" "$archive"; do
   [[ -e "$f" ]] || { echo "Missing campaign data $f" >&2; exit 1; }
 done
+# Check ownership before sizing scratch: the live run consumes that space.
+exec 9<"$run"
+if ! flock -n 9; then
+  echo "Campaign $1 is locked. No second instance started." >&2
+  lslocks --noheadings --notruncate --output PID,COMMAND,PATH |
+    awk -v dir="$PWD/$run" '$3 == dir {print "Lock owner: " $2 " (PID " $1 ")"}' >&2 || true
+  echo "Follow progress: tail -f $run/orchestrator.log" >&2
+  exit 1
+fi
+scratch="/tmp/run${1}_scratch"
+# The quota on /tmp cannot hold 22 jobs plus concurrent DRAT conversions.
+# Prefer the larger volume only when it adds independent proof capacity.
+if [[ $1 == 023 && -w /var/tmp && $(stat -c %d /var/tmp) != $(stat -c %d "$archive") ]] &&
+   (( $(df -B1 --output=avail /var/tmp | tail -1) >= 80 * 1024**3 )); then
+  scratch="/var/tmp/run023_scratch-$UID"
+  mkdir -m 700 -p "$scratch"
+  [[ ! -L $scratch && -O $scratch && $(stat -c %a "$scratch") == 700 ]] || exit 1
+elif [[ $1 == 023 ]]; then
+  echo 'Large scratch volume unavailable. Using the original /tmp profile.' >&2
+  verify=3
+fi
 for f in "$bin" work/bin/{cadical,kissat,drat-trim,lrat-check,march_cu}; do
   [[ -x "$f" ]] || { echo "Missing executable $f" >&2; exit 1; }
 done
@@ -40,8 +66,6 @@ if ! "$bin" checker-path >/dev/null 2>&1 || ! "$bin" run --help | grep -F -- "$p
   exit 1
 fi
 echo "Archive policy $policy. Existing archives are preserved."
-exec 9<"$run"
-flock -n 9 || { echo 'Campaign already locked' >&2; exit 1; }
 check=$(mktemp -d "work/check-run$1-XXXXXXXX")
 export TMPDIR="$PWD/$check"
 python3 - "$run" "$targets" "$archive" "$cap" <<'PY'
@@ -105,8 +129,8 @@ fi
 sha256sum "$bin" "$checker" work/bin/{cadical,kissat,drat-trim,march_cu} "$(command -v zstd)" > "$check/toolchain.sha256"
 cmd=("$bin" run --run-dir "$run" --targets "$targets" --workers 16 --max-cpu-slots 16
   --max-verify-concurrent "$verify" --controller active --controller-explore-workers 1
-  --recube-depth auto --max-rec-level 24 --hard-timeout 460 --max-raw-lrat-gb 3.6
-  --drat-trim-timeout 600 "${encoding[@]}" --retry-hard-timeouts
+  --recube-depth auto --max-rec-level 24 --hard-timeout "$hard_timeout" --max-raw-lrat-gb 3.6
+  --drat-trim-timeout "$drat_trim_timeout" "${encoding[@]}" --retry-hard-timeouts
   --tmp-dir "$scratch" --lrat-dir "$archive" --witness-dir "$witness"
   "$policy" --max-lrat-archive-gb "$cap" --disk-min-gb 16 --closure-telemetry
   --status-interval 30 --wall-budget 604800)
