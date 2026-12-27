@@ -66,7 +66,8 @@ fn no_empty_or_auxiliary_split() {
 
 fn valid_record(tm: &TargetState, rec: &VerifiedRecord) -> bool {
     use crate::cnf::{
-        AUTO_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING,
+        AUTO_ENCODING, F3_SYMBOLIC_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING,
+        SYMBOLIC_V2_ENCODING, SYMBOLIC_V3_ENCODING,
     };
     let eligible = !rec.is_refutation && tm.q == 2;
     let encoding_ok = match rec.cnf_encoding.as_deref() {
@@ -74,7 +75,10 @@ fn valid_record(tm: &TargetState, rec: &VerifiedRecord) -> bool {
         Some(KG3_ENCODING) => {
             eligible && tm.target_id == KG3_TARGET && rec.assume_minimal != Some(false)
         }
-        Some(SYMBOLIC_ENCODING | SYMBOLIC_V2_ENCODING | AUTO_ENCODING) => eligible,
+        Some(SYMBOLIC_ENCODING | SYMBOLIC_V2_ENCODING | SYMBOLIC_V3_ENCODING | AUTO_ENCODING) => {
+            eligible
+        }
+        Some(F3_SYMBOLIC_ENCODING) => !rec.is_refutation && tm.q == 3,
         _ => false,
     };
     encoding_ok
@@ -273,6 +277,42 @@ mod tests {
             fs::write(&log, format!("{proof}\n")).unwrap();
             assert!(check_complete(dir, &tm).is_err());
         }
+        // F2 accepts SYMBOLIC_V3_ENCODING (non-refutation only) but rejects F3_SYMBOLIC_ENCODING.
+        proof
+            .as_object_mut()
+            .unwrap()
+            .insert("is_refutation".into(), json!(false));
+        proof
+            .as_object_mut()
+            .unwrap()
+            .insert("cnf_encoding".into(), json!("f2-contraction-tight-v3"));
+        fs::write(&log, format!("{proof}\n")).unwrap();
+        check_complete(dir, &tm).unwrap();
+        proof
+            .as_object_mut()
+            .unwrap()
+            .insert("cnf_encoding".into(), json!("f3-contraction-tight-v1"));
+        fs::write(&log, format!("{proof}\n")).unwrap();
+        assert!(check_complete(dir, &tm).is_err());
+        // F3 accepts F3_SYMBOLIC_ENCODING (non-refutation only) and rejects F2 encodings.
+        tm.q = 3;
+        check_complete(dir, &tm).unwrap();
+        proof
+            .as_object_mut()
+            .unwrap()
+            .insert("is_refutation".into(), json!(true));
+        fs::write(&log, format!("{proof}\n")).unwrap();
+        assert!(check_complete(dir, &tm).is_err());
+        proof
+            .as_object_mut()
+            .unwrap()
+            .insert("is_refutation".into(), json!(false));
+        proof
+            .as_object_mut()
+            .unwrap()
+            .insert("cnf_encoding".into(), json!("f2-contraction-tight-v3"));
+        fs::write(&log, format!("{proof}\n")).unwrap();
+        assert!(check_complete(dir, &tm).is_err());
     }
 
     #[test]

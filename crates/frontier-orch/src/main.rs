@@ -217,12 +217,14 @@ enum Commands {
         solver: String,
         #[arg(long = "extra-flag", allow_hyphen_values = true)]
         extra_flag: Vec<String>,
-        #[arg(long, default_value = "kg3-tight-v1", value_parser = ["base", "kg3-tight-v1", "symbolic", "symbolic-v2", "auto"])]
+        #[arg(long, default_value = "kg3-tight-v1", value_parser = ["base", "kg3-tight-v1", "symbolic", "symbolic-v2", "symbolic-v3", "auto"])]
         kg3_encoding: String,
-        #[arg(long, default_value = "symbolic", value_parser = ["base", "symbolic", "symbolic-v2", "auto"])]
+        #[arg(long, default_value = "symbolic", value_parser = ["base", "symbolic", "symbolic-v2", "symbolic-v3", "auto"])]
         ss3_encoding: String,
-        #[arg(long, default_value = "base", value_parser = ["base", "symbolic", "symbolic-v2", "auto"])]
+        #[arg(long, default_value = "base", value_parser = ["base", "symbolic", "symbolic-v2", "symbolic-v3", "auto"])]
         kt4_encoding: String,
+        #[arg(long, default_value = "base", value_parser = ["base", "f3-v1"])]
+        f3_encoding: String,
         #[arg(long, default_value_t = 16, value_parser = positive_count)]
         workers: usize,
         #[arg(long, value_enum, default_value_t = CliPinMode::Physical)]
@@ -304,7 +306,7 @@ enum Commands {
         kg3_tight: bool,
         /// Experimental generic symbolic contraction encoding for ordinary F2 leaves.
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
-        #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic", "symbolic-v2"])]
+        #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic", "symbolic-v2", "symbolic-v3"])]
         contraction_tight: String,
         /// Start with fresh controller performance history, without changing proof state.
         #[arg(long, conflicts_with = "controller_warm_start")]
@@ -564,6 +566,7 @@ fn main() {
             kg3_encoding,
             ss3_encoding,
             kt4_encoding,
+            f3_encoding,
             workers,
             pin_mode,
             timeout_a,
@@ -583,6 +586,7 @@ fn main() {
             kg3_encoding,
             ss3_encoding,
             kt4_encoding,
+            f3_encoding,
             workers,
             pin_mode: pin_mode.into(),
             timeout_a,
@@ -647,6 +651,7 @@ fn main() {
                 "symbolic" => Ok(cnf::ContractionMode::Symbolic),
                 "auto" => Ok(cnf::ContractionMode::Auto),
                 "symbolic-v2" => Ok(cnf::ContractionMode::SymbolicV2),
+                "symbolic-v3" => Ok(cnf::ContractionMode::SymbolicV3),
                 other => Err(format!("Unsupported --contraction-tight '{other}'")),
             },
         ) {

@@ -19,11 +19,13 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "code"))
-from sat_tensor_rank import CNFBuilder
+from sat_tensor_rank import CNFBuilder, F3_GATES, _decode_f3, _quine_mccluskey_clauses
 from structured_tensors import permute_tensor
 
 ENCODING = "f2-contraction-tight-v1"
 ENCODING_V2 = "f2-contraction-tight-v2"
+ENCODING_V3 = "f2-contraction-tight-v3"
+ENCODING_F3_V1 = "f3-contraction-tight-v1"
 AUTO_ENCODING = "f2-contraction-auto-v1"
 MAX_ENUM_PROFILES = 20000
 MAX_ENUM_CLAUSES = 100000
@@ -374,20 +376,498 @@ def append_symbolic_v2_clauses(enc, tensor):
     enc.cnf.clauses.extend(extra.clauses)
 
 
+def _add_rank_le1(cnf, active, checks_lits, le1_lit):
+    """Encode: le1_lit -> rank(P_active) <= 1 over F2 (NO cancel XOR).
+
+    P_active has rows (checks_lits[m][j])_{j=0..q-1} for active terms m
+    (where active[m] is True). A matrix over F2 has rank <= 1 iff there
+    exist a vector v in F2^q and outlier flags f_m in F2 such that for
+    every active m and every j, checks_lits[m][j] == (f_m AND v_j).
+    """
+    q = len(checks_lits[0])
+    v = [cnf.new_var() for _ in range(q)]
+    f = [cnf.new_var() for _ in range(len(active))]
+    for m, z_m in enumerate(active):
+        row = checks_lits[m]
+        f_m = f[m]
+        for j in range(q):
+            p = row[j]
+            v_j = v[j]
+            cnf.add(-le1_lit, -z_m, -p, f_m)
+            cnf.add(-le1_lit, -z_m, -p, v_j)
+            cnf.add(-le1_lit, -z_m, -f_m, -v_j, p)
+
+
+def extra_clauses_v3(enc, tensor):
+    """Build v3 contraction clauses over F2 with Sylvester k=rho+2 trichotomy
+    and upgraded k=rho+1 rank-<=1 encoding (L2, no cancel XOR).
+
+    For each direction u with contraction rank rho:
+      - Let eB = rank(P_B), eC = rank(P_C) on active terms.
+      - Sylvester's rank inequality gives eB + eC <= k - rho.
+      - k < rho: UNSAT.
+      - k == rho: eB == 0 and eC == 0.
+      - k == rho + 1: (eB == 0 OR eC == 0), and eB <= 1, and eC <= 1.
+      - k == rho + 2: (eB >= 1 AND eC >= 1) -> (eB <= 1 AND eC <= 1).
+    """
+    if enc.q != 2:
+        raise ValueError("Symbolic contraction encoding requires F2")
+    tp = permute_tensor(tensor, enc.perm)
+    da, db, dc = tp.dims
+    rank = enc.rank
+    if tuple(enc.dims_abc) != (da, db, dc):
+        raise ValueError("Tensor geometry and factor layout differ")
+    cnf = CNFBuilder()
+    cnf.n_vars = enc.cnf.n_vars
+    true_lit = cnf.new_var()
+    cnf.add(true_lit)
+    parity_cache = {}
+
+    def get_parity(axis, factors, col, mask):
+        key = (axis, col, mask)
+        lit = parity_cache.get(key)
+        if lit is None:
+            lit = parity(
+                cnf,
+                [factors[j][col] for j in range(len(factors)) if (mask >> j) & 1],
+                -true_lit,
+            )
+            parity_cache[key] = lit
+        return lit
+
+    for u in directions(da):
+        rows = [0] * db
+        cols = [0] * dc
+        for (a, b, c), value in tp.entries.items():
+            if (u >> a) & 1 and value % 2:
+                rows[b] ^= 1 << c
+                cols[c] ^= 1 << b
+        _, pivots = rref(rows, dc)
+        rho = len(pivots)
+        if rho == 0:
+            continue
+        if rho > rank:
+            cnf.add(-true_lit)
+            break
+        active = [get_parity(0, enc.A_vars, i, u) for i in range(rank)]
+        limit = min(rank + 1, rho + 3)
+        counts = thresholds(cnf, active, limit, true_lit)
+        cnf.add(counts[rho])
+        higher1 = counts[rho + 1] if rho + 1 <= limit else -true_lit
+        higher2 = counts[rho + 2] if rho + 2 <= limit else -true_lit
+        higher3 = counts[rho + 3] if rho + 3 <= limit else -true_lit
+        b_checks = min_weight_nullspace(cols, db)
+        c_checks = min_weight_nullspace(rows, dc)
+        b_rows = [
+            [get_parity(1, enc.B_vars, i, mask) for mask in b_checks]
+            for i in range(rank)
+        ] if b_checks else []
+        c_rows = [
+            [get_parity(2, enc.C_vars, i, mask) for mask in c_checks]
+            for i in range(rank)
+        ] if c_checks else []
+
+        # Exact k = rho: all active B and C lie in col(M_u) and row(M_u).
+        for i, z in enumerate(active):
+            if b_rows:
+                for p in b_rows[i]:
+                    cnf.add(higher1, -z, -p)
+            if c_rows:
+                for p in c_rows[i]:
+                    cnf.add(higher1, -z, -p)
+
+        if rho + 1 <= rank:
+            # 1-sided excess indicators eb_nz (eB >= 1), ec_nz (eC >= 1).
+            eb_nz = None
+            ec_nz = None
+            if b_checks and c_checks:
+                eb_nz = cnf.new_var()
+                ec_nz = cnf.new_var()
+                for i, z in enumerate(active):
+                    for p in b_rows[i]:
+                        cnf.add(-z, -p, eb_nz)
+                    for p in c_rows[i]:
+                        cnf.add(-z, -p, ec_nz)
+                # k = rho + 1: eB == 0 OR eC == 0
+                cnf.add(higher2, -eb_nz, -ec_nz)
+
+            # Rank-<=1 indicators (L2, no cancel XOR) when q >= 2.
+            eb_le1 = None
+            ec_le1 = None
+            if len(b_checks) >= 2:
+                eb_le1 = cnf.new_var()
+                _add_rank_le1(cnf, active, b_rows, eb_le1)
+                cnf.add(higher2, eb_le1)
+            if len(c_checks) >= 2:
+                ec_le1 = cnf.new_var()
+                _add_rank_le1(cnf, active, c_rows, ec_le1)
+                cnf.add(higher2, ec_le1)
+
+            # k = rho + 2: if both eB >= 1 and eC >= 1, then eB == 1 and eC == 1.
+            # When the opposite nullspace is empty (q == 0), excess on this side
+            # can be 2, so the higher3 guard only applies when both sides are non-empty.
+            if rho + 2 <= rank and b_checks and c_checks:
+                if eb_le1 is not None:
+                    cnf.add(higher3, -eb_nz, -ec_nz, eb_le1)
+                if ec_le1 is not None:
+                    cnf.add(higher3, -eb_nz, -ec_nz, ec_le1)
+    return cnf
+
+
+def append_symbolic_v3_clauses(enc, tensor):
+    """Replay the versioned v3 encoding after adding the cube units."""
+    extra = extra_clauses_v3(enc, tensor)
+    enc.cnf.n_vars = extra.n_vars
+    enc.cnf.clauses.extend(extra.clauses)
+
+
+# ---------------------------------------------------------------------------
+# F3 contraction-tight v1 encoding
+# ---------------------------------------------------------------------------
+
+def _build_f3_extra_gates():
+    tables = {}
+
+    # sub2: (x_nz, x_neg, y_nz, y_neg, s_nz, s_neg) for s = (x - y) mod 3
+    forb = []
+    for m in range(64):
+        vx = _decode_f3((m >> 0) & 1, (m >> 1) & 1)
+        vy = _decode_f3((m >> 2) & 1, (m >> 3) & 1)
+        vs = _decode_f3((m >> 4) & 1, (m >> 5) & 1)
+        if vx is None or vy is None:
+            continue
+        if vs is None or (vx - vy) % 3 != vs:
+            forb.append(m)
+    tables["sub2"] = _quine_mccluskey_clauses(6, forb)
+
+    # nz2_add: (x_nz, x_neg, y_nz, y_neg, z) for z <-> ((x + y) mod 3 != 0)
+    forb = []
+    for m in range(32):
+        vx = _decode_f3((m >> 0) & 1, (m >> 1) & 1)
+        vy = _decode_f3((m >> 2) & 1, (m >> 3) & 1)
+        vz = (m >> 4) & 1
+        if vx is None or vy is None:
+            continue
+        if vz != int((vx + vy) % 3 != 0):
+            forb.append(m)
+    tables["nz2_add"] = _quine_mccluskey_clauses(5, forb)
+
+    # nz2_sub: (x_nz, x_neg, y_nz, y_neg, z) for z <-> ((x - y) mod 3 != 0)
+    forb = []
+    for m in range(32):
+        vx = _decode_f3((m >> 0) & 1, (m >> 1) & 1)
+        vy = _decode_f3((m >> 2) & 1, (m >> 3) & 1)
+        vz = (m >> 4) & 1
+        if vx is None or vy is None:
+            continue
+        if vz != int((vx - vy) % 3 != 0):
+            forb.append(m)
+    tables["nz2_sub"] = _quine_mccluskey_clauses(5, forb)
+
+    return tables
+
+
+F3_EXTRA_GATES = _build_f3_extra_gates()
+
+
+def _f3_proj_normalize(vec):
+    """Normalize a nonzero F3 vector so its first nonzero entry is 1."""
+    for v in vec:
+        if v % 3 != 0:
+            if v % 3 == 1:
+                return tuple(x % 3 for x in vec)
+            return tuple((2 * x) % 3 for x in vec)
+    raise ValueError("Cannot projectively normalize the zero vector")
+
+
+def f3_directions(dimension):
+    """Projective nonzero vectors in P(F3^d) with first nonzero entry = 1.
+
+    Exhausts dimension <= 4 (40 directions for d = 4). For larger d, yields
+    up to MAX_DIRECTIONS deterministic vectors of weight 1 then weight 2.
+    """
+    if dimension <= 4:
+        for vec in _f3_all_projective(dimension):
+            yield vec
+        return
+    count = 0
+    for i in range(dimension):
+        if count == MAX_DIRECTIONS:
+            return
+        v = [0] * dimension
+        v[i] = 1
+        yield tuple(v)
+        count += 1
+    for i, j in combinations(range(dimension), 2):
+        for s in (1, 2):
+            if count == MAX_DIRECTIONS:
+                return
+            v = [0] * dimension
+            v[i] = 1
+            v[j] = s
+            yield tuple(v)
+            count += 1
+
+
+def _f3_all_projective(dimension):
+    for first in range(dimension):
+        prefix = (0,) * first + (1,)
+        tail_len = dimension - first - 1
+        if tail_len == 0:
+            yield prefix
+        else:
+            for tail in _f3_product(tail_len):
+                yield prefix + tail
+
+
+def _f3_product(length):
+    if length == 0:
+        yield ()
+        return
+    for head in (0, 1, 2):
+        for rest in _f3_product(length - 1):
+            yield (head,) + rest
+
+
+def f3_rref(rows, width):
+    """Exact F3 reduced row echelon form and pivot coordinates."""
+    mat = [[x % 3 for x in row] for row in rows]
+    pivots = []
+    for j in range(width):
+        k = len(pivots)
+        pivot = next((i for i in range(k, len(mat)) if mat[i][j] != 0), None)
+        if pivot is None:
+            continue
+        mat[k], mat[pivot] = mat[pivot], mat[k]
+        # In F3, every nonzero element is its own multiplicative inverse (1*1=1, 2*2=1).
+        if mat[k][j] == 2:
+            mat[k] = [(2 * x) % 3 for x in mat[k]]
+        for i in range(len(mat)):
+            if i != k and mat[i][j] != 0:
+                factor = mat[i][j]
+                mat[i] = [(mat[i][c] - factor * mat[k][c]) % 3 for c in range(width)]
+        pivots.append(j)
+    return mat[:len(pivots)], pivots
+
+
+def f3_nullspace(rows, width):
+    """Return a deterministic projective-normalized F3 nullspace basis."""
+    reduced, pivots = f3_rref(rows, width)
+    pivot_set = set(pivots)
+    basis = []
+    for j in range(width):
+        if j in pivot_set:
+            continue
+        vec = [0] * width
+        vec[j] = 1
+        for row, p in zip(reduced, pivots):
+            if row[j] != 0:
+                vec[p] = (-row[j]) % 3
+        basis.append(_f3_proj_normalize(vec))
+    return basis
+
+
+class F3LinearCache:
+    """Shared balanced Tseitin cache for F3 linear combinations and nonzero checks.
+
+    Keyed by (axis, col, proj_vec) where proj_vec is a nonzero tuple in F3^d
+    with first nonzero entry equal to 1.
+    """
+
+    def __init__(self, cnf):
+        self.cnf = cnf
+        self.val_cache = {}
+        self.nz_cache = {}
+
+    def _split(self, proj_vec):
+        terms = [(j, c) for j, c in enumerate(proj_vec) if c != 0]
+        if not terms:
+            raise ValueError("Zero vector passed to F3LinearCache")
+        if len(terms) == 1:
+            return terms, None
+        mid = len(terms) // 2
+        d = len(proj_vec)
+        left = [0] * d
+        for j, c in terms[:mid]:
+            left[j] = c
+        sign = terms[mid][1]
+        right = [0] * d
+        for j, c in terms[mid:]:
+            right[j] = c if sign == 1 else (2 * c) % 3
+        return tuple(left), (tuple(right), sign)
+
+    def get_value(self, axis, factors, col, proj_vec):
+        key = (axis, col, proj_vec)
+        cached = self.val_cache.get(key)
+        if cached is not None:
+            return cached
+        left, right_info = self._split(proj_vec)
+        if right_info is None:
+            res = factors[left[0][0]][col]
+        else:
+            right, sign = right_info
+            x = self.get_value(axis, factors, col, left)
+            y = self.get_value(axis, factors, col, right)
+            s_nz = self.cnf.new_var()
+            s_neg = self.cnf.new_var()
+            gate = F3_GATES["add2"] if sign == 1 else F3_EXTRA_GATES["sub2"]
+            self.cnf.add_table((x[0], x[1], y[0], y[1], s_nz, s_neg), gate)
+            res = (s_nz, s_neg)
+        self.val_cache[key] = res
+        return res
+
+    def get_nz(self, axis, factors, col, proj_vec):
+        key = (axis, col, proj_vec)
+        cached = self.nz_cache.get(key)
+        if cached is not None:
+            return cached
+        left, right_info = self._split(proj_vec)
+        if right_info is None:
+            res = factors[left[0][0]][col][0]
+        else:
+            right, sign = right_info
+            x = self.get_value(axis, factors, col, left)
+            y = self.get_value(axis, factors, col, right)
+            z = self.cnf.new_var()
+            gate = F3_EXTRA_GATES["nz2_add"] if sign == 1 else F3_EXTRA_GATES["nz2_sub"]
+            self.cnf.add_table((x[0], x[1], y[0], y[1], z), gate)
+            res = z
+        self.nz_cache[key] = res
+        return res
+
+
+def extra_clauses_f3_v1(enc, tensor):
+    """Build v1 contraction-tight clauses over F3.
+
+    For each projective direction u in P(F3^dA), computes M_u = sum_a u_a T_a (mod 3),
+    its exact F3 rank rho, and projective-normalized left/right nullspaces nsB, nsC:
+      - At least rho active terms (<u, A[:,m]> != 0 mod 3).
+      - Exact k = rho: all active B lie in col(M_u) and all active C lie in row(M_u).
+      - k = rho + 1 Sylvester dichotomy: when q_B > 0 and q_C > 0, eB == 0 OR eC == 0.
+      - Codim-1 projective-line upgrade at k = rho + 1:
+        when q_B == 0 and q_C == 2 (or symmetrically q_C == 0 and q_B == 2),
+        all active residual projections lie on one of the 4 projective lines of F3^2.
+    """
+    if enc.q != 3:
+        raise ValueError("F3 contraction encoding requires F3")
+    tp = permute_tensor(tensor, enc.perm)
+    da, db, dc = tp.dims
+    rank = enc.rank
+    if tuple(enc.dims_abc) != (da, db, dc):
+        raise ValueError("Tensor geometry and factor layout differ")
+    cnf = CNFBuilder()
+    cnf.n_vars = enc.cnf.n_vars
+    true_lit = cnf.new_var()
+    cnf.add(true_lit)
+    cache = F3LinearCache(cnf)
+
+    for u in f3_directions(da):
+        rows = [[0] * dc for _ in range(db)]
+        cols = [[0] * db for _ in range(dc)]
+        for (a, b, c), value in tp.entries.items():
+            ua = u[a]
+            if ua != 0:
+                contrib = (ua * value) % 3
+                if contrib != 0:
+                    rows[b][c] = (rows[b][c] + contrib) % 3
+                    cols[c][b] = (cols[c][b] + contrib) % 3
+        _, pivots = f3_rref(rows, dc)
+        rho = len(pivots)
+        if rho == 0:
+            continue
+        if rho > rank:
+            cnf.add(-true_lit)
+            break
+        active = [cache.get_nz(0, enc.A_vars, i, u) for i in range(rank)]
+        limit = min(rank + 1, rho + 2)
+        counts = thresholds(cnf, active, limit, true_lit)
+        cnf.add(counts[rho])
+        higher1 = counts[rho + 1] if rho + 1 <= limit else -true_lit
+        higher2 = counts[rho + 2] if rho + 2 <= limit else -true_lit
+        ns_b = f3_nullspace(cols, db)
+        ns_c = f3_nullspace(rows, dc)
+        q_b = len(ns_b)
+        q_c = len(ns_c)
+
+        b_terms = [
+            (z, cache.get_nz(1, enc.B_vars, i, vec))
+            for i, z in enumerate(active)
+            for vec in ns_b
+        ]
+        c_terms = [
+            (z, cache.get_nz(2, enc.C_vars, i, vec))
+            for i, z in enumerate(active)
+            for vec in ns_c
+        ]
+        for z, p in b_terms:
+            cnf.add(higher1, -z, -p)
+        for z, p in c_terms:
+            cnf.add(higher1, -z, -p)
+
+        if rho + 1 <= rank:
+            if q_b > 0 and q_c > 0:
+                eb_nz = cnf.new_var()
+                ec_nz = cnf.new_var()
+                for z, p in b_terms:
+                    cnf.add(-z, -p, eb_nz)
+                for z, p in c_terms:
+                    cnf.add(-z, -p, ec_nz)
+                cnf.add(higher2, -eb_nz, -ec_nz)
+            elif q_b == 0 and q_c == 2:
+                w0, w1 = ns_c
+                lines = [
+                    w0,
+                    w1,
+                    _f3_proj_normalize([(x + y) % 3 for x, y in zip(w0, w1)]),
+                    _f3_proj_normalize([(x - y) % 3 for x, y in zip(w0, w1)]),
+                ]
+                line_ok = [cnf.new_var() for _ in range(4)]
+                for j, vec in enumerate(lines):
+                    ok = line_ok[j]
+                    for i, z in enumerate(active):
+                        p = cache.get_nz(2, enc.C_vars, i, vec)
+                        cnf.add(-ok, -z, -p)
+                cnf.add(higher2, *line_ok)
+            elif q_c == 0 and q_b == 2:
+                w0, w1 = ns_b
+                lines = [
+                    w0,
+                    w1,
+                    _f3_proj_normalize([(x + y) % 3 for x, y in zip(w0, w1)]),
+                    _f3_proj_normalize([(x - y) % 3 for x, y in zip(w0, w1)]),
+                ]
+                line_ok = [cnf.new_var() for _ in range(4)]
+                for j, vec in enumerate(lines):
+                    ok = line_ok[j]
+                    for i, z in enumerate(active):
+                        p = cache.get_nz(1, enc.B_vars, i, vec)
+                        cnf.add(-ok, -z, -p)
+                cnf.add(higher2, *line_ok)
+    return cnf
+
+
+def append_f3_v1_clauses(enc, tensor):
+    """Replay the versioned F3 v1 encoding after adding the cube units."""
+    extra = extra_clauses_f3_v1(enc, tensor)
+    enc.cnf.n_vars = extra.n_vars
+    enc.cnf.clauses.extend(extra.clauses)
+
+
 def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, encoding=ENCODING):
     """Fail closed if the cached production base differs from reconstruction."""
     from export_target_base_cnf import _build_enc_for_branch, _extract_var_layout
     from overnight_frontier_orchestrator import load_or_build_target_context
 
+    expected_q = 3 if encoding == ENCODING_F3_V1 else 2
     ctx = load_or_build_target_context(target_id, cache_dir)
-    if ctx.q != 2:
-        raise ValueError("Expected an F2 target")
+    if ctx.q != expected_q:
+        raise ValueError(f"Expected an F{expected_q} target for {encoding}")
     enc = _build_enc_for_branch(ctx, branch, assume_minimal)
     stem = f"{target_id}_b{branch:03d}_m{int(assume_minimal)}"
     meta = json.loads((base_cache / (stem + ".meta.json")).read_text())
     expected = "".join(" ".join(map(str, cl)) + " 0\n" for cl in enc.cnf.clauses)
     if (meta["target_id"] != target_id or meta["branch_id"] != branch
-            or meta["assume_minimal"] != assume_minimal or meta["q"] != 2
+            or meta["assume_minimal"] != assume_minimal or meta["q"] != expected_q
             or meta["layout"] != _extract_var_layout(enc)
             or meta["n_vars"] != enc.cnf.n_vars
             or meta["n_base_clauses"] != len(enc.cnf.clauses)
@@ -399,6 +879,10 @@ def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, enco
         extra = extra_clauses(enc, ctx.Tc)
     elif encoding == ENCODING_V2:
         extra = extra_clauses_v2(enc, ctx.Tc)
+    elif encoding == ENCODING_V3:
+        extra = extra_clauses_v3(enc, ctx.Tc)
+    elif encoding == ENCODING_F3_V1:
+        extra = extra_clauses_f3_v1(enc, ctx.Tc)
     else:
         raise ValueError(f"Unknown encoding {encoding}")
     return {"n_vars": extra.n_vars, "clauses": extra.clauses}
@@ -406,7 +890,11 @@ def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, enco
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--encoding", choices=(ENCODING, ENCODING_V2, AUTO_ENCODING), default=ENCODING)
+    parser.add_argument(
+        "--encoding",
+        choices=(ENCODING, ENCODING_V2, ENCODING_V3, ENCODING_F3_V1, AUTO_ENCODING),
+        default=ENCODING,
+    )
     parser.add_argument("--target-id", required=True)
     parser.add_argument("--branch", type=int, required=True)
     parser.add_argument("--assume-minimal", type=int, choices=(0, 1), required=True)

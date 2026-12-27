@@ -1,6 +1,7 @@
 use crate::cnf::{
-    leaf_encoding, BaseCnfCache, ContractionMode, Kg3Templates, AUTO_ENCODING, KG3_ENCODING,
-    KG3_TARGET, SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING,
+    leaf_encoding, BaseCnfCache, ContractionMode, Kg3Templates, AUTO_ENCODING,
+    F3_SYMBOLIC_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING,
+    SYMBOLIC_V3_ENCODING,
 };
 use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
@@ -2254,13 +2255,33 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
         None
     };
 
-    if let Some(enc_name) = match cfg.contraction_mode {
-        ContractionMode::Off => None,
-        ContractionMode::Symbolic => Some(SYMBOLIC_ENCODING),
-        ContractionMode::Auto => Some(AUTO_ENCODING),
-        ContractionMode::SymbolicV2 => Some(SYMBOLIC_V2_ENCODING),
-    } {
-        outln!("[ENCODING] ordinary F2 leaves: {} (experimental)", enc_name);
+    match cfg.contraction_mode {
+        ContractionMode::Off => {}
+        ContractionMode::Symbolic => {
+            outln!(
+                "[ENCODING] ordinary F2 leaves: {} (experimental)",
+                SYMBOLIC_ENCODING
+            );
+        }
+        ContractionMode::Auto => {
+            outln!(
+                "[ENCODING] ordinary F2 leaves: {} (experimental)",
+                AUTO_ENCODING
+            );
+        }
+        ContractionMode::SymbolicV2 => {
+            outln!(
+                "[ENCODING] ordinary F2 leaves: {} (experimental)",
+                SYMBOLIC_V2_ENCODING
+            );
+        }
+        ContractionMode::SymbolicV3 => {
+            outln!(
+                "[ENCODING] ordinary leaves: {} / {} (experimental)",
+                SYMBOLIC_V3_ENCODING,
+                F3_SYMBOLIC_ENCODING
+            );
+        }
     }
 
     // Automatic JSONL crash-recovery sync + deduplicate pending vs verified

@@ -1,6 +1,6 @@
 use crate::cnf::{
-    BaseCnfCache, Kg3Templates, AUTO_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING,
-    SYMBOLIC_V2_ENCODING,
+    BaseCnfCache, Kg3Templates, AUTO_ENCODING, F3_SYMBOLIC_ENCODING, KG3_ENCODING, KG3_TARGET,
+    SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING, SYMBOLIC_V3_ENCODING,
 };
 use crate::pin::{discover_cpus, pin_current_thread, set_worker_pin_cpu, PinMode};
 use crate::solver::{
@@ -980,6 +980,7 @@ pub struct BenchSuiteConfig {
     pub kg3_encoding: String,
     pub ss3_encoding: String,
     pub kt4_encoding: String,
+    pub f3_encoding: String,
     pub workers: usize,
     pub pin_mode: PinMode,
     pub timeout_a: f64,
@@ -1138,16 +1139,25 @@ fn resolve_bench_solver(
 
 fn encoding_for_target<'a>(
     target_id: &str,
+    q: u32,
     kg3_encoding: &str,
     ss3_encoding: &str,
     kt4_encoding: &str,
+    f3_encoding: &str,
 ) -> Result<Option<&'a str>, String> {
-    if target_id == KG3_TARGET {
+    if q == 3 {
+        match f3_encoding {
+            "base" => Ok(None),
+            "f3-v1" => Ok(Some(F3_SYMBOLIC_ENCODING)),
+            other => Err(format!("Unsupported --f3-encoding '{other}'")),
+        }
+    } else if target_id == KG3_TARGET {
         match kg3_encoding {
             "base" => Ok(None),
             "kg3-tight-v1" => Ok(Some(KG3_ENCODING)),
             "symbolic" => Ok(Some(SYMBOLIC_ENCODING)),
             "symbolic-v2" => Ok(Some(SYMBOLIC_V2_ENCODING)),
+            "symbolic-v3" => Ok(Some(SYMBOLIC_V3_ENCODING)),
             "auto" => Ok(Some(AUTO_ENCODING)),
             other => Err(format!("Unsupported --kg3-encoding '{other}'")),
         }
@@ -1156,6 +1166,7 @@ fn encoding_for_target<'a>(
             "base" => Ok(None),
             "symbolic" => Ok(Some(SYMBOLIC_ENCODING)),
             "symbolic-v2" => Ok(Some(SYMBOLIC_V2_ENCODING)),
+            "symbolic-v3" => Ok(Some(SYMBOLIC_V3_ENCODING)),
             "auto" => Ok(Some(AUTO_ENCODING)),
             other => Err(format!("Unsupported --ss3-encoding '{other}'")),
         }
@@ -1164,6 +1175,7 @@ fn encoding_for_target<'a>(
             "base" => Ok(None),
             "symbolic" => Ok(Some(SYMBOLIC_ENCODING)),
             "symbolic-v2" => Ok(Some(SYMBOLIC_V2_ENCODING)),
+            "symbolic-v3" => Ok(Some(SYMBOLIC_V3_ENCODING)),
             "auto" => Ok(Some(AUTO_ENCODING)),
             other => Err(format!("Unsupported --kt4-encoding '{other}'")),
         }
@@ -1658,6 +1670,7 @@ fn run_suite_phase(
     tools: &ToolPaths,
     cache: &Arc<BaseCnfCache>,
     templates: Option<&Arc<Kg3Templates>>,
+    target_qs: &Arc<HashMap<String, u32>>,
     cfg: &BenchSuiteConfig,
     witness_dir: &Path,
     solver_kind: SolverKind,
@@ -1700,6 +1713,8 @@ fn run_suite_phase(
             let kg3_enc = cfg.kg3_encoding.clone();
             let ss3_enc = cfg.ss3_encoding.clone();
             let kt4_enc = cfg.kt4_encoding.clone();
+            let f3_enc = cfg.f3_encoding.clone();
+            let qs_c = Arc::clone(target_qs);
             let phase_c = phase.to_string();
             let pin_cpu = if cpus.is_empty() {
                 None
@@ -1712,9 +1727,17 @@ fn run_suite_phase(
                     set_worker_pin_cpu(Some(cpu));
                 }
                 while let Ok((idx, leaf)) = rx.recv() {
-                    let enc = encoding_for_target(&leaf.target_id, &kg3_enc, &ss3_enc, &kt4_enc)
-                        .ok()
-                        .flatten();
+                    let q = qs_c.get(&leaf.target_id).copied().unwrap_or(0);
+                    let enc = encoding_for_target(
+                        &leaf.target_id,
+                        q,
+                        &kg3_enc,
+                        &ss3_enc,
+                        &kt4_enc,
+                        &f3_enc,
+                    )
+                    .ok()
+                    .flatten();
                     let row = eval_bench_suite_leaf(
                         &tools_c,
                         &cache_c,
@@ -1833,27 +1856,30 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
         .sum();
 
     // Validate encoding flags eagerly before preload.
-    let mut need_kg3_templates = false;
+    if !matches!(
+        cfg.kg3_encoding.as_str(),
+        "base" | "kg3-tight-v1" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "auto"
+    ) {
+        return Err(format!("Unsupported --kg3-encoding '{}'", cfg.kg3_encoding));
+    }
+    if !matches!(
+        cfg.ss3_encoding.as_str(),
+        "base" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "auto"
+    ) {
+        return Err(format!("Unsupported --ss3-encoding '{}'", cfg.ss3_encoding));
+    }
+    if !matches!(
+        cfg.kt4_encoding.as_str(),
+        "base" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "auto"
+    ) {
+        return Err(format!("Unsupported --kt4-encoding '{}'", cfg.kt4_encoding));
+    }
+    if !matches!(cfg.f3_encoding.as_str(), "base" | "f3-v1") {
+        return Err(format!("Unsupported --f3-encoding '{}'", cfg.f3_encoding));
+    }
+
     let mut branch_modes: HashMap<(String, bool), BTreeSet<usize>> = HashMap::new();
-    let mut symbolic_keys: BTreeSet<(String, usize, bool, &'static str)> = BTreeSet::new();
     for leaf in leaves_a.iter().chain(leaves_b.iter()) {
-        let enc = encoding_for_target(
-            &leaf.target_id,
-            &cfg.kg3_encoding,
-            &cfg.ss3_encoding,
-            &cfg.kt4_encoding,
-        )?;
-        if enc == Some(KG3_ENCODING) {
-            need_kg3_templates = true;
-        }
-        if let Some(sym @ (SYMBOLIC_ENCODING | AUTO_ENCODING | SYMBOLIC_V2_ENCODING)) = enc {
-            symbolic_keys.insert((
-                leaf.target_id.clone(),
-                leaf.branch_id,
-                leaf.assume_minimal,
-                sym,
-            ));
-        }
         branch_modes
             .entry((leaf.target_id.clone(), leaf.assume_minimal))
             .or_default()
@@ -1889,6 +1915,47 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
         let bids: Vec<usize> = bids_set.iter().copied().collect();
         cache.preload_target_branches(tid, &bids, *am)?;
     }
+
+    let mut target_qs_map: HashMap<String, u32> = HashMap::new();
+    let mut need_kg3_templates = false;
+    let mut symbolic_keys: BTreeSet<(String, usize, bool, &'static str)> = BTreeSet::new();
+    for leaf in leaves_a.iter().chain(leaves_b.iter()) {
+        let q = if let Some(&q) = target_qs_map.get(&leaf.target_id) {
+            q
+        } else {
+            let q = cache
+                .get(&leaf.target_id, leaf.branch_id, leaf.assume_minimal)?
+                .meta
+                .q;
+            target_qs_map.insert(leaf.target_id.clone(), q);
+            q
+        };
+        let enc = encoding_for_target(
+            &leaf.target_id,
+            q,
+            &cfg.kg3_encoding,
+            &cfg.ss3_encoding,
+            &cfg.kt4_encoding,
+            &cfg.f3_encoding,
+        )?;
+        if enc == Some(KG3_ENCODING) {
+            need_kg3_templates = true;
+        }
+        if let Some(
+            sym @ (SYMBOLIC_ENCODING | AUTO_ENCODING | SYMBOLIC_V2_ENCODING | SYMBOLIC_V3_ENCODING
+            | F3_SYMBOLIC_ENCODING),
+        ) = enc
+        {
+            symbolic_keys.insert((
+                leaf.target_id.clone(),
+                leaf.branch_id,
+                leaf.assume_minimal,
+                sym,
+            ));
+        }
+    }
+    let target_qs = Arc::new(target_qs_map);
+
     let templates = if need_kg3_templates {
         Some(Arc::new(cache.kg3_templates()?))
     } else {
@@ -1906,7 +1973,8 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
         symbolic_keys.len()
     );
 
-    let enc_label = match cfg.suite.as_str() {
+    let has_f3 = target_qs.values().any(|&q| q == 3);
+    let mut enc_label = match cfg.suite.as_str() {
         "a" => cfg.kg3_encoding.clone(),
         "b" if cfg.kt4_encoding == "base" => cfg.ss3_encoding.clone(),
         "b" => format!("ss3:{} kt4:{}", cfg.ss3_encoding, cfg.kt4_encoding),
@@ -1918,6 +1986,14 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
             cfg.kg3_encoding, cfg.ss3_encoding, cfg.kt4_encoding
         ),
     };
+    if has_f3 {
+        let all_f3 = !target_qs.is_empty() && target_qs.values().all(|&q| q == 3);
+        if all_f3 {
+            enc_label = format!("f3:{}", cfg.f3_encoding);
+        } else {
+            enc_label = format!("{enc_label} f3:{}", cfg.f3_encoding);
+        }
+    }
     let manifest_stem = cfg
         .manifest_path
         .file_stem()
@@ -1957,6 +2033,7 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
             &tools,
             &cache,
             templates.as_ref(),
+            &target_qs,
             &cfg,
             &witness_dir,
             solver_kind,
@@ -1997,6 +2074,7 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
             &tools,
             &cache,
             templates.as_ref(),
+            &target_qs,
             &cfg,
             &witness_dir,
             solver_kind,
@@ -2057,6 +2135,7 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
         "kg3_encoding": cfg.kg3_encoding,
         "ss3_encoding": cfg.ss3_encoding,
         "kt4_encoding": cfg.kt4_encoding,
+        "f3_encoding": cfg.f3_encoding,
         "workers": cfg.workers,
         "pin_mode": cfg.pin_mode.as_str(),
         "pinned_cpus_count": cpus.len(),

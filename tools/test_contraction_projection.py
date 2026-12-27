@@ -5,9 +5,14 @@ from pathlib import Path
 import unittest
 
 from contraction_tight import (
-    append_symbolic_v2_clauses, auto_extra_clauses, extra_clauses, extra_clauses_v2, parity,
+    ENCODING_F3_V1, ENCODING_V3,
+    append_f3_v1_clauses, append_symbolic_v2_clauses, append_symbolic_v3_clauses,
+    auto_extra_clauses, extra_clauses, extra_clauses_f3_v1, extra_clauses_v2,
+    extra_clauses_v3, parity,
 )
-from sat_tensor_rank import CNFBuilder, encode_f2_rank, verify_decomposition, decode_factors
+from sat_tensor_rank import (
+    CNFBuilder, encode_f2_rank, encode_f3_rank, verify_decomposition, decode_factors,
+)
 from structured_tensors import IntTensor, build_structured_tensor, concise_reduction
 from test_contraction_tight import satisfiable
 
@@ -69,12 +74,16 @@ class ProjectionTests(unittest.TestCase):
                                  lex_start_col=int('fixed_A0' in branch or 'fixed_B0' in branch))
             symbolic = extra_clauses(enc, tensor)
             symbolic_v2 = extra_clauses_v2(enc, tensor)
+            symbolic_v3 = extra_clauses_v3(enc, tensor)
             auto = auto_extra_clauses(enc, tensor, branch, minimal)
             enc_v2 = encode_f2_rank(tensor, rank, minimal, mode_perm=perm, **branch,
                                     lex_start_col=int('fixed_A0' in branch or 'fixed_B0' in branch))
             append_symbolic_v2_clauses(enc_v2, tensor)
+            enc_v3 = encode_f2_rank(tensor, rank, minimal, mode_perm=perm, **branch,
+                                    lex_start_col=int('fixed_A0' in branch or 'fixed_B0' in branch))
+            append_symbolic_v3_clauses(enc_v3, tensor)
             if rank == 1:
-                for extra in (symbolic, symbolic_v2, auto):
+                for extra in (symbolic, symbolic_v2, symbolic_v3, auto):
                     self.assertFalse(satisfiable(extra.clauses))
             else:
                 self.assertNotEqual(auto.clauses, symbolic.clauses)
@@ -89,10 +98,11 @@ class ProjectionTests(unittest.TestCase):
                 count += valid
                 self.assertEqual(extends(enc.cnf.clauses, assignment), valid)
                 self.assertEqual(extends(enc_v2.cnf.clauses, assignment), valid)
+                self.assertEqual(extends(enc_v3.cnf.clauses, assignment), valid)
                 # Additional clauses are conjoined with the baseline. Its
                 # auxiliary variables and the new ones are disjoint.
                 if valid:
-                    for extra in (symbolic, symbolic_v2, auto):
+                    for extra in (symbolic, symbolic_v2, symbolic_v3, auto):
                         self.assertTrue(extends(extra.clauses, assignment), (dims, bits, branch))
                     if entries == {(0, 0, 0): 1} and dims == (1, 2, 2) and rank == 2:
                         b_out = any(col[1] for col in columns[1])
@@ -147,6 +157,116 @@ class ProjectionTests(unittest.TestCase):
         _, nodes = audit_tree("test", 1, records, {root: edge}, {})
         self.assertFalse(nodes["ref"][-1])
 
+        # Verify v3 accepted for F2 only and f3-v1 accepted for F3 only.
+        f2_recs = {"a": dict(raw_lrat_sha256="a"*64, lrat_verified=True, cnf_encoding=ENCODING_V3),
+                   "b": dict(raw_lrat_sha256="b"*64, lrat_verified=True),
+                   "ref": dict(raw_lrat_sha256="c"*64, lrat_verified=True)}
+        rep, _ = audit_tree("test", 1, f2_recs, {root: edge}, {"q": 2})
+        self.assertTrue(rep["passed"])
+        rep, _ = audit_tree("test", 1, f2_recs, {root: edge}, {"q": 3})
+        self.assertFalse(rep["passed"])
+
+        f3_recs = {"a": dict(raw_lrat_sha256="a"*64, lrat_verified=True, cnf_encoding=ENCODING_F3_V1),
+                   "b": dict(raw_lrat_sha256="b"*64, lrat_verified=True),
+                   "ref": dict(raw_lrat_sha256="c"*64, lrat_verified=True)}
+        rep, _ = audit_tree("test", 1, f3_recs, {root: edge}, {"q": 3})
+        self.assertTrue(rep["passed"])
+        rep, _ = audit_tree("test", 1, f3_recs, {root: edge}, {"q": 2})
+        self.assertFalse(rep["passed"])
+        f3_ref = dict(f3_recs)
+        f3_ref["ref"] = dict(raw_lrat_sha256="c"*64, lrat_verified=True, cnf_encoding=ENCODING_F3_V1)
+        rep, _ = audit_tree("test", 1, f3_ref, {root: edge}, {"q": 3})
+        self.assertFalse(rep["passed"])
+
+    def test_exhaustive_f3_projection(self):
+        def f3_cols_valid(tensor, rank, perm, cols):
+            for xyz in it.product(*(range(d) for d in tensor.dims)):
+                val = sum(cols[0][i][xyz[perm[0]]] * cols[1][i][xyz[perm[1]]]
+                          * cols[2][i][xyz[perm[2]]] for i in range(rank))
+                if (val - tensor.entries.get(xyz, 0)) % 3 != 0:
+                    return False
+            return True
+
+        def f3_assign(enc, cols):
+            lits = set()
+            for mat, col_list in ((enc.A_vars, cols[0]), (enc.B_vars, cols[1]), (enc.C_vars, cols[2])):
+                for row_idx, row in enumerate(mat):
+                    for m, (nz, neg) in enumerate(row):
+                        v = col_list[m][row_idx]
+                        lits.add(nz if v != 0 else -nz)
+                        lits.add(neg if v == 2 else -neg)
+            return lits
+
+        # Test codim-1 projective line cases (q_B=0, q_C=2) and (q_C=0, q_B=2)
+        # plus Sylvester (q_B=1, q_C=1) and nontrivial mode perm.
+        cases = [
+            ((1, 2, 2), {(0, 0, 0): 1}, 2, (0, 1, 2), False),
+            ((1, 2, 2), {(0, 0, 0): 1, (0, 1, 1): 2}, 2, (0, 1, 2), True),
+            ((1, 1, 3), {(0, 0, 0): 1}, 2, (0, 1, 2), False),
+            ((1, 3, 1), {(0, 0, 0): 2}, 2, (0, 1, 2), False),
+            ((2, 1, 2), {(1, 0, 0): 1, (0, 0, 1): 2}, 2, (2, 0, 1), True),
+        ]
+        for dims, entries, rank, perm, minimal in cases:
+            tensor = IntTensor("f3_proj", dims, entries)
+            enc = encode_f3_rank(tensor, rank, minimal, mode_perm=perm)
+            extra = extra_clauses_f3_v1(enc, tensor)
+            enc_full = encode_f3_rank(tensor, rank, minimal, mode_perm=perm)
+            append_f3_v1_clauses(enc_full, tensor)
+            da, db, dc = enc.dims_abc
+            # Enumerate all projectively normalized A, B columns and arbitrary C columns
+            # (subset small enough to run fast while covering every valid F3 witness).
+            a_choices = [v for v in it.product((0, 1, 2), repeat=da)
+                         if (not minimal or any(v)) and (not any(v) or next(x for x in v if x) == 1)]
+            b_choices = [v for v in it.product((0, 1, 2), repeat=db)
+                         if (not minimal or any(v)) and (not any(v) or next(x for x in v if x) == 1)]
+            c_choices = [v for v in it.product((0, 1, 2), repeat=dc) if not minimal or any(v)]
+            valid_count = 0
+            # Sample all valid decompositions found by scanning A, B and solving C?
+            # Actually for these tiny cases:
+            if len(a_choices) ** rank * len(b_choices) ** rank * len(c_choices) ** rank <= 10000:
+                for a_cols in it.product(a_choices, repeat=rank):
+                    for b_cols in it.product(b_choices, repeat=rank):
+                        for c_cols in it.product(c_choices, repeat=rank):
+                            cols = (a_cols, b_cols, c_cols)
+                            if not f3_cols_valid(tensor, rank, perm, cols):
+                                continue
+                            valid_count += 1
+                            units = f3_assign(enc, cols)
+                            self.assertTrue(extends(extra.clauses, units), (dims, entries, cols))
+            else:
+                # For 1x1x3 / 1x3x1 / 1x2x2: pick representative valid decompositions
+                # covering rank-1 and rank-2 active sets (including zero-term non-minimal).
+                for a_cols in it.product(a_choices, repeat=rank):
+                    for b_cols in it.product(b_choices, repeat=rank):
+                        # Only check c_cols matching T directly (fast linear check on mode 0 slice).
+                        if (da, db, dc) == (1, 1, 3):
+                            # sum_m a_m[0]*b_m[0]*c_m == (t0, 0, 0) mod 3
+                            t0 = entries[(0, 0, 0)] % 3
+                            for c0 in c_choices:
+                                if (a_cols[0][0] * b_cols[0][0] * c0[0] - t0) % 3 == 0:
+                                    # Check c1 making sum 0 on coords 1,2 (same projective line!)
+                                    if a_cols[0][0] == 1 and b_cols[0][0] == 1 and a_cols[1][0] == 1 and b_cols[1][0] == 1:
+                                        c1 = ((t0 - c0[0]) % 3, (-c0[1]) % 3, (-c0[2]) % 3)
+                                        if not minimal or any(c1):
+                                            cols = (a_cols, b_cols, (c0, c1))
+                                            if f3_cols_valid(tensor, rank, perm, cols):
+                                                valid_count += 1
+                                                self.assertTrue(extends(extra.clauses, f3_assign(enc, cols)))
+                        elif (da, db, dc) == (1, 3, 1):
+                            t0 = entries[(0, 0, 0)] % 3
+                            for c_cols in it.product(c_choices, repeat=rank):
+                                cols = (a_cols, b_cols, c_cols)
+                                if f3_cols_valid(tensor, rank, perm, cols):
+                                    valid_count += 1
+                                    self.assertTrue(extends(extra.clauses, f3_assign(enc, cols)))
+                        else:
+                            for c_cols in it.product(c_choices, repeat=rank):
+                                cols = (a_cols, b_cols, c_cols)
+                                if f3_cols_valid(tensor, rank, perm, cols):
+                                    valid_count += 1
+                                    self.assertTrue(extends(extra.clauses, f3_assign(enc, cols)))
+            self.assertGreater(valid_count, 0, (dims, entries))
+
     def test_published_witness(self):
         path = next(ROOT.glob('runs/*phase-b1*/results/data/witnesses/kk3_f2_r8.json'))
         data = json.loads(path.read_text())
@@ -163,7 +283,7 @@ class ProjectionTests(unittest.TestCase):
         self.assertTrue(verify_decomposition(tensor, decode_factors(enc, model), 2))
         units = {i if bit else -i for i, bit in model.items()}
         for extra in (extra_clauses(enc, tensor), extra_clauses_v2(enc, tensor),
-                      auto_extra_clauses(enc, tensor, {}, False)):
+                      extra_clauses_v3(enc, tensor), auto_extra_clauses(enc, tensor, {}, False)):
             self.assertTrue(extends(extra.clauses, units))
 
     def test_published_kt4_witness(self):
@@ -181,6 +301,44 @@ class ProjectionTests(unittest.TestCase):
         self.assertTrue(verify_decomposition(ctx.Tc, decode_factors(enc, model), 2))
         units = {i if bit else -i for i, bit in model.items()}
         self.assertTrue(extends(extra_clauses_v2(enc, ctx.Tc).clauses, units))
+        self.assertTrue(extends(extra_clauses_v3(enc, ctx.Tc).clauses, units))
+
+    def test_published_f3_witness(self):
+        from verify_target_closure import rebuild_target_context
+        path = ROOT / 'runs/2026-12-10-run021-f3-r8/witnesses/witness_st3_pp_f3_r8.json'
+        data = json.loads(path.read_text())
+        ctx = rebuild_target_context('st3_pp_f3_r8')
+        self.assertTrue(verify_decomposition(ctx.Tc, data['factors_c'], 3))
+        enc = encode_f3_rank(ctx.Tc, ctx.core_rank, True, mode_perm=ctx.mode_perm)
+        factors = [[list(row) for row in data['factors_c'][k]] for k in enc.perm]
+        # Projectively normalize A and B columns (absorbing signs into C).
+        for m in range(ctx.core_rank):
+            for idx in (0, 1):
+                col = [row[m] for row in factors[idx]]
+                first = next((x % 3 for x in col if x % 3 != 0), 0)
+                if first == 2:
+                    for row in factors[idx]:
+                        row[m] = (2 * row[m]) % 3
+                    for row in factors[2]:
+                        row[m] = (2 * row[m]) % 3
+        order = sorted(
+            range(ctx.core_rank),
+            key=lambda i: [
+                bit
+                for mat in factors[:2]
+                for row in mat
+                for bit in (1 if row[i] % 3 != 0 else 0, 1 if row[i] % 3 == 2 else 0)
+            ],
+        )
+        units = set()
+        for vmat, mat in ((enc.A_vars, factors[0]), (enc.B_vars, factors[1]), (enc.C_vars, factors[2])):
+            for r_idx, row in enumerate(vmat):
+                for m, (nz, neg) in enumerate(row):
+                    val = mat[r_idx][order[m]] % 3
+                    units.add(nz if val != 0 else -nz)
+                    units.add(neg if val == 2 else -neg)
+        extra = extra_clauses_f3_v1(enc, ctx.Tc)
+        self.assertTrue(extends(extra.clauses, units))
 
 
 if __name__ == '__main__':

@@ -5,9 +5,13 @@ from types import SimpleNamespace
 import unittest
 
 from contraction_tight import (
-    CNFBuilder, directions, extra_clauses, extra_clauses_v2, auto_extra_clauses,
+    CNFBuilder, F3LinearCache, F3_EXTRA_GATES, MAX_DIRECTIONS,
+    directions, extra_clauses, extra_clauses_v2, extra_clauses_v3,
+    extra_clauses_f3_v1, auto_extra_clauses,
+    f3_directions, f3_nullspace, f3_rref,
     min_weight_nullspace, nullspace, parity, rref, thresholds,
 )
+from sat_tensor_rank import _decode_f3
 from structured_tensors import IntTensor
 
 
@@ -158,6 +162,280 @@ class ContractionTests(unittest.TestCase):
         self.assertTrue(satisfiable(auto.clauses, [-a[0][0], a[0][1], b[0][1], -b[1][1], c[0][1], -c[1][1]]))
         self.assertFalse(satisfiable(auto.clauses, [-a[0][0], a[0][1], b[1][1]]))
         self.assertEqual(auto.clauses, auto_extra_clauses(enc, tensor, {}, False).clauses)
+
+    def test_tight_guard_v3_rank_le1_and_k_rho_plus_2(self):
+        # T = e0 x e0 x e0, dims = (1, 3, 3): rho = 1, q_B = 2, q_C = 2.
+        tensor = IntTensor("tiny3", (1, 3, 3), {(0, 0, 0): 1})
+
+        def make_enc(dims, rank):
+            da, db, dc = dims
+            cnf = CNFBuilder()
+            a = [[cnf.new_var() for _ in range(rank)] for _ in range(da)]
+            b = [[cnf.new_var() for _ in range(rank)] for _ in range(db)]
+            c = [[cnf.new_var() for _ in range(rank)] for _ in range(dc)]
+            return SimpleNamespace(q=2, rank=rank, perm=(0, 1, 2), dims_abc=dims,
+                                   A_vars=a, B_vars=b, C_vars=c, cnf=cnf)
+
+        # rank = 2 (k = rho + 1)
+        e2 = make_enc((1, 3, 3), 2)
+        ex2 = extra_clauses_v3(e2, tensor)
+        a, b, c = e2.A_vars, e2.B_vars, e2.C_vars
+        self.assertEqual(ex2.clauses, extra_clauses_v3(e2, tensor).clauses)
+        # k = 0 < rho
+        self.assertFalse(satisfiable(ex2.clauses, [-a[0][0], -a[0][1]]))
+        # k = 1 = rho: neither B nor C may leave col/row space
+        self.assertFalse(satisfiable(ex2.clauses, [a[0][0], -a[0][1], b[1][0]]))
+        self.assertFalse(satisfiable(ex2.clauses, [a[0][0], -a[0][1], c[2][0]]))
+        # k = 2: one-sided rank-1 excess is SAT
+        self.assertTrue(satisfiable(ex2.clauses, [
+            a[0][0], a[0][1], b[1][0], -b[2][0], b[1][1], -b[2][1],
+            -c[1][0], -c[2][0], -c[1][1], -c[2][1],
+        ]))
+        # k = 2: one-sided rank-2 excess on B is UNSAT (eb_le1)
+        self.assertFalse(satisfiable(ex2.clauses, [
+            a[0][0], a[0][1], b[1][0], -b[2][0], -b[1][1], b[2][1],
+            -c[1][0], -c[2][0], -c[1][1], -c[2][1],
+        ]))
+        # k = 2: one-sided rank-2 excess on C is UNSAT (ec_le1)
+        self.assertFalse(satisfiable(ex2.clauses, [
+            a[0][0], a[0][1],
+            -b[1][0], -b[2][0], -b[1][1], -b[2][1],
+            c[1][0], -c[2][0], -c[1][1], c[2][1],
+        ]))
+        # k = 2: two-sided excess is UNSAT (-eb_nz, -ec_nz)
+        self.assertFalse(satisfiable(ex2.clauses, [a[0][0], a[0][1], b[1][0], c[1][0]]))
+
+        # rank = 3 (rho + 2 = 3)
+        e3 = make_enc((1, 3, 3), 3)
+        ex3 = extra_clauses_v3(e3, tensor)
+        a, b, c = e3.A_vars, e3.B_vars, e3.C_vars
+        # k = 3: one-sided rank-2 excess on B with eC = 0 IS SAT
+        self.assertTrue(satisfiable(ex3.clauses, [
+            a[0][0], a[0][1], a[0][2],
+            b[1][0], -b[2][0], -b[1][1], b[2][1], -b[1][2], -b[2][2],
+            -c[1][0], -c[2][0], -c[1][1], -c[2][1], -c[1][2], -c[2][2],
+        ]))
+        # k = 3: both sides rank-1 excess (eB = 1, eC = 1) IS SAT
+        self.assertTrue(satisfiable(ex3.clauses, [
+            a[0][0], a[0][1], a[0][2],
+            b[1][0], -b[2][0], -b[1][1], -b[2][1], -b[1][2], -b[2][2],
+            c[1][0], -c[2][0], -c[1][1], -c[2][1], -c[1][2], -c[2][2],
+        ]))
+        # k = 3: eB = 2 and eC = 1 is UNSAT
+        self.assertFalse(satisfiable(ex3.clauses, [
+            a[0][0], a[0][1], a[0][2],
+            b[1][0], -b[2][0], -b[1][1], b[2][1], -b[1][2], -b[2][2],
+            c[1][0], -c[2][0], -c[1][1], -c[2][1], -c[1][2], -c[2][2],
+        ]))
+        # k = 3: eB = 1 and eC = 2 is UNSAT
+        self.assertFalse(satisfiable(ex3.clauses, [
+            a[0][0], a[0][1], a[0][2],
+            b[1][0], -b[2][0], -b[1][1], -b[2][1], -b[1][2], -b[2][2],
+            c[1][0], -c[2][0], -c[1][1], c[2][1], -c[1][2], -c[2][2],
+        ]))
+
+        # rank = 4 (k = rho + 3 = 4): eB = 2 and eC = 2 IS SAT (higher3 guard releases)
+        e4 = make_enc((1, 3, 3), 4)
+        ex4 = extra_clauses_v3(e4, tensor)
+        a, b, c = e4.A_vars, e4.B_vars, e4.C_vars
+        self.assertTrue(satisfiable(ex4.clauses, [
+            a[0][0], a[0][1], a[0][2], a[0][3],
+            b[1][0], -b[2][0], -b[1][1], b[2][1],
+            c[1][0], -c[2][0], -c[1][1], c[2][1],
+        ]))
+
+        # q_B = 0, q_C = 2: higher2 rank-<=1 STILL holds; higher3 does NOT!
+        tb1 = IntTensor("b1_c3", (1, 1, 3), {(0, 0, 0): 1})
+        eb2 = make_enc((1, 1, 3), 2)
+        exb2 = extra_clauses_v3(eb2, tb1)
+        self.assertFalse(satisfiable(exb2.clauses, [
+            eb2.A_vars[0][0], eb2.A_vars[0][1],
+            eb2.C_vars[1][0], -eb2.C_vars[2][0], -eb2.C_vars[1][1], eb2.C_vars[2][1],
+        ]))
+        eb3 = make_enc((1, 1, 3), 3)
+        exb3 = extra_clauses_v3(eb3, tb1)
+        self.assertTrue(satisfiable(exb3.clauses, [
+            eb3.A_vars[0][0], eb3.A_vars[0][1], eb3.A_vars[0][2],
+            eb3.C_vars[1][0], -eb3.C_vars[2][0], -eb3.C_vars[1][1], eb3.C_vars[2][1],
+        ]))
+
+        # Wrong field fails closed
+        with self.assertRaises(ValueError):
+            extra_clauses_v3(SimpleNamespace(q=3), tensor)
+
+    def test_f3_extra_gates_truth_tables(self):
+        # Verify sub2, nz2_add, nz2_sub exhaustively across all bit assignments.
+        def check_table(name, n_vars, pred):
+            table = F3_EXTRA_GATES[name]
+            for m in range(1 << n_vars):
+                if (m >> 0) & 1 == 0 and (m >> 1) & 1 == 1:
+                    continue
+                if (m >> 2) & 1 == 0 and (m >> 3) & 1 == 1:
+                    continue
+                sat = all(
+                    any(((m >> (abs(lit) - 1)) & 1) == (1 if lit > 0 else 0) for lit in cl)
+                    for cl in table
+                )
+                self.assertEqual(sat, pred(m), (name, m))
+
+        check_table("sub2", 6, lambda m: (
+            _decode_f3((m >> 4) & 1, (m >> 5) & 1) is not None
+            and (_decode_f3((m >> 0) & 1, (m >> 1) & 1)
+                 - _decode_f3((m >> 2) & 1, (m >> 3) & 1)) % 3
+            == _decode_f3((m >> 4) & 1, (m >> 5) & 1)
+        ))
+        check_table("nz2_add", 5, lambda m: (
+            ((m >> 4) & 1) == int((_decode_f3((m >> 0) & 1, (m >> 1) & 1)
+                                    + _decode_f3((m >> 2) & 1, (m >> 3) & 1)) % 3 != 0)
+        ))
+        check_table("nz2_sub", 5, lambda m: (
+            ((m >> 4) & 1) == int((_decode_f3((m >> 0) & 1, (m >> 1) & 1)
+                                    - _decode_f3((m >> 2) & 1, (m >> 3) & 1)) % 3 != 0)
+        ))
+
+    def test_f3_directions_rref_nullspace(self):
+        for d, expected in ((1, 1), (2, 4), (3, 13), (4, 40)):
+            dirs = list(f3_directions(d))
+            self.assertEqual(len(dirs), expected)
+            self.assertEqual(len(set(dirs)), expected)
+            for v in dirs:
+                first_nz = next(x for x in v if x != 0)
+                self.assertEqual(first_nz, 1)
+        dirs8 = list(f3_directions(8))
+        self.assertEqual(len(dirs8), MAX_DIRECTIONS)
+        self.assertEqual(len(set(dirs8)), MAX_DIRECTIONS)
+
+        # Exhaustive nullspace check on 2x3 matrices over F3
+        all_rows = list(itertools.product((0, 1, 2), repeat=3))
+        for r0, r1 in itertools.product(all_rows[::3], all_rows[::2]):
+            rows = [r0, r1]
+            _, pivots = rref_res = f3_rref(rows, 3)
+            basis = f3_nullspace(rows, 3)
+            self.assertEqual(len(basis), 3 - len(pivots))
+            for v in basis:
+                self.assertEqual(next(x for x in v if x != 0), 1)
+            span = {(0, 0, 0)}
+            for v in basis:
+                self.assertNotIn(v, span)
+                for row in rows:
+                    self.assertEqual(sum(a * b for a, b in zip(v, row)) % 3, 0)
+                span = {
+                    tuple((x + s * y) % 3 for x, y in zip(w, v))
+                    for w in span for s in (0, 1, 2)
+                }
+            expected = {
+                w for w in all_rows
+                if all(sum(a * b for a, b in zip(w, row)) % 3 == 0 for row in rows)
+            }
+            self.assertEqual(span, expected)
+
+    def test_f3_linear_cache(self):
+        cnf = CNFBuilder()
+        factors = []
+        for _ in range(4):
+            nz = cnf.new_var()
+            neg = cnf.new_var()
+            cnf.add(nz, -neg)
+            factors.append([(nz, neg)])
+        base_vars = cnf.n_vars
+        cache = F3LinearCache(cnf)
+        # Weight-1: 0 aux vars
+        z1 = cache.get_nz(0, factors, 0, (0, 1, 0, 0))
+        self.assertEqual(z1, factors[1][0][0])
+        self.assertEqual(cnf.n_vars, base_vars)
+        # Weight-2: 1 aux var for get_nz
+        z2 = cache.get_nz(0, factors, 0, (1, 0, 2, 0))
+        self.assertEqual(cnf.n_vars, base_vars + 1)
+        # Weight-3 and weight-4 with mixed signs
+        z3 = cache.get_nz(0, factors, 0, (1, 2, 1, 0))
+        z4 = cache.get_nz(0, factors, 0, (1, 1, 2, 2))
+        for vals in itertools.product((0, 1, 2), repeat=4):
+            units = []
+            for (nz, neg), v in zip((f[0] for f in factors), vals):
+                units.append(nz if v != 0 else -nz)
+                units.append(neg if v == 2 else -neg)
+            for z, vec in (
+                (z1, (0, 1, 0, 0)),
+                (z2, (1, 0, 2, 0)),
+                (z3, (1, 2, 1, 0)),
+                (z4, (1, 1, 2, 2)),
+            ):
+                want = sum(a * b for a, b in zip(vals, vec)) % 3 != 0
+                self.assertTrue(satisfiable(cnf.clauses, units + [z if want else -z]))
+                self.assertFalse(satisfiable(cnf.clauses, units + [-z if want else z]))
+
+    def test_f3_contraction_v1_guards(self):
+        def make_f3_enc(dims, rank):
+            da, db, dc = dims
+            cnf = CNFBuilder()
+
+            def mk(d):
+                mat = []
+                for _ in range(d):
+                    row = []
+                    for _ in range(rank):
+                        nz = cnf.new_var()
+                        neg = cnf.new_var()
+                        cnf.add(nz, -neg)
+                        row.append((nz, neg))
+                    mat.append(row)
+                return mat
+
+            return SimpleNamespace(q=3, rank=rank, perm=(0, 1, 2), dims_abc=dims,
+                                   A_vars=mk(da), B_vars=mk(db), C_vars=mk(dc), cnf=cnf)
+
+        def assign_vec(mat, col, vals):
+            lits = []
+            for row, v in zip(mat, vals):
+                nz, neg = row[col]
+                v %= 3
+                lits.append(nz if v != 0 else -nz)
+                lits.append(neg if v == 2 else -neg)
+            return lits
+
+        # Case 1: q_B = 1, q_C = 1 (Sylvester dichotomy)
+        t22 = IntTensor("f3_22", (1, 2, 2), {(0, 0, 0): 1})
+        e = make_f3_enc((1, 2, 2), 2)
+        ex = extra_clauses_f3_v1(e, t22)
+        self.assertEqual(ex.clauses, extra_clauses_f3_v1(e, t22).clauses)
+        # k = 0 < rho
+        self.assertFalse(satisfiable(ex.clauses, assign_vec(e.A_vars, 0, [0]) + assign_vec(e.A_vars, 1, [0])))
+        # k = 1 = rho: neither B nor C may leave subspace
+        self.assertFalse(satisfiable(ex.clauses, assign_vec(e.A_vars, 0, [1]) + assign_vec(e.A_vars, 1, [0]) + assign_vec(e.B_vars, 0, [0, 2])))
+        self.assertFalse(satisfiable(ex.clauses, assign_vec(e.A_vars, 0, [1]) + assign_vec(e.A_vars, 1, [0]) + assign_vec(e.C_vars, 0, [0, 1])))
+        # k = 2: one-sided SAT, two-sided UNSAT
+        self.assertTrue(satisfiable(ex.clauses, assign_vec(e.A_vars, 0, [1]) + assign_vec(e.A_vars, 1, [1])
+                                    + assign_vec(e.B_vars, 0, [1, 2]) + assign_vec(e.B_vars, 1, [1, 0])
+                                    + assign_vec(e.C_vars, 0, [1, 0]) + assign_vec(e.C_vars, 1, [1, 0])))
+        self.assertFalse(satisfiable(ex.clauses, assign_vec(e.A_vars, 0, [1]) + assign_vec(e.A_vars, 1, [1])
+                                     + assign_vec(e.B_vars, 0, [1, 1]) + assign_vec(e.C_vars, 1, [1, 2])))
+
+        # Case 2: q_B = 0, q_C = 2 (codim-1 projective line on C)
+        t13 = IntTensor("f3_13", (1, 1, 3), {(0, 0, 0): 1})
+        ec = make_f3_enc((1, 1, 3), 2)
+        exc = extra_clauses_f3_v1(ec, t13)
+        # Same projective line (1,1) and (2,2) -> SAT
+        self.assertTrue(satisfiable(exc.clauses, assign_vec(ec.A_vars, 0, [1]) + assign_vec(ec.A_vars, 1, [1])
+                                    + assign_vec(ec.C_vars, 0, [0, 1, 1]) + assign_vec(ec.C_vars, 1, [1, 2, 2])))
+        # Different projective lines (1,1) and (1,2) -> UNSAT
+        self.assertFalse(satisfiable(exc.clauses, assign_vec(ec.A_vars, 0, [1]) + assign_vec(ec.A_vars, 1, [1])
+                                     + assign_vec(ec.C_vars, 0, [0, 1, 1]) + assign_vec(ec.C_vars, 1, [0, 1, 2])))
+        # Different projective lines (1,0) and (0,1) -> UNSAT
+        self.assertFalse(satisfiable(exc.clauses, assign_vec(ec.A_vars, 0, [1]) + assign_vec(ec.A_vars, 1, [1])
+                                     + assign_vec(ec.C_vars, 0, [0, 1, 0]) + assign_vec(ec.C_vars, 1, [0, 0, 1])))
+
+        # Case 3: q_C = 0, q_B = 2 (codim-1 projective line on B)
+        t31 = IntTensor("f3_31", (1, 3, 1), {(0, 0, 0): 1})
+        eb = make_f3_enc((1, 3, 1), 2)
+        exb = extra_clauses_f3_v1(eb, t31)
+        self.assertTrue(satisfiable(exb.clauses, assign_vec(eb.A_vars, 0, [1]) + assign_vec(eb.A_vars, 1, [2])
+                                    + assign_vec(eb.B_vars, 0, [1, 1, 2]) + assign_vec(eb.B_vars, 1, [0, 2, 1])))
+        self.assertFalse(satisfiable(exb.clauses, assign_vec(eb.A_vars, 0, [1]) + assign_vec(eb.A_vars, 1, [2])
+                                     + assign_vec(eb.B_vars, 0, [0, 1, 1]) + assign_vec(eb.B_vars, 1, [0, 1, 2])))
+
+        # Wrong field fails closed
+        with self.assertRaises(ValueError):
+            extra_clauses_f3_v1(SimpleNamespace(q=2), t22)
 
 
 if __name__ == "__main__":
