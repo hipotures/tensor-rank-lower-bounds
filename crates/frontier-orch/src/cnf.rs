@@ -5,7 +5,7 @@ use std::io::{BufWriter, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct VarInfo {
@@ -62,6 +62,27 @@ fn lit_to_idx(lit: i32, n_vars: usize) -> usize {
 
 impl Bcp0Engine {
     pub fn from_dimacs_body(n_vars: usize, body: &[u8]) -> Self {
+        let raw_clauses = Self::parse_dimacs_body(body);
+        Self::from_raw_clauses(n_vars, raw_clauses)
+    }
+
+    /// Build a `Bcp0Engine` combining a base DIMACS body with extra clauses (e.g.
+    /// `SymbolicContraction` clauses). Variables above `n_vars` are accommodated automatically.
+    #[allow(dead_code)]
+    pub fn from_base_and_extra(n_vars: usize, body: &[u8], extra_clauses: &[Vec<i32>]) -> Self {
+        let mut raw_clauses = Self::parse_dimacs_body(body);
+        let mut eff_n_vars = n_vars;
+        raw_clauses.reserve(extra_clauses.len());
+        for cl in extra_clauses {
+            for &lit in cl {
+                eff_n_vars = eff_n_vars.max(lit.unsigned_abs() as usize);
+            }
+            raw_clauses.push(cl.clone());
+        }
+        Self::from_raw_clauses(eff_n_vars, raw_clauses)
+    }
+
+    fn parse_dimacs_body(body: &[u8]) -> Vec<Vec<i32>> {
         let mut raw_clauses: Vec<Vec<i32>> = Vec::with_capacity(20_000);
         let mut cur: Vec<i32> = Vec::with_capacity(8);
 
@@ -99,7 +120,10 @@ impl Bcp0Engine {
         if !cur.is_empty() {
             raw_clauses.push(cur);
         }
+        raw_clauses
+    }
 
+    fn from_raw_clauses(n_vars: usize, raw_clauses: Vec<Vec<i32>>) -> Self {
         // Level-0 base simplification once
         let mut base_assign = vec![0u8; n_vars + 1];
         let mut units: VecDeque<i32> = VecDeque::new();
@@ -1101,8 +1125,8 @@ pub struct BaseCnfCache {
     repo_root: PathBuf,
     specs_cache_dir: PathBuf,
     base_cache_dir: PathBuf,
-    loaded: Mutex<HashMap<(String, usize, bool), Arc<BaseBranchData>>>,
-    symbolic: Mutex<HashMap<(String, usize, bool, String), Arc<SymbolicContraction>>>,
+    loaded: RwLock<HashMap<(String, usize, bool), Arc<BaseBranchData>>>,
+    symbolic: RwLock<HashMap<(String, usize, bool, String), Arc<SymbolicContraction>>>,
 }
 
 impl BaseCnfCache {
@@ -1112,8 +1136,8 @@ impl BaseCnfCache {
             repo_root,
             specs_cache_dir,
             base_cache_dir,
-            loaded: Mutex::new(HashMap::new()),
-            symbolic: Mutex::new(HashMap::new()),
+            loaded: RwLock::new(HashMap::new()),
+            symbolic: RwLock::new(HashMap::new()),
         }
     }
 
@@ -1179,7 +1203,13 @@ impl BaseCnfCache {
             m.assume_minimal,
             encoding.to_string(),
         );
-        let mut cache = self.symbolic.lock().map_err(|e| e.to_string())?;
+        {
+            let cache = self.symbolic.read().map_err(|e| e.to_string())?;
+            if let Some(value) = cache.get(&key) {
+                return Ok(Arc::clone(value));
+            }
+        }
+        let mut cache = self.symbolic.write().map_err(|e| e.to_string())?;
         if let Some(value) = cache.get(&key) {
             return Ok(Arc::clone(value));
         }
@@ -1316,9 +1346,15 @@ impl BaseCnfCache {
         assume_minimal: bool,
     ) -> Result<Arc<BaseBranchData>, String> {
         let key = (target_id.to_string(), branch_id, assume_minimal);
+        {
+            let guard = self.loaded.read().map_err(|e| e.to_string())?;
+            if let Some(d) = guard.get(&key) {
+                return Ok(Arc::clone(d));
+            }
+        }
         // Serialize the cold export, not just insertion. Two writers for the
         // same metadata file would otherwise race on its temporary name.
-        let mut guard = self.loaded.lock().map_err(|e| e.to_string())?;
+        let mut guard = self.loaded.write().map_err(|e| e.to_string())?;
         if let Some(d) = guard.get(&key) {
             return Ok(Arc::clone(d));
         }
@@ -1460,5 +1496,36 @@ mod cache_tests {
             leaf_encoding(&spec, 2, true, ContractionMode::SymbolicV2),
             None
         );
+    }
+
+    #[test]
+    fn bcp0_from_base_and_extra_propagates_contraction_clauses() {
+        // Base CNF has two unrelated clauses over vars 1..=3.
+        let base_body = b"1 2 0\n2 3 0\n";
+        let base_only = Bcp0Engine::from_dimacs_body(3, base_body);
+        let st_base = base_only.probe(&[1]);
+        assert_eq!(st_base.conflict, 0.0);
+        assert_eq!(st_base.propagated_count, 1.0);
+
+        // Extra contraction clauses introduce a chain (-1 v 4) and (-4 v -2) and (-2 v 5)
+        // including an auxiliary variable 5 > base n_vars (3).
+        let extra = vec![vec![-1, 4], vec![-4, -2], vec![-2, 5]];
+        let with_extra = Bcp0Engine::from_base_and_extra(3, base_body, &extra);
+        assert_eq!(with_extra.n_vars, 5);
+        // Probing [1] propagates 1 -> 4 -> -2 -> 3 (from base clause 2 3 0)!
+        let st_extra = with_extra.probe(&[1]);
+        assert_eq!(st_extra.conflict, 0.0);
+        assert!(
+            st_extra.propagated_count >= 4.0,
+            "expected extra contraction cascade, got {}",
+            st_extra.propagated_count
+        );
+        // Contradictory extra unit clause (-1 v -3) combined with base cascade causes conflict.
+        let with_conflict = Bcp0Engine::from_base_and_extra(
+            3,
+            base_body,
+            &[vec![-1, 4], vec![-4, -2], vec![-1, -3]],
+        );
+        assert_eq!(with_conflict.probe(&[1]).conflict, 1.0);
     }
 }

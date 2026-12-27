@@ -6,7 +6,8 @@ use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, Recu
 use crate::features::N_TOTAL_FEATURES;
 use crate::solver::{
     generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored, thread_cpu,
-    verify_and_compress_lrat, verify_sat_via_python, SolveStatus, ToolPaths,
+    verify_and_compress_lrat, verify_and_compress_lrat_opts, verify_sat_via_python, SolveStatus,
+    ToolPaths,
 };
 use crate::storage::{free_gb, ProofStorage, SPILL_PREFIX};
 use crate::types::{
@@ -753,6 +754,133 @@ pub(crate) fn select_recube_cubes(
     (cubes, "march_cu", used_fallback, cuber_sec)
 }
 
+/// Emit a direct ASCII LRAT resolution refutation when `cubes` forms a complete binary
+/// decision tree of depth `1..=4` (e.g., from `factor_lookahead`, `factor_lookahead_2ply`,
+/// or `generate_tautology_cubes`). The trailing DIMACS clauses corresponding to `cubes` are
+/// assumed to be negated cubes occupying IDs `n_base_plus_cube_clauses + 1 ..= + cubes.len()`.
+pub(crate) fn emit_tautology_split_lrat(
+    n_base_plus_cube_clauses: usize,
+    cubes: &[Vec<i32>],
+    out_lrat: &Path,
+) -> bool {
+    if cubes.len() < 2 || cubes.len() > 16 {
+        return false;
+    }
+    // Validate cubes and convert each cube `c` into its negated CNF clause `(-l for l in c)`.
+    let mut nodes: Vec<(usize, Vec<i32>)> = Vec::with_capacity(cubes.len());
+    for (idx, c) in cubes.iter().enumerate() {
+        if c.is_empty() || c.len() > 4 {
+            return false;
+        }
+        let mut neg_lits = Vec::with_capacity(c.len());
+        let mut seen = Vec::with_capacity(c.len());
+        for &lit in c {
+            if lit == 0 {
+                return false;
+            }
+            let var = lit.unsigned_abs();
+            if seen.contains(&var) {
+                return false;
+            }
+            seen.push(var);
+            neg_lits.push(-lit);
+        }
+        nodes.push((n_base_plus_cube_clauses + 1 + idx, neg_lits));
+    }
+
+    fn build_resolution_tree(
+        nodes: &[(usize, Vec<i32>)],
+        prefix: &[i32],
+        depth: usize,
+        next_id: &mut usize,
+        lines: &mut String,
+    ) -> Option<usize> {
+        if nodes.is_empty() || depth > 4 {
+            return None;
+        }
+        if nodes.len() == 1 {
+            return nodes[0].1.is_empty().then_some(nodes[0].0);
+        }
+        // Pick a pivot variable appearing in every remaining clause, with both polarities present.
+        let mut pivot: Option<u32> = None;
+        for &cand_lit in &nodes[0].1 {
+            let v = cand_lit.unsigned_abs();
+            let mut has_pos = false;
+            let mut has_neg = false;
+            let mut all_present = true;
+            for (_, lits) in nodes {
+                if lits.iter().any(|&l| l == v as i32) {
+                    has_pos = true;
+                } else if lits.iter().any(|&l| l == -(v as i32)) {
+                    has_neg = true;
+                } else {
+                    all_present = false;
+                    break;
+                }
+            }
+            if all_present && has_pos && has_neg {
+                pivot = Some(v);
+                break;
+            }
+        }
+        let p = pivot? as i32;
+        let mut pos_nodes = Vec::with_capacity(nodes.len());
+        let mut neg_nodes = Vec::with_capacity(nodes.len());
+        for (cid, lits) in nodes {
+            let mut rem = Vec::with_capacity(lits.len().saturating_sub(1));
+            let mut is_pos = false;
+            for &l in lits {
+                if l == p {
+                    is_pos = true;
+                } else if l == -p {
+                    // stripped
+                } else {
+                    rem.push(l);
+                }
+            }
+            if is_pos {
+                pos_nodes.push((*cid, rem));
+            } else {
+                neg_nodes.push((*cid, rem));
+            }
+        }
+
+        let mut p_pos = Vec::with_capacity(prefix.len() + 1);
+        p_pos.extend_from_slice(prefix);
+        p_pos.push(p);
+        let id_pos = build_resolution_tree(&pos_nodes, &p_pos, depth + 1, next_id, lines)?;
+
+        let mut p_neg = Vec::with_capacity(prefix.len() + 1);
+        p_neg.extend_from_slice(prefix);
+        p_neg.push(-p);
+        let id_neg = build_resolution_tree(&neg_nodes, &p_neg, depth + 1, next_id, lines)?;
+
+        let id = *next_id;
+        *next_id += 1;
+        lines.push_str(&id.to_string());
+        for &l in prefix {
+            lines.push(' ');
+            lines.push_str(&l.to_string());
+        }
+        lines.push_str(" 0 ");
+        lines.push_str(&id_pos.to_string());
+        lines.push(' ');
+        lines.push_str(&id_neg.to_string());
+        lines.push_str(" 0\n");
+        Some(id)
+    }
+
+    let mut next_id = n_base_plus_cube_clauses + cubes.len() + 1;
+    let mut lines = String::new();
+    let Some(empty_id) = build_resolution_tree(&nodes, &[], 0, &mut next_id, &mut lines) else {
+        return false;
+    };
+    if empty_id == 0 || lines.is_empty() {
+        return false;
+    }
+    fs::write(out_lrat, lines).is_ok()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute_recube_inline(
     tools: &ToolPaths,
@@ -828,13 +956,14 @@ fn execute_recube_inline(
         .iter()
         .map(|c| c.iter().map(|&l| -l).collect())
         .collect();
-    let (n_vars_ref, _) = match bd.write_leaf_cnf(&ref_cnf_path, &job.spec.cube_lits, &ref_extra) {
-        Ok(info) => info,
-        Err(e) => {
-            errln!("[WRITE_ERR] {}: {}", ref_tag, e);
-            return failed("WRITE_ERR", solve_cpu + mc_sec);
-        }
-    };
+    let (n_vars_ref, total_clauses_ref) =
+        match bd.write_leaf_cnf(&ref_cnf_path, &job.spec.cube_lits, &ref_extra) {
+            Ok(info) => info,
+            Err(e) => {
+                errln!("[WRITE_ERR] {}: {}", ref_tag, e);
+                return failed("WRITE_ERR", solve_cpu + mc_sec);
+            }
+        };
 
     let ref_timeout = deadline
         .saturating_duration_since(Instant::now())
@@ -842,70 +971,19 @@ fn execute_recube_inline(
         .sub_clamped(5.0)
         .clamp(30.0, 90.0);
     let ref_start = Instant::now();
-    let mut ref_raw = run_solver_monitored(
-        tools,
-        SolverKind::Cadical,
-        &["--unsat".to_string()],
-        &ref_cnf_path,
-        &ref_lrat_path,
-        n_vars_ref,
-        ref_timeout,
-        deadline,
-        &job.cancel_flag,
-        global_stop,
-        max_raw_bytes,
-    );
-
-    if ref_raw.status == SolveStatus::Sat {
-        if let Some(ref model_txt) = ref_raw.model_text {
-            if let Ok(w_file) = verify_sat_via_python(
-                tools,
-                &job.spec.target_id,
-                job.spec.branch_id,
-                job.spec.assume_minimal,
-                &cfg.specs_cache_dir,
-                &ref_tag,
-                &cfg.witness_dir,
-                &cfg.tmp_dir,
-                model_txt,
-                &mut ref_raw.solver_sec,
-            ) {
-                job.cancel_flag.store(true, Ordering::SeqCst);
-                let _ = fs::remove_file(&ref_cnf_path);
-                let _ = fs::remove_file(&ref_lrat_path);
-                let _ = fs::remove_file(cnf_path);
-                return CompletedEvent::Sat {
-                    job_id: job.job_id,
-                    spec: LeafSpec {
-                        branch_tag: ref_tag,
-                        is_refutation: true,
-                        rec_level: next_lvl,
-                        ..job.spec.clone()
-                    },
-                    q: job.q,
-                    decision: job.decision.clone(),
-                    features: job.features,
-                    conflicts: conflicts + ref_raw.conflicts,
-                    cpu_sec: solve_cpu + mc_sec + ref_raw.solver_sec,
-                    wall_sec: solve_cpu + mc_sec + ref_raw.wall_sec,
-                    witness_file: w_file,
-                    paired_base_cpu: None,
-                    paired_base_arm: None,
-                    handoff: None,
-                };
-            }
-        }
-    }
-
+    let dest_ref_zst = cfg
+        .lrat_dir
+        .join(&job.spec.target_id)
+        .join(format!("{}.lrat.zst", ref_tag));
     let mut ref_verified: Option<VerifiedRecord> = None;
     let mut children: Vec<LeafSpec> = Vec::with_capacity(cubes.len() + 1);
-    let mut ref_cpu = ref_raw.solver_sec;
+    let mut ref_cpu = 0.0;
+    let mut ref_conflicts = 0u64;
 
-    if ref_raw.status == SolveStatus::Unsat {
-        let dest_ref_zst = cfg
-            .lrat_dir
-            .join(&job.spec.target_id)
-            .join(format!("{}.lrat.zst", ref_tag));
+    // Fast path: emit a direct ASCII LRAT resolution refutation for complete binary-tree splits
+    // (depth 1..=4) and verify with `lrat-check-frontier`, skipping CaDiCaL completely.
+    let n_base_plus_cube_clauses = total_clauses_ref.saturating_sub(cubes.len());
+    if emit_tautology_split_lrat(n_base_plus_cube_clauses, &cubes, &ref_lrat_path) {
         let ver = verify_and_compress_lrat(
             tools,
             &ref_cnf_path,
@@ -926,9 +1004,9 @@ fn execute_recube_inline(
                 branch_id: job.spec.branch_id,
                 is_refutation: true,
                 rec_level: next_lvl,
-                solver: "cadical-3.1.0-unsat".to_string(),
+                solver: "direct-tautology-lrat".to_string(),
                 drat_trim_sec: 0.0,
-                conflicts: ref_raw.conflicts,
+                conflicts: 0,
                 cpu_sec: (ref_cpu * 1000.0).round() / 1000.0,
                 wall_sec: (ref_start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
                 raw_lrat_bytes: ver.raw_lrat_bytes,
@@ -938,8 +1016,107 @@ fn execute_recube_inline(
                 lrat_zst_path: ver.lrat_zst_path,
                 lrat_verified: true,
                 ts: utc_now_iso(),
-                arm_id: Some("cadical_unsat".to_string()),
+                arm_id: Some("direct_tautology_lrat".to_string()),
             });
+        } else {
+            let _ = fs::remove_file(&ref_lrat_path);
+        }
+    }
+
+    if ref_verified.is_none() {
+        let mut ref_raw = run_solver_monitored(
+            tools,
+            SolverKind::Cadical,
+            &["--unsat".to_string()],
+            &ref_cnf_path,
+            &ref_lrat_path,
+            n_vars_ref,
+            ref_timeout,
+            deadline,
+            &job.cancel_flag,
+            global_stop,
+            max_raw_bytes,
+        );
+        ref_conflicts = ref_raw.conflicts;
+        ref_cpu += ref_raw.solver_sec;
+
+        if ref_raw.status == SolveStatus::Sat {
+            if let Some(ref model_txt) = ref_raw.model_text {
+                if let Ok(w_file) = verify_sat_via_python(
+                    tools,
+                    &job.spec.target_id,
+                    job.spec.branch_id,
+                    job.spec.assume_minimal,
+                    &cfg.specs_cache_dir,
+                    &ref_tag,
+                    &cfg.witness_dir,
+                    &cfg.tmp_dir,
+                    model_txt,
+                    &mut ref_raw.solver_sec,
+                ) {
+                    job.cancel_flag.store(true, Ordering::SeqCst);
+                    let _ = fs::remove_file(&ref_cnf_path);
+                    let _ = fs::remove_file(&ref_lrat_path);
+                    let _ = fs::remove_file(cnf_path);
+                    return CompletedEvent::Sat {
+                        job_id: job.job_id,
+                        spec: LeafSpec {
+                            branch_tag: ref_tag,
+                            is_refutation: true,
+                            rec_level: next_lvl,
+                            ..job.spec.clone()
+                        },
+                        q: job.q,
+                        decision: job.decision.clone(),
+                        features: job.features,
+                        conflicts: conflicts + ref_raw.conflicts,
+                        cpu_sec: solve_cpu + mc_sec + ref_raw.solver_sec,
+                        wall_sec: solve_cpu + mc_sec + ref_raw.wall_sec,
+                        witness_file: w_file,
+                        paired_base_cpu: None,
+                        paired_base_arm: None,
+                        handoff: None,
+                    };
+                }
+            }
+        }
+
+        if ref_raw.status == SolveStatus::Unsat {
+            let ver = verify_and_compress_lrat(
+                tools,
+                &ref_cnf_path,
+                &ref_lrat_path,
+                Some(&dest_ref_zst),
+                cfg.archive_lrat,
+                ref_timeout,
+                deadline,
+                &job.cancel_flag,
+                global_stop,
+            );
+            ref_cpu += ver.lrat_check_sec + ver.zstd_sec;
+            if ver.ok {
+                ref_verified = Some(VerifiedRecord {
+                    cnf_encoding: None,
+                    assume_minimal: Some(job.spec.assume_minimal),
+                    branch_tag: ref_tag.clone(),
+                    branch_id: job.spec.branch_id,
+                    is_refutation: true,
+                    rec_level: next_lvl,
+                    solver: "cadical-3.1.0-unsat".to_string(),
+                    drat_trim_sec: 0.0,
+                    conflicts: ref_raw.conflicts,
+                    cpu_sec: (ref_cpu * 1000.0).round() / 1000.0,
+                    wall_sec: (ref_start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
+                    raw_lrat_bytes: ver.raw_lrat_bytes,
+                    raw_lrat_sha256: ver.raw_lrat_sha256,
+                    lrat_zst_bytes: ver.lrat_zst_bytes,
+                    lrat_zst_sha256: ver.lrat_zst_sha256,
+                    lrat_zst_path: ver.lrat_zst_path,
+                    lrat_verified: true,
+                    ts: utc_now_iso(),
+                    arm_id: Some("cadical_unsat".to_string()),
+                });
+            }
         }
     }
 
@@ -997,7 +1174,7 @@ fn execute_recube_inline(
         ref_verified,
         child_tags,
         children,
-        conflicts: conflicts + ref_raw.conflicts,
+        conflicts: conflicts + ref_conflicts,
         solve_cpu_sec: solve_cpu,
         total_cpu_sec: solve_cpu + mc_sec + ref_cpu,
         handoff: None,
@@ -1382,7 +1559,7 @@ fn solve_worker_loop(
                     let mut raw_bytes = 0u64;
                     let mut raw_sha = String::new();
                     if dt_status == "OK" {
-                        let ver = verify_and_compress_lrat(
+                        let ver = verify_and_compress_lrat_opts(
                             &tools,
                             &cnf_path,
                             &lrat_path,
@@ -1392,6 +1569,7 @@ fn solve_worker_loop(
                             deadline,
                             &job.cancel_flag,
                             &global_stop,
+                            false,
                         );
                         lc_sec = ver.lrat_check_sec + ver.zstd_sec;
                         verified = ver.ok;
@@ -1784,6 +1962,56 @@ fn verify_worker_loop(
                         ver.status,
                         ver.detail
                     );
+                }
+            } else if fb_raw.status == SolveStatus::Sat {
+                errln!(
+                    "[VERIFY_ERR_SAT_FALLBACK] {} Kissat returned UNSAT but CaDiCaL fallback returned SAT (model_present={})",
+                    vj.spec.branch_tag,
+                    fb_raw.model_text.is_some()
+                );
+                if let Some(ref model_txt) = fb_raw.model_text {
+                    let mut verify_cpu = 0.0;
+                    match verify_sat_via_python(
+                        &tools,
+                        &vj.spec.target_id,
+                        vj.spec.branch_id,
+                        vj.spec.assume_minimal,
+                        &cfg.specs_cache_dir,
+                        &vj.spec.branch_tag,
+                        &cfg.witness_dir,
+                        &cfg.tmp_dir,
+                        model_txt,
+                        &mut verify_cpu,
+                    ) {
+                        Ok(w_file) => {
+                            vj.cancel_flag.store(true, Ordering::SeqCst);
+                            let _ = fs::remove_file(&vj.cnf_path);
+                            let _ = fs::remove_file(&vj.proof_path);
+                            let _ = fs::remove_file(&vj.lrat_path);
+                            let _ = tx_done.send(CompletedEvent::Sat {
+                                job_id: vj.job_id,
+                                spec: vj.spec,
+                                q: vj.q,
+                                decision: vj.decision,
+                                features: vj.features,
+                                conflicts,
+                                cpu_sec: solve_cpu + dt_sec + check_cpu + archive_cpu + verify_cpu,
+                                wall_sec: vj.t0.elapsed().as_secs_f64().max(vj.solve_wall_sec),
+                                witness_file: w_file,
+                                paired_base_cpu: None,
+                                paired_base_arm: None,
+                                handoff: vj.handoff,
+                            });
+                            continue;
+                        }
+                        Err(e) => {
+                            errln!(
+                                "[VERIFY_ERR_SAT_FALLBACK] {} witness verification failed: {}",
+                                vj.spec.branch_tag,
+                                e
+                            );
+                        }
+                    }
                 }
             } else {
                 errln!(
@@ -3445,4 +3673,100 @@ fn archive_policies_respect_coverage_and_never_request_disabled_archives() {
             used == 0
         );
     }
+}
+
+#[test]
+fn direct_tautology_split_lrat_verifies_depth_1_2_3_and_2ply() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let lrat_bin = root.join("work/bin/lrat-check-frontier");
+    let tmp = std::env::temp_dir().join(format!("taut_lrat_test_{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp);
+    let tools = ToolPaths {
+        repo_root: root.to_path_buf(),
+        kissat: lrat_bin.clone(),
+        cadical: lrat_bin.clone(),
+        nodus: lrat_bin.clone(),
+        drat_trim: lrat_bin.clone(),
+        lrat_check: lrat_bin.clone(),
+        march_cu: root.join("work/bin/march_cu"),
+        zstd: PathBuf::from("zstd"),
+    };
+
+    let base_clauses = vec![vec![1, 2], vec![-1, 3], vec![4]];
+    let n_vars = 20;
+    let cases: Vec<(&str, Vec<Vec<i32>>, usize)> = vec![
+        ("depth1", generate_tautology_cubes(&[5]), 1),
+        ("depth2", generate_tautology_cubes(&[5, 7]), 3),
+        ("depth3", generate_tautology_cubes(&[5, 7, 9]), 7),
+        (
+            "nonuniform_2ply",
+            vec![vec![5, 7], vec![5, -7], vec![-5, 9], vec![-5, -9]],
+            3,
+        ),
+        (
+            "asymmetric_2ply",
+            vec![vec![5], vec![-5, 9], vec![-5, -9]],
+            2,
+        ),
+    ];
+
+    for (name, cubes, expected_lines) in cases {
+        let cnf_path = tmp.join(format!("{}.cnf", name));
+        let lrat_path = tmp.join(format!("{}.lrat", name));
+        let mut cnf = format!("p cnf {} {}\n", n_vars, base_clauses.len() + cubes.len());
+        for cl in &base_clauses {
+            for &l in cl {
+                cnf.push_str(&format!("{} ", l));
+            }
+            cnf.push_str("0\n");
+        }
+        for c in &cubes {
+            for &l in c {
+                cnf.push_str(&format!("{} ", -l));
+            }
+            cnf.push_str("0\n");
+        }
+        fs::write(&cnf_path, cnf).unwrap();
+
+        assert!(
+            emit_tautology_split_lrat(base_clauses.len(), &cubes, &lrat_path),
+            "expected direct LRAT proof for {}",
+            name
+        );
+        let proof_txt = fs::read_to_string(&lrat_path).unwrap();
+        assert_eq!(
+            proof_txt.lines().count(),
+            expected_lines,
+            "unexpected proof line count for {}: {}",
+            name,
+            proof_txt
+        );
+        if lrat_bin.exists() {
+            let dl = Instant::now() + Duration::from_secs(10);
+            let no = AtomicBool::new(false);
+            let ver = verify_and_compress_lrat_opts(
+                &tools, &cnf_path, &lrat_path, None, false, 10.0, dl, &no, &no, false,
+            );
+            assert!(ver.ok, "{} failed lrat-check: {:?}", name, ver);
+        }
+    }
+
+    // Non-tautological / malformed splits must return false and fall back cleanly.
+    let bad_path = tmp.join("bad.lrat");
+    assert!(!emit_tautology_split_lrat(3, &[vec![5]], &bad_path));
+    assert!(!emit_tautology_split_lrat(
+        3,
+        &[vec![5], vec![6]],
+        &bad_path
+    ));
+    assert!(!emit_tautology_split_lrat(
+        3,
+        &[vec![5, 7], vec![5, -7], vec![-5, 9]],
+        &bad_path
+    ));
+    let _ = fs::remove_dir_all(&tmp);
 }

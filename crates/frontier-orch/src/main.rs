@@ -1738,7 +1738,7 @@ mod tests {
         };
 
         // Feed 140 leaves with a clean monotonic relationship between cube length (spec.cube_lits)
-        // and CPU cost: short cube (1 lit) -> 12s (hard), longer cube (4 lits) -> 0.8s (fast).
+        // and CPU cost: short cube (1 lit) -> 40s (hard), longer cube (4 lits) -> 0.8s (fast).
         for i in 0..140usize {
             let is_fast = i % 2 == 0;
             let lits = if is_fast { vec![1, 2, 3, 4] } else { vec![1] };
@@ -1755,7 +1755,7 @@ mod tests {
                 cube_lits: lits,
             };
             let (_, feat) = ctrl.decide("spec_f2", 2, &spec, &bd, 200, "auto");
-            let cpu = if is_fast { 0.8 } else { 15.0 };
+            let cpu = if is_fast { 0.8 } else { 40.0 };
             ctrl.record_outcome(
                 "spec_f2",
                 2,
@@ -1872,12 +1872,12 @@ mod tests {
             r2
         );
 
-        // 1) Calibrated (r2 >= 0.15) + fast leaf (pred_cpu <= 3.0s) -> cadical_unsat ALLOWED
+        // 1) Calibrated (r2 >= 0.15) + fast leaf (pred_cpu <= 25.0s) -> cadical_unsat ALLOWED
         //    with tight specialist cap in [15, 25]s and Kissat handoff arm!
         let (dec_fast, _) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, 200, "auto");
         assert!(
             dec_fast.expected_cpu_sec <= controller::F2_CADICAL_MAX_PRED_CPU,
-            "expected fast pred_cpu <= 3.0s, got {}",
+            "expected fast pred_cpu <= 25.0s, got {}",
             dec_fast.expected_cpu_sec
         );
         assert_eq!(dec_fast.arm_id, "cadical_unsat");
@@ -1912,11 +1912,11 @@ mod tests {
         assert_eq!(cad_tel["fallback_runs"], 0);
         assert_eq!(cad_tel["demoted"], false);
 
-        // 2) Calibrated (r2 >= 0.15) + medium/hard leaf (pred_cpu > 3.0s) -> cadical_unsat BLOCKED
+        // 2) Calibrated (r2 >= 0.15) + medium/hard leaf (pred_cpu > 25.0s) -> cadical_unsat BLOCKED
         let (dec_hard, _) = ctrl.decide("spec_f2", 2, &hard_spec, &bd, 200, "auto");
         assert!(
             dec_hard.expected_cpu_sec > controller::F2_CADICAL_MAX_PRED_CPU,
-            "expected hard pred_cpu > 3.0s, got {}",
+            "expected hard pred_cpu > 25.0s, got {}",
             dec_hard.expected_cpu_sec
         );
         assert_ne!(dec_hard.arm_id, "cadical_unsat");

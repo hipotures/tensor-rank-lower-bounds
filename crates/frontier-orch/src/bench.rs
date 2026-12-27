@@ -5,7 +5,7 @@ use crate::cnf::{
 use crate::pin::{discover_cpus, pin_current_thread, set_worker_pin_cpu, PinMode};
 use crate::solver::{
     generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored,
-    verify_and_compress_lrat, verify_sat_via_python, SolveStatus, ToolPaths,
+    verify_and_compress_lrat_opts, verify_sat_via_python, SolveStatus, ToolPaths,
 };
 use crate::types::{
     atomic_write_json, utc_now_iso, ArmConfig, CampaignState, LeafSpec, RecubeTreeEdge, SolverKind,
@@ -258,8 +258,9 @@ fn eval_single_arm_leaf(
                 }
             }
             if ok_for_lrat {
-                let ver = verify_and_compress_lrat(
+                let ver = verify_and_compress_lrat_opts(
                     tools, &cnf_path, &lrat_path, None, false, 120.0, deadline, &dummy, &dummy,
+                    false,
                 );
                 lrat_check_sec = ver.lrat_check_sec;
                 raw_lrat_bytes = ver.raw_lrat_bytes;
@@ -1512,8 +1513,9 @@ fn eval_bench_suite_leaf(
                 }
             }
             if ok_for_lrat {
-                let ver = verify_and_compress_lrat(
+                let ver = verify_and_compress_lrat_opts(
                     tools, &cnf_path, &lrat_path, None, false, 120.0, deadline, &dummy, &dummy,
+                    false,
                 );
                 check_cpu = ver.lrat_check_sec;
                 raw_lrat_bytes = ver.raw_lrat_bytes;

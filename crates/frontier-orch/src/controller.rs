@@ -29,7 +29,7 @@ const RECENCY_HALF_LIFE_LEAVES: f64 = 250.0;
 pub const TIER2_R2_GATE: f64 = 0.05;
 pub const TIER2_TAIL_AUC_GATE: f64 = 0.65;
 pub const F2_CADICAL_R2_MIN: f64 = 0.15;
-pub const F2_CADICAL_MAX_PRED_CPU: f64 = 3.0;
+pub const F2_CADICAL_MAX_PRED_CPU: f64 = 25.0;
 pub const F2_SPECIALIST_CAP_MIN: f64 = 15.0;
 pub const F2_SPECIALIST_CAP_MAX: f64 = 25.0;
 /// Minimum timeouts AND non-timeouts in the chronological validation slice before a refit
@@ -345,6 +345,13 @@ pub fn portfolio_for_field(q: u32, allowed_arms: Option<&[String]>) -> Vec<ArmCo
                 arm_id: "cadical_unsat".to_string(),
                 solver: SolverKind::Cadical,
                 extra_flags: vec!["--unsat".to_string()],
+                q_filter: Some(2),
+                is_anchor: false,
+            },
+            ArmConfig {
+                arm_id: "nodus_xor".to_string(),
+                solver: SolverKind::Nodus,
+                extra_flags: vec!["--xor".to_string()],
                 q_filter: Some(2),
                 is_anchor: false,
             },
@@ -731,11 +738,7 @@ impl TargetControllerState {
         if self.recent_recube_flags.len() < 20 {
             return 0.0;
         }
-        let recubed = self
-            .recent_recube_flags
-            .iter()
-            .filter(|(r, _)| *r)
-            .count();
+        let recubed = self.recent_recube_flags.iter().filter(|(r, _)| *r).count();
         recubed as f64 / self.recent_recube_flags.len() as f64
     }
 
@@ -756,7 +759,7 @@ impl TargetControllerState {
         let mut best_p = base_p;
         let mut best = incumbent;
         for arm in self.active_arms() {
-            if arm.solver != best.solver {
+            if arm.solver != best.solver && (self.q == 2 && arm.solver == SolverKind::Cadical) {
                 continue;
             }
             if let Some(p) = self.horizon.predict(&arm.arm_id, horizon, features) {
@@ -1580,7 +1583,11 @@ impl AdaptiveController {
                         );
                         let arm_id = r.arm_id.clone().unwrap_or_else(|| {
                             if r.solver.contains("kissat") {
-                                "kissat_unsat".to_string()
+                                if q == 2 {
+                                    "kissat_unsat_smallproof".to_string()
+                                } else {
+                                    "kissat_unsat".to_string()
+                                }
                             } else if r.solver.contains("cadical") {
                                 "cadical_unsat".to_string()
                             } else {
@@ -1886,7 +1893,7 @@ impl AdaptiveController {
                     best_kissat_arm = Some(arm.clone());
                 }
                 // Strict specialist guard: on F2, CaDiCaL is ONLY allowed for predicted fast leaves
-                // (<= 3.0s) when the Tier-2 regressor is well-calibrated (reg_r2 >= 0.15).
+                // (<= 25.0s) when the Tier-2 regressor is well-calibrated (reg_r2 >= 0.15).
                 if q == 2
                     && arm.solver == SolverKind::Cadical
                     && !arm.is_anchor
@@ -2101,7 +2108,7 @@ impl AdaptiveController {
                 && !(ts.q == 2
                     && a.solver == SolverKind::Cadical
                     && !a.is_anchor
-                    && cand.exploit_c_eff > 5.0)
+                    && cand.exploit_c_eff > 30.0)
         };
 
         // First check if any cooled-down arm is eligible for an Explore probation probe
@@ -2466,12 +2473,14 @@ impl AdaptiveController {
             st.total_runs += 1;
             st.exploit_runs += 1;
             st.timeout_runs += 1;
-            // If Kissat solved faster than CaDiCaL's cap, log honest paired loss (non-fallback)
-            if (handoff_status == "UNSAT" || handoff_status == "SAT") && handoff_cpu_sec > 0.0 {
+            // Symmetrically update paired reward whether Kissat beat CaDiCaL's cap (r < 0)
+            // or took longer / timed out (r >= 0), skipping only benign shutdown stops.
+            if handoff_status != "BUDGET_STOP"
+                && handoff_status != "CANCELLED_SAT"
+                && handoff_cpu_sec > 0.0
+            {
                 let r = ((handoff_cpu_sec + 0.05) / (specialist_cpu_sec * 1.15 + 0.05)).ln();
-                if r < 0.0 {
-                    st.update_paired_reward(r, 1.5);
-                }
+                st.update_paired_reward(r, 1.5);
             }
         }
         if let Some(ref lp) = self.opts.events_log_path {
@@ -2948,13 +2957,11 @@ mod hold_and_shadow_tests {
         assert_ne!(decide(&mut ctl, 63).recube_depth, 1);
         // Binary splits at 45% recube rate yield EBF = 0.90 (< 1.0), but must
         // stay binary so switching back to 4-way does not bounce EBF to 1.80.
-        ctl.ensure_target("test_f2", 2).recent_recube_flags =
-            (0..20).map(|i| (i < 9, 2)).collect();
+        ctl.ensure_target("test_f2", 2).recent_recube_flags = (0..20).map(|i| (i < 9, 2)).collect();
         assert_eq!(decide(&mut ctl, 200).recube_depth, 1);
         // At 20% recube rate (4-way EBF = 0.80 < 1.0), 4-way splits resume on a
         // modest queue, but stay binary when the backlog is large (>= 512).
-        ctl.ensure_target("test_f2", 2).recent_recube_flags =
-            (0..20).map(|i| (i < 4, 2)).collect();
+        ctl.ensure_target("test_f2", 2).recent_recube_flags = (0..20).map(|i| (i < 4, 2)).collect();
         assert_eq!(decide(&mut ctl, 200).recube_depth, 2);
         assert_eq!(decide(&mut ctl, 512).recube_depth, 1);
         growing(&mut ctl, 8);
@@ -3213,9 +3220,8 @@ impl Growth {
         }
         // Otherwise stay on binary splits whenever switching back to four-way
         // splits would push the branching factor back to >= 1.0 (recube_rate >= 0.25).
-        let quad_would_grow = self.samples >= 20
-            && self.recube_rate.is_finite()
-            && 4.0 * self.recube_rate >= 1.0;
+        let quad_would_grow =
+            self.samples >= 20 && self.recube_rate.is_finite() && 4.0 * self.recube_rate >= 1.0;
         pending >= 64 && (self.eligible() || quad_would_grow)
     }
     fn extension(self, base: f64, max: Option<f64>, calibrated: bool, p: f64) -> Option<f64> {
@@ -3268,7 +3274,11 @@ fn calibrated_extension_and_depth_gates() {
     assert!(!low_rate.binary(RecubeDepthPolicy::Auto, 511));
     assert!(low_rate.binary(RecubeDepthPolicy::Auto, 512));
     assert!(!low_rate.binary(RecubeDepthPolicy::Fixed(2), 512));
-    assert!(!Growth { level: 2, ..low_rate }.binary(RecubeDepthPolicy::Auto, 512));
+    assert!(!Growth {
+        level: 2,
+        ..low_rate
+    }
+    .binary(RecubeDepthPolicy::Auto, 512));
     for v in [
         Growth { samples: 19, ..g },
         Growth { level: 2, ..g },
@@ -3372,4 +3382,161 @@ fn calibrated_horizon_recommendations_reach_shadow_logs_only() {
     assert_eq!(decide(&mut ctl), alternative);
     ctl.horizon_ml = false;
     assert_eq!(decide(&mut ctl), incumbent);
+}
+
+#[test]
+fn f2_portfolio_includes_nodus_xor_and_thresholds_and_symmetric_handoff() {
+    let f2_arms = portfolio_for_field(2, None);
+    assert!(
+        f2_arms.iter().any(|a| a.arm_id == "nodus_xor"),
+        "expected nodus_xor in default F2 portfolio"
+    );
+    assert_eq!(F2_CADICAL_MAX_PRED_CPU, 25.0);
+
+    // Symmetric handoff reward: when Kissat takes longer than CaDiCaL's cap, CaDiCaL gets a
+    // positive paired reward update (not skipped); benign stops do not update reward.
+    let mut ctl = AdaptiveController::new(ControllerOptions {
+        mode: ControllerMode::Active,
+        tier2_min_leaves: 150,
+        refit_every_leaves: 100,
+        refit_interval_sec: 180.0,
+        explore_workers: 1,
+        default_ss3_timeout: 420.0,
+        default_hard_timeout: 360.0,
+        recube_depth_policy: RecubeDepthPolicy::Auto,
+        max_rec_level: 12,
+        allowed_arms: None,
+        log_decisions: false,
+        events_log_path: None,
+        refits_log_path: None,
+    });
+    let spec: LeafSpec = serde_json::from_value(json!({
+        "target_id":"ho_f2","branch_id":0,"branch_tag":"ho_f2_b000_R2_c001",
+        "rec_level":2, "cube_lits":[1]
+    }))
+    .unwrap();
+    ctl.record_specialist_handoff(
+        "ho_f2",
+        2,
+        &spec,
+        "cadical_unsat",
+        "kissat_unsat_smallproof",
+        10.0,
+        20.0,
+        20.0,
+        120.0,
+        "TIMEOUT",
+    );
+    let st = &ctl.targets["ho_f2"].arm_stats["cadical_unsat"];
+    assert_eq!(st.paired_total, 1);
+    assert_eq!(st.paired_wins, 1);
+    assert!(st.disc_sum_r > 0.0);
+
+    ctl.record_specialist_handoff(
+        "ho_f2",
+        2,
+        &spec,
+        "cadical_unsat",
+        "kissat_unsat_smallproof",
+        10.0,
+        20.0,
+        20.0,
+        120.0,
+        "BUDGET_STOP",
+    );
+    assert_eq!(
+        ctl.targets["ho_f2"].arm_stats["cadical_unsat"].paired_total,
+        1
+    );
+
+    // Cross-solver horizon comparison works across non-CaDiCaL solvers on F2 (Kissat <-> Nodus).
+    let mut ts = TargetControllerState::new(2, None);
+    let anchor = ts.arms[0].clone();
+    let nodus = ts
+        .arms
+        .iter()
+        .find(|a| a.arm_id == "nodus_xor")
+        .unwrap()
+        .clone();
+    let mut x = [0.; N_TOTAL_FEATURES];
+    x[0] = 1.;
+    for i in 0..200 {
+        let mut features = [0.; N_TOTAL_FEATURES];
+        features[0] = (i % 2) as f64;
+        let fast = i % 2 == 1;
+        ts.horizon.observe(
+            &anchor.arm_id,
+            format!("p{i}"),
+            features,
+            if fast { 480. } else { 5. },
+            true,
+        );
+        ts.horizon.observe(
+            &nodus.arm_id,
+            format!("p{i}"),
+            features,
+            if fast { 5. } else { 480. },
+            true,
+        );
+    }
+    ts.horizon.refit();
+    assert_eq!(ts.horizon_choice(anchor, 5., &x).arm_id, nodus.arm_id);
+}
+
+#[test]
+fn f2_warm_start_maps_legacy_kissat_to_smallproof_anchor() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let tmp = std::env::temp_dir().join(format!("warm_f2_anchor_{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp);
+    let ver_path = tmp.join("verified_ss2_f2_r6.jsonl");
+    let rec = json!({
+        "branch_tag": "ss2_f2_r6_b000_R1_c000",
+        "branch_id": 0,
+        "is_refutation": false,
+        "rec_level": 1,
+        "solver": "kissat-4.0.4-unsat",
+        "drat_trim_sec": 0.1,
+        "conflicts": 10,
+        "cpu_sec": 1.2,
+        "wall_sec": 1.2,
+        "raw_lrat_bytes": 100,
+        "raw_lrat_sha256": "a".repeat(64),
+        "lrat_zst_bytes": 50,
+        "lrat_zst_sha256": "b".repeat(64),
+        "lrat_zst_path": "p",
+        "lrat_verified": true,
+        "ts": "2026-12-01T00:00:00Z"
+    });
+    fs::write(&ver_path, format!("{}\n", rec)).unwrap();
+    let cache = BaseCnfCache::new(root.to_path_buf(), tmp.join("specs"), tmp.join("base"));
+    let mut ctl = AdaptiveController::new(ControllerOptions {
+        mode: ControllerMode::Active,
+        tier2_min_leaves: 150,
+        refit_every_leaves: 100,
+        refit_interval_sec: 180.0,
+        explore_workers: 1,
+        default_ss3_timeout: 420.0,
+        default_hard_timeout: 360.0,
+        recube_depth_policy: RecubeDepthPolicy::Auto,
+        max_rec_level: 12,
+        allowed_arms: None,
+        log_decisions: false,
+        events_log_path: None,
+        refits_log_path: None,
+    });
+    let mut tqs = HashMap::new();
+    tqs.insert("ss2_f2_r6".to_string(), 2);
+    let loaded = ctl
+        .warm_start_from_path(&ver_path, &["ss2_f2_r6".to_string()], &tqs, &cache)
+        .unwrap();
+    assert_eq!(loaded, 1);
+    assert_eq!(
+        ctl.targets["ss2_f2_r6"].train_buf[0].arm_id,
+        "kissat_unsat_smallproof"
+    );
+    let _ = fs::remove_dir_all(&tmp);
 }

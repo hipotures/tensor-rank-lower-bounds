@@ -261,6 +261,7 @@ pub fn monitor_child_rusage(
     let pid = child.id() as libc::pid_t;
     let t0 = Instant::now();
     let hard_limit = Duration::from_secs_f64((timeout_sec + 10.0).max(2.0));
+    let mut sleep_us = 500u64;
     loop {
         if let Some((code_opt, ru_cpu)) = try_wait4_rusage(pid) {
             // The final buffered write may have crossed the cap between polls.
@@ -292,7 +293,8 @@ pub fn monitor_child_rusage(
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_micros(sleep_us));
+        sleep_us = (sleep_us * 2).min(20_000);
     }
 }
 
@@ -835,6 +837,33 @@ pub fn verify_and_compress_lrat(
     cancel_flag: &AtomicBool,
     global_stop: &AtomicBool,
 ) -> ProofVerifyResult {
+    verify_and_compress_lrat_opts(
+        tools,
+        cnf_path,
+        lrat_path,
+        dest_zst_path,
+        archive_lrat,
+        timeout_sec,
+        deadline,
+        cancel_flag,
+        global_stop,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn verify_and_compress_lrat_opts(
+    tools: &ToolPaths,
+    cnf_path: &Path,
+    lrat_path: &Path,
+    dest_zst_path: Option<&Path>,
+    archive_lrat: bool,
+    timeout_sec: f64,
+    deadline: Instant,
+    cancel_flag: &AtomicBool,
+    global_stop: &AtomicBool,
+    need_raw_sha: bool,
+) -> ProofVerifyResult {
     let t_chk = Instant::now();
     // Allow 15s grace past soft budget for `lrat-check` on an already-solved UNSAT proof
     let eff_deadline = deadline + Duration::from_secs(15);
@@ -962,12 +991,17 @@ pub fn verify_and_compress_lrat(
 
     let hash_start = thread_cpu();
     let raw_bytes = fs::metadata(lrat_path).map(|m| m.len()).unwrap_or(0);
-    let raw_sha = sha256_file(lrat_path).unwrap_or_default();
+    let raw_sha = if need_raw_sha {
+        sha256_file(lrat_path).unwrap_or_default()
+    } else {
+        String::new()
+    };
 
     let mut zst_bytes = 0u64;
     let mut zst_sha = String::new();
     let mut zst_sec = 0.0;
     let mut zst_rel = String::new();
+    let mut zst_stop: Option<SolveStatus> = None;
 
     if archive_lrat {
         if let Some(dest) = dest_zst_path {
@@ -987,16 +1021,16 @@ pub fn verify_and_compress_lrat(
                 .stderr(Stdio::null());
             let mut z_ok = false;
             if let Ok(mut zch) = spawn_in_new_session(&mut zcmd) {
-                let dummy_f = AtomicBool::new(false);
-                let z_dl = Instant::now() + Duration::from_secs(120);
+                let z_dl = (Instant::now() + Duration::from_secs(120)).min(eff_deadline);
                 let (z_stop, z_rc, z_ru) =
-                    monitor_child_rusage(&mut zch, 120.0, z_dl, &dummy_f, &dummy_f, None, 0);
+                    monitor_child_rusage(&mut zch, 120.0, z_dl, cancel_flag, global_stop, None, 0);
                 zst_sec = if z_ru > 0.0 {
                     z_ru
                 } else {
                     tz.elapsed().as_secs_f64()
                 };
                 z_ok = z_stop.is_none() && z_rc == Some(0);
+                zst_stop = z_stop;
             }
             // Publish without replacing a proof from a previous session.
             // A crash between publishing and logging may leave an identical archive.
@@ -1038,8 +1072,29 @@ pub fn verify_and_compress_lrat(
         }
     }
 
+    if let Some(st) = zst_stop {
+        let label = match st {
+            SolveStatus::BudgetStop => "BUDGET_STOP",
+            SolveStatus::CancelledSat => "CANCELLED_SAT",
+            _ => "PROOF_STORAGE_FAILED",
+        };
+        return ProofVerifyResult {
+            ok: false,
+            status: label.to_string(),
+            detail: format!("zstd interrupted: stop={:?}", st),
+            drat_trim_sec: 0.0,
+            lrat_check_sec: chk_sec,
+            zstd_sec: zst_sec + (thread_cpu() - hash_start),
+            raw_lrat_bytes: raw_bytes,
+            raw_lrat_sha256: raw_sha,
+            lrat_zst_bytes: 0,
+            lrat_zst_sha256: String::new(),
+            lrat_zst_path: String::new(),
+        };
+    }
+
     let ok = raw_bytes > 0
-        && raw_sha.len() == 64
+        && (!need_raw_sha || raw_sha.len() == 64)
         && (!archive_lrat || (zst_bytes > 0 && zst_sha.len() == 64 && !zst_rel.is_empty()));
     ProofVerifyResult {
         ok,
@@ -1236,4 +1291,71 @@ fn negative_checker_output_is_not_success() {
     assert!(!checker_success("c Verification incomplete\nc VERIFIED"));
     assert!(checker_success("c VERIFIED\nc time 1"));
     assert!(checker_success("s VERIFIED"));
+}
+
+#[test]
+fn adaptive_poll_handles_fast_exit_and_skip_raw_sha() {
+    let mut child = spawn_in_new_session(Command::new("sh").args(["-c", "exit 0"])).unwrap();
+    let dl = Instant::now() + Duration::from_secs(5);
+    let no = AtomicBool::new(false);
+    let t0 = Instant::now();
+    let (stop, rc, _cpu) = monitor_child_rusage(&mut child, 5.0, dl, &no, &no, None, 0);
+    assert!(stop.is_none());
+    assert_eq!(rc, Some(0));
+    assert!(t0.elapsed() < Duration::from_secs(1));
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let lrat_bin = root.join("work/bin/lrat-check-frontier");
+    if !lrat_bin.exists() {
+        return;
+    }
+    let tmp = std::env::temp_dir().join(format!("solver_opts_test_{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp);
+    let cnf = tmp.join("t.cnf");
+    let proof = tmp.join("t.lrat");
+    fs::write(&cnf, "p cnf 1 2\n1 0\n-1 0\n").unwrap();
+    fs::write(&proof, "3 0 1 2 0\n").unwrap();
+    let tools = ToolPaths {
+        repo_root: root.to_path_buf(),
+        kissat: lrat_bin.clone(),
+        cadical: lrat_bin.clone(),
+        nodus: lrat_bin.clone(),
+        drat_trim: lrat_bin.clone(),
+        lrat_check: lrat_bin,
+        march_cu: root.join("work/bin/march_cu"),
+        zstd: PathBuf::from("zstd"),
+    };
+    let v_no_sha =
+        verify_and_compress_lrat_opts(&tools, &cnf, &proof, None, false, 10.0, dl, &no, &no, false);
+    assert!(v_no_sha.ok, "{:?}", v_no_sha);
+    assert!(v_no_sha.raw_lrat_bytes > 0);
+    assert!(v_no_sha.raw_lrat_sha256.is_empty());
+
+    let v_sha =
+        verify_and_compress_lrat_opts(&tools, &cnf, &proof, None, false, 10.0, dl, &no, &no, true);
+    assert!(v_sha.ok, "{:?}", v_sha);
+    assert_eq!(v_sha.raw_lrat_sha256.len(), 64);
+    assert_eq!(v_sha.raw_lrat_bytes, v_no_sha.raw_lrat_bytes);
+
+    // Pre-cancelled flag interrupts verification cleanly.
+    let zdest = tmp.join("out.lrat.zst");
+    let v_cancel = verify_and_compress_lrat_opts(
+        &tools,
+        &cnf,
+        &proof,
+        Some(&zdest),
+        true,
+        10.0,
+        dl,
+        &AtomicBool::new(true),
+        &no,
+        false,
+    );
+    assert!(!v_cancel.ok);
+    assert_eq!(v_cancel.status, "CANCELLED_SAT");
+    let _ = fs::remove_dir_all(&tmp);
 }
