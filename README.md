@@ -56,7 +56,7 @@ tensor-rank-lower-bounds/
 ├── crates/frontier-orch/        # Rust adaptive ML SAT/LRAT cube-and-conquer orchestrator
 ├── formal/                      # Lean 4 formalization of peeling and lower-bound certificates
 ├── paper/                       # Preprint LaTeX sources
-├── tools/                       # Orchestrator bridge, independent verifiers, dashboard, and healthchecks
+├── tools/                       # Orchestrator bridge, independent verifiers, and healthchecks
 ├── env_lm/                      # Julia environment for Float64/Double64/Arblib LM sweeps & certification
 ├── env_sos/                     # Julia environment for JuMP/Clarabel/COSMO/SOS/SymbolicWedderburn
 ├── env_tssos/                   # Isolated Julia environment for TSSOS (avoids downgrading env_sos)

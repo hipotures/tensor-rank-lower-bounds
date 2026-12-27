@@ -18,7 +18,6 @@ Keep the source token out of the solver environment. Monitor free space during o
 * Observations follow startup, status updates, disk pressure, and orderly shutdown. The worker drains on exit. A full four-sample queue or publication failure logs a `[VISUALIS]` warning and can lose a sample.
 * Lifecycle status mapping: `COMPLETED`, `BUDGET_EXPIRED`, or resolved target (`SAT`/`UNSAT_LRAT`) emit `"completed"`; `RUNNING`/`DISK_LOW` emit `"running"`; `STOPPED` (signal or `.a2/stop`) emits `"interrupted"`; `UNRESOLVED` emits `"failed"`.
 * `verify-lrat-batch` also emits its own Visualis v1 stream (`LRAT Replay · <target>`) under the same `A2_SESSION`.
-* To export read-model charts from `frontier-dash.db` into Visualis, use `dashboard/src/bin/frontier-visualis.rs`.
 
 ## Reproduce the checks
 

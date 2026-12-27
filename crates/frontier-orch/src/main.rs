@@ -1345,57 +1345,17 @@ mod tests {
         assert_eq!(tm.status, "SAT");
         assert!(tm.pending_specs.is_empty());
         assert!(witness_dir.join("witness_tiny_sat_ss2_f2_r6.json").exists());
-        let hist_path = run_dir.join("status_history.jsonl");
-        assert!(hist_path.exists(), "status_history.jsonl must be written");
-        let hist_lines: Vec<serde_json::Value> = fs::read_to_string(&hist_path)
-            .unwrap()
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect();
+        let status_path = run_dir.join("status.json");
+        assert!(status_path.exists(), "status.json must be written");
+        let status_json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&status_path).unwrap()).unwrap();
+        assert!(status_json["ts"].is_string());
+        assert_eq!(status_json["state"], "COMPLETED");
+        assert!(status_json.get("host").is_none());
         assert!(
-            hist_lines.len() >= 2,
-            "expected startup + final status_history snapshots"
+            !run_dir.join("status_history.jsonl").exists(),
+            "legacy status_history.jsonl should not be written"
         );
-        let last_h = hist_lines.last().unwrap();
-        assert!(last_h["ts"].is_string());
-        assert!(last_h["host"]["host_mem_total_gb"].as_f64().unwrap() > 0.0);
-        assert!(last_h["host"]["tree_rss_mb"].as_f64().unwrap() > 0.0);
-        assert!(last_h["host"]["tree_procs"].as_u64().unwrap() >= 1);
-        for k in [
-            "eff_par",
-            "solve_tokens",
-            "verify_tokens",
-            "max_cpu_slots",
-            "pending",
-            "verified",
-            "recubed",
-            "solved_per_hour",
-            "fallbacks",
-            "hard_timeouts",
-            "lrat_archive_gb",
-            "free_disk_gb",
-            "free_tmp_gb",
-            "host_loadavg_1m",
-            "proc_tree_rss_mb",
-            "target_id",
-            "tier_status",
-            "arms",
-            "reg_r2",
-            "tail_auc",
-            "ebf",
-            "explore_count",
-            "explore_cpu_sec",
-            "guardrails",
-            "elapsed_sec",
-        ] {
-            assert!(
-                last_h.get(k).is_some(),
-                "status_history line missing flat field `{k}`"
-            );
-        }
-        assert!(last_h["host_loadavg_1m"].as_f64().unwrap() >= 0.0);
-        assert!(last_h["proc_tree_rss_mb"].as_f64().unwrap() > 0.0);
         let leftover: Vec<_> = fs::read_dir(&tmp_dir)
             .unwrap()
             .flatten()
@@ -2231,52 +2191,6 @@ mod tests {
             r_arms["kissat_unsat_noelim"]["demoted"], true,
             "Soundness fallback demotion must remain banned on resume"
         );
-    }
-
-    #[test]
-    fn test_add_flat_status_fields() {
-        let mut p = serde_json::json!({
-            "active_target": "t1",
-            "effective_parallelism": 7.5,
-            "active_solve_tokens": 6,
-            "active_verify_tokens": 2,
-            "session_fallbacks": 1,
-            "host": {"load_1m": 3.5, "tree_rss_mb": 900.0},
-            "targets": {"t1": {"pending": 10, "total_verified": 20, "recubed": 3, "hard_timeout": 0}},
-            "adaptive_controller": {
-                "explore_jobs": 4, "explore_cpu_sec": 12.5, "guardrail_demotions": 2,
-                "targets": {"t1": {
-                    "tier_status": "2(active)", "last_val_reg_r2": 0.4,
-                    "last_val_tail_auc": 0.8, "effective_branching_factor": 1.2,
-                    "arms": {"a": {"exploit_runs": 5, "paired_wins": 2, "paired_total": 3,
-                                   "mean_paired_log_speedup": 0.1, "demoted": false}}
-                }}
-            }
-        });
-        orchestrator::add_flat_status_fields(&mut p);
-        assert_eq!(p["target_id"], "t1");
-        assert_eq!(p["eff_par"], 7.5);
-        assert_eq!(p["solve_tokens"], 6);
-        assert_eq!(p["verified"], 20);
-        assert_eq!(p["host_loadavg_1m"], 3.5);
-        assert_eq!(p["ebf"], 1.2);
-        assert_eq!(p["arms"]["a"]["mean_log_r"], 0.1);
-        assert_eq!(p["guardrails"], 2);
-        // nested originals are preserved
-        assert_eq!(p["targets"]["t1"]["pending"], 10);
-    }
-
-    #[test]
-    fn test_sample_host_metrics() {
-        let h = orchestrator::sample_host_metrics();
-        assert!(h["load_1m"].as_f64().unwrap() >= 0.0);
-        assert!(h["host_mem_total_gb"].as_f64().unwrap() > 0.1);
-        assert!(h["orch_rss_mb"].as_f64().unwrap() > 0.1);
-        assert!(
-            h["tree_rss_mb"].as_f64().unwrap() >= h["orch_rss_mb"].as_f64().unwrap(),
-            "tree_rss_mb must be >= orch_rss_mb"
-        );
-        assert!(h["tree_procs"].as_u64().unwrap() >= 1);
     }
 
     #[test]

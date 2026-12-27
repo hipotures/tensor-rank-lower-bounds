@@ -337,88 +337,6 @@ pub fn dir_size_bytes(path: &Path) -> u64 {
     total
 }
 
-/// Add flat, dashboard-friendly alias fields to a status payload (in place).
-///
-/// The nested payload (`host`, `adaptive_controller`, `targets`) stays untouched;
-/// these top-level keys only duplicate the most-charted values for the active
-/// target so consumers (e.g. the SQLite telemetry dashboard) can read them with a
-/// single `json_extract(payload_json, '$.field')`.
-pub fn add_flat_status_fields(payload: &mut Value) {
-    let get = |p: &Value, path: &[&str]| -> Value {
-        let mut cur = p;
-        for k in path {
-            match cur.get(*k) {
-                Some(v) => cur = v,
-                None => return Value::Null,
-            }
-        }
-        cur.clone()
-    };
-    let tid = payload
-        .get("active_target")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let tgt = |field: &str| -> Value {
-        match &tid {
-            Some(t) => get(payload, &["targets", t, field]),
-            None => Value::Null,
-        }
-    };
-    let ctl = |field: &str| -> Value {
-        match &tid {
-            Some(t) => get(payload, &["adaptive_controller", "targets", t, field]),
-            None => Value::Null,
-        }
-    };
-    let arms = match ctl("arms") {
-        Value::Object(m) => {
-            let mut out = serde_json::Map::new();
-            for (arm, st) in m {
-                out.insert(
-                    arm,
-                    json!({
-                        "exploit_runs": st.get("exploit_runs").cloned().unwrap_or(Value::Null),
-                        "explore_runs": st.get("explore_runs").cloned().unwrap_or(Value::Null),
-                        "paired_wins": st.get("paired_wins").cloned().unwrap_or(Value::Null),
-                        "paired_total": st.get("paired_total").cloned().unwrap_or(Value::Null),
-                        "mean_log_r": st.get("mean_paired_log_speedup").cloned().unwrap_or(Value::Null),
-                        "demoted": st.get("demoted").cloned().unwrap_or(Value::Null),
-                        "is_anchor": st.get("is_anchor").cloned().unwrap_or(Value::Null),
-                    }),
-                );
-            }
-            Value::Object(out)
-        }
-        _ => Value::Null,
-    };
-    let flat = json!({
-        "target_id": tid,
-        "eff_par": get(payload, &["effective_parallelism"]),
-        "solve_tokens": get(payload, &["active_solve_tokens"]),
-        "verify_tokens": get(payload, &["active_verify_tokens"]),
-        "fallbacks": get(payload, &["session_fallbacks"]),
-        "pending": tgt("pending"),
-        "verified": tgt("total_verified"),
-        "recubed": tgt("recubed"),
-        "hard_timeouts": tgt("hard_timeout"),
-        "host_loadavg_1m": get(payload, &["host", "load_1m"]),
-        "proc_tree_rss_mb": get(payload, &["host", "tree_rss_mb"]),
-        "tier_status": ctl("tier_status"),
-        "reg_r2": ctl("last_val_reg_r2"),
-        "tail_auc": ctl("last_val_tail_auc"),
-        "ebf": ctl("effective_branching_factor"),
-        "arms": arms,
-        "explore_count": get(payload, &["adaptive_controller", "explore_jobs"]),
-        "explore_cpu_sec": get(payload, &["adaptive_controller", "explore_cpu_sec"]),
-        "guardrails": get(payload, &["adaptive_controller", "guardrail_demotions"]),
-    });
-    if let (Value::Object(dst), Value::Object(src)) = (payload, flat) {
-        for (k, v) in src {
-            dst.insert(k, v);
-        }
-    }
-}
-
 // Fields 14..17 of /proc/PID/stat are user, system and waited-for child
 // ticks. A live child moves into its parent's counters when wait() reaps it.
 fn process_ticks(stat: &str) -> Option<(u64, u64)> {
@@ -438,53 +356,13 @@ fn process_ticks_handles_parentheses_and_missing_fields() {
     assert_eq!(process_ticks("12 (short) S 1"), None);
 }
 
-/// Sample lightweight Linux `/proc` host telemetry (load average, host RAM,
-/// and RSS of the orchestrator + all descendant solver/verify subprocesses).
-pub fn sample_host_metrics() -> Value {
-    let (load_1m, load_5m, load_15m) = fs::read_to_string("/proc/loadavg")
-        .ok()
-        .map(|txt| {
-            let mut it = txt.split_whitespace();
-            let l1 = it.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
-            let l5 = it.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
-            let l15 = it.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
-            (l1, l5, l15)
-        })
-        .unwrap_or((0.0, 0.0, 0.0));
-
-    let (mut mem_total_kb, mut mem_avail_kb) = (0u64, 0u64);
-    if let Ok(txt) = fs::read_to_string("/proc/meminfo") {
-        for line in txt.lines() {
-            if let Some(rest) = line.strip_prefix("MemTotal:") {
-                mem_total_kb = rest
-                    .split_whitespace()
-                    .next()
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0);
-            } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
-                mem_avail_kb = rest
-                    .split_whitespace()
-                    .next()
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0);
-            }
-            if mem_total_kb > 0 && mem_avail_kb > 0 {
-                break;
-            }
-        }
-    }
-    let kb_to_gb = |kb: u64| ((kb as f64 / (1024.0 * 1024.0)) * 1000.0).round() / 1000.0;
-    let host_mem_total_gb = kb_to_gb(mem_total_kb);
-    let host_mem_available_gb = kb_to_gb(mem_avail_kb);
-    let host_mem_used_gb = kb_to_gb(mem_total_kb.saturating_sub(mem_avail_kb));
-
-    // Walk /proc/<pid>/stat once to compute orchestrator RSS and descendant process-tree RSS
+/// Sample total CPU ticks consumed by descendant worker subprocesses (reaped + live)
+/// for computing `worker_cpu_sec` and `effective_parallelism`.
+fn sample_worker_ticks() -> Option<u64> {
     let self_pid = std::process::id();
-    let reaped = reaped_ticks();
+    let reaped = reaped_ticks()?;
     let mut cpu_by_pid = HashMap::new();
-    let page_bytes = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    let mut rss_by_pid: HashMap<u32, u64> = HashMap::new();
     if let Ok(rd) = fs::read_dir("/proc") {
         for ent in rd.flatten() {
             let Some(name) = ent.file_name().to_str().map(|s| s.to_string()) else {
@@ -500,33 +378,23 @@ pub fn sample_host_metrics() -> Value {
                 continue;
             };
             let parts: Vec<&str> = stat[rparen + 1..].split_whitespace().collect();
-            if parts.len() > 21 {
+            if parts.len() > 2 {
                 if let Ok(ppid) = parts[1].parse::<u32>() {
                     children.entry(ppid).or_default().push(pid);
                     if let Some((own, waited)) = process_ticks(&stat) {
                         cpu_by_pid.insert(pid, own + waited);
                     }
                 }
-                if let Ok(rss_pages) = parts[21].parse::<i64>() {
-                    if rss_pages > 0 {
-                        rss_by_pid.insert(pid, (rss_pages as u64) * page_bytes);
-                    }
-                }
             }
         }
     }
 
-    let orch_rss_bytes = rss_by_pid.get(&self_pid).copied().unwrap_or(0);
-    let mut tree_rss_bytes = 0u64;
-    let mut tree_procs = 0usize;
     let mut stack = vec![self_pid];
     let mut seen = HashSet::new();
     while let Some(p) = stack.pop() {
         if !seen.insert(p) {
             continue;
         }
-        tree_procs += 1;
-        tree_rss_bytes += rss_by_pid.get(&p).copied().unwrap_or(0);
         if let Some(ch) = children.get(&p) {
             for &cpid in ch {
                 stack.push(cpid);
@@ -535,26 +403,13 @@ pub fn sample_host_metrics() -> Value {
     }
 
     // Discard a sample that raced with wait() instead of counting a job twice.
-    let worker_ticks = reaped.filter(|_| reaped == reaped_ticks()).map(|ticks| {
-        ticks
+    (reaped == reaped_ticks()?).then(|| {
+        reaped
             + seen
                 .iter()
                 .filter(|&&pid| pid != self_pid)
                 .filter_map(|pid| cpu_by_pid.get(pid))
                 .sum::<u64>()
-    });
-    let bytes_to_mb = |b: u64| ((b as f64 / (1024.0 * 1024.0)) * 100.0).round() / 100.0;
-    json!({
-        "load_1m": (load_1m * 100.0).round() / 100.0,
-        "load_5m": (load_5m * 100.0).round() / 100.0,
-        "load_15m": (load_15m * 100.0).round() / 100.0,
-        "host_mem_total_gb": host_mem_total_gb,
-        "host_mem_used_gb": host_mem_used_gb,
-        "host_mem_available_gb": host_mem_available_gb,
-        "orch_rss_mb": bytes_to_mb(orch_rss_bytes),
-        "tree_rss_mb": bytes_to_mb(tree_rss_bytes),
-        "tree_procs": tree_procs,
-        "worker_ticks": worker_ticks,
     })
 }
 
@@ -2071,7 +1926,6 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
 
     let state_path = cfg.run_dir.join("state.json");
     let status_path = cfg.run_dir.join("status.json");
-    let status_history_path = cfg.run_dir.join("status_history.jsonl");
     let ctrl_events_path = if cfg.controller_mode == ControllerMode::Off {
         None
     } else {
@@ -2489,15 +2343,13 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
         }
         let (cuber_factor_tot, cuber_factor2_tot, cuber_march_tot) = controller.cuber_totals();
         let ts_now = utc_now_iso();
-        let host = sample_host_metrics();
-        let worker_cpu = host["worker_ticks"]
-            .as_u64()
+        let worker_cpu = sample_worker_ticks()
             .zip(initial_ticks)
             .filter(|_| ticks_per_sec > 0)
             .map(|(now, start)| now.saturating_sub(start) as f64 / ticks_per_sec as f64)
             .unwrap_or(session_cpu);
         let parallelism = ((worker_cpu / elapsed) * 100.0).round() / 100.0;
-        let mut payload = json!({
+        let payload = json!({
             "ts": ts_now,
             "timestamp_utc": ts_now,
             "pid": std::process::id(),
@@ -2540,13 +2392,10 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
             "session_cpu_sec": (session_cpu * 10.0).round() / 10.0,
             "worker_cpu_sec": (worker_cpu * 10.0).round() / 10.0,
             "effective_parallelism": parallelism,
-            "host": host,
             "adaptive_controller": controller.telemetry_json(),
             "targets": Value::Object(t_sum),
         });
-        add_flat_status_fields(&mut payload);
         let _ = atomic_write_json(&status_path, &payload, false);
-        let _ = append_jsonl(&status_history_path, &payload);
         if let Some(writer) = &telemetry {
             writer.submit(&payload);
         }
