@@ -53,13 +53,16 @@ struct TokenState {
     solve_active: usize,
     verify_active: usize,
     verify_waiting: usize,
+    free_cpus: std::collections::VecDeque<usize>,
 }
 
 /// Single shared CPU semaphore across `solve_pool` and `verify_pool`.
 /// Guarantees `solve_active + verify_active <= max_cpu_slots` AND
 /// `verify_active <= max_verify_concurrent` at all times, with priority given
 /// to waiting verification workers so completed proofs drain immediately without
-/// RAM buildup or CPU oversubscription.
+/// RAM buildup or CPU oversubscription. When physical/CCD pinning is enabled,
+/// each acquired token leases a dedicated CPU core ID that spawned subprocesses
+/// bind to via `sched_setaffinity` inside `pre_exec`.
 pub struct CpuTokenPool {
     pub max_cpu_slots: usize,
     pub max_verify_concurrent: usize,
@@ -70,28 +73,55 @@ pub struct CpuTokenPool {
 pub struct CpuTokenGuard {
     pool: Arc<CpuTokenPool>,
     is_verify: bool,
+    pinned_cpu: Option<usize>,
+    prev_pin: Option<usize>,
 }
 
 impl Drop for CpuTokenGuard {
     fn drop(&mut self) {
+        crate::pin::set_worker_pin_cpu(self.prev_pin);
         let mut st = self.pool.state.lock().unwrap();
         if self.is_verify {
             st.verify_active = st.verify_active.saturating_sub(1);
         } else {
             st.solve_active = st.solve_active.saturating_sub(1);
         }
+        if let Some(cpu) = self.pinned_cpu {
+            st.free_cpus.push_front(cpu);
+        }
         self.pool.cvar.notify_all();
     }
 }
 
 impl CpuTokenPool {
+    #[allow(dead_code)]
     pub fn new(max_cpu_slots: usize, max_verify_concurrent: usize) -> Arc<Self> {
+        Self::new_with_pin(max_cpu_slots, max_verify_concurrent, crate::pin::PinMode::Off)
+    }
+
+    pub fn new_with_pin(
+        max_cpu_slots: usize,
+        max_verify_concurrent: usize,
+        pin_mode: crate::pin::PinMode,
+    ) -> Arc<Self> {
         let slots = max_cpu_slots.max(1);
         let vmax = max_verify_concurrent.clamp(1, slots);
+        let mut free_cpus = std::collections::VecDeque::new();
+        if pin_mode != crate::pin::PinMode::Off {
+            let discovered = crate::pin::discover_cpus(pin_mode);
+            if !discovered.is_empty() {
+                for i in 0..slots {
+                    free_cpus.push_back(discovered[i % discovered.len()]);
+                }
+            }
+        }
         Arc::new(Self {
             max_cpu_slots: slots,
             max_verify_concurrent: vmax,
-            state: Mutex::new(TokenState::default()),
+            state: Mutex::new(TokenState {
+                free_cpus,
+                ..TokenState::default()
+            }),
             cvar: Condvar::new(),
         })
     }
@@ -104,9 +134,17 @@ impl CpuTokenPool {
             st = self.cvar.wait(st).unwrap();
         }
         st.solve_active += 1;
+        let pinned_cpu = st.free_cpus.pop_front();
+        drop(st);
+        let prev_pin = crate::pin::set_worker_pin_cpu(pinned_cpu);
+        if let Some(cpu) = pinned_cpu {
+            let _ = crate::pin::pin_current_thread(cpu);
+        }
         CpuTokenGuard {
             pool: Arc::clone(self),
             is_verify: false,
+            pinned_cpu,
+            prev_pin,
         }
     }
 
@@ -120,9 +158,17 @@ impl CpuTokenPool {
         }
         st.verify_waiting -= 1;
         st.verify_active += 1;
+        let pinned_cpu = st.free_cpus.pop_front();
+        drop(st);
+        let prev_pin = crate::pin::set_worker_pin_cpu(pinned_cpu);
+        if let Some(cpu) = pinned_cpu {
+            let _ = crate::pin::pin_current_thread(cpu);
+        }
         CpuTokenGuard {
             pool: Arc::clone(self),
             is_verify: true,
+            pinned_cpu,
+            prev_pin,
         }
     }
 
@@ -629,6 +675,7 @@ pub struct RunConfig {
     pub archive_lrat: bool,
     pub max_lrat_archive_gb: f64,
     pub solver: String,
+    pub pin_mode: crate::pin::PinMode,
     pub cuber_mode: CuberMode,
     pub controller_mode: ControllerMode,
     pub controller_tier2_min_leaves: usize,
@@ -765,6 +812,7 @@ fn solver_label_for(decision: &ArmDecision, fell_back: bool) -> String {
     match decision.solver {
         SolverKind::Kissat => format!("kissat-4.0.4:{}", decision.arm_id),
         SolverKind::Cadical => format!("cadical-3.1.0:{}", decision.arm_id),
+        SolverKind::Nodus => format!("nodus:{}", decision.arm_id),
     }
 }
 
@@ -1234,7 +1282,7 @@ fn solve_worker_loop(
         let cnf_path = cfg.tmp_dir.join(format!("{}.cnf", stem));
         let proof_ext = match job.decision.solver {
             SolverKind::Kissat => "drat",
-            SolverKind::Cadical => "lrat",
+            SolverKind::Cadical | SolverKind::Nodus => "lrat",
         };
         let mut proof_path = job.proof_stem.with_extension(proof_ext);
         let lrat_path = job.proof_stem.with_extension("lrat");
@@ -1353,7 +1401,7 @@ fn solve_worker_loop(
                 job.decision.specialist_cap_sec = None;
                 let next_ext = match job.decision.solver {
                     SolverKind::Kissat => "drat",
-                    SolverKind::Cadical => "lrat",
+                    SolverKind::Cadical | SolverKind::Nodus => "lrat",
                 };
                 proof_path = job.proof_stem.with_extension(next_ext);
                 raw = run_solver_monitored(
@@ -1994,7 +2042,12 @@ fn init_target_via_python(
     serde_json::from_str::<TargetState>(&txt).map_err(|e| e.to_string())
 }
 
-pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
+#[allow(dead_code)]
+pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
+    run_orchestrator_with_exit(cfg).map(|_| ())
+}
+
+pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
     if cfg.archive_coverage_only && (!cfg.archive_lrat || cfg.retain_all_lrat) {
         return Err("Conflicting proof archive policies".into());
     }
@@ -2264,8 +2317,10 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
     let global_stop = Arc::new(AtomicBool::new(false));
     let next_job_id = AtomicU64::new(1);
 
-    // Shared CPU token pool (strictly <= max_cpu_slots active CPU-bound processes!)
-    let cpu_pool = CpuTokenPool::new(cfg.max_cpu_slots, cfg.max_verify_concurrent);
+    // Shared CPU token pool (strictly <= max_cpu_slots active CPU-bound processes,
+    // with optional dedicated physical/CCD CPU pinning!)
+    let cpu_pool =
+        CpuTokenPool::new_with_pin(cfg.max_cpu_slots, cfg.max_verify_concurrent, cfg.pin_mode);
 
     let n_solve_threads = cfg.max_cpu_slots.max(1);
     let n_verify_threads = cfg.max_verify_concurrent.max(1);
@@ -2370,7 +2425,13 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
             .map_err(|e| format!("Cannot save campaign checkpoint: {e}"))
     };
 
-    let telemetry = crate::mv::Publisher::from_env(&cfg.run_dir);
+    let telemetry = crate::mv::Publisher::from_env_with_meta(
+        &cfg.run_dir,
+        crate::mv::RunMeta {
+            budget_s: Some(cfg.wall_budget_sec),
+            cadence_s: Some(cfg.status_interval),
+        },
+    );
     let write_status = |label: &str,
                         state: &CampaignState,
                         in_flight_exploit: &HashMap<u64, LeafSpec>,
@@ -2517,8 +2578,14 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
     )?;
 
     // Main scheduling loop
+    let mut a2_stopped = false;
     loop {
         if GLOBAL_STOP_SIG.load(Ordering::Relaxed) {
+            global_stop.store(true, Ordering::SeqCst);
+        }
+        if !a2_stopped && crate::mv::a2_stop_requested() {
+            outln!("[{}] Detected .a2/stop — draining workers for clean checkpoint (exit 75)", utc_now_iso());
+            a2_stopped = true;
             global_stop.store(true, Ordering::SeqCst);
         }
 
@@ -3437,7 +3504,11 @@ pub fn run_orchestrator(mut cfg: RunConfig) -> Result<(), String> {
         controller.total_explore_jobs,
         controller.total_explore_cpu_sec,
     );
-    Ok(())
+    if a2_stopped {
+        crate::mv::acknowledge_a2_stop();
+        return Ok(75);
+    }
+    Ok(0)
 }
 
 #[cfg(test)]

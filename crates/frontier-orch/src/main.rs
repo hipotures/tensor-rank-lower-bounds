@@ -27,15 +27,35 @@ mod ml;
 mod mv;
 mod offline;
 mod orchestrator;
+mod pin;
 mod recovery;
+mod replay;
 mod solver;
 mod storage;
 mod types;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use controller::RecubeDepthPolicy;
+use pin::PinMode;
 use std::path::PathBuf;
 use types::{ControllerMode, CuberMode};
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliPinMode {
+    Physical,
+    Ccd0,
+    Off,
+}
+
+impl From<CliPinMode> for PinMode {
+    fn from(m: CliPinMode) -> Self {
+        match m {
+            CliPinMode::Physical => PinMode::Physical,
+            CliPinMode::Ccd0 => PinMode::Ccd0,
+            CliPinMode::Off => PinMode::Off,
+        }
+    }
+}
 
 #[derive(Clone, Copy, ValueEnum)]
 enum CliControllerMode {
@@ -299,9 +319,15 @@ enum Commands {
         /// Rolling cap on retained .lrat.zst archive footprint in GB (0 = unlimited)
         #[arg(long, default_value_t = 16.0, value_parser = gib)]
         max_lrat_archive_gb: f64,
-        /// Baseline solver backend: auto (kissat-unsat-smallproof on F2, cadical-unsat on F3), cadical, cadical-unsat, or kissat-unsat
-        #[arg(long, default_value = "auto", value_parser = ["auto", "cadical", "cadical-unsat", "kissat-unsat"])]
+        /// Baseline solver backend: auto (kissat-unsat-smallproof on F2, cadical-unsat on F3), cadical, cadical-unsat, kissat-unsat, nodus, or nodus-noxor
+        #[arg(long, default_value = "auto", value_parser = ["auto", "cadical", "cadical-unsat", "kissat-unsat", "nodus", "nodus-noxor"])]
         solver: String,
+        /// Linux CPU affinity pinning mode for worker slots: physical (default), ccd0, or off
+        #[arg(long, value_enum, default_value_t = CliPinMode::Physical)]
+        pin_mode: CliPinMode,
+        /// Convenience alias forcing physical-core pinning (`--pin-mode physical`)
+        #[arg(long, default_value_t = false)]
+        pin_cores: bool,
         /// Recube cuber backend: auto (native CSR factor-lookahead on F2, march_cu on F3/fallback), factor-lookahead, factor-lookahead-2ply (opt-in two-ply lookahead), or march-cu
         #[arg(long, value_enum, default_value_t = CliCuberMode::Auto)]
         cuber: CliCuberMode,
@@ -329,6 +355,42 @@ enum Commands {
         /// Print every per-leaf [DECIDE] routing decision to stdout in real time
         #[arg(long, default_value_t = false)]
         controller_log_decisions: bool,
+    },
+    /// Replay and verify archived .lrat.zst proofs in parallel across pinned cores
+    VerifyLratBatch {
+        /// Campaign run directory containing state.json, verified_<target>.jsonl, and recube_trees_<target>.jsonl
+        #[arg(long)]
+        run_dir: PathBuf,
+        /// Target ID to verify (e.g. ss3_f2_r11, kg3_f2_r13_m1)
+        #[arg(long)]
+        target: String,
+        /// Root directory containing <target>/<branch_tag>.lrat.zst archives
+        #[arg(long)]
+        lrat_dir: PathBuf,
+        /// Optional target_specs_cache directory (defaults to <run-dir>/target_specs_cache)
+        #[arg(long)]
+        specs_cache_dir: Option<PathBuf>,
+        /// Optional base DIMACS cache directory (defaults to <tmp-dir>/base_cnf_cache)
+        #[arg(long)]
+        base_cache_dir: Option<PathBuf>,
+        /// Temporary scratch directory for decompressed CNFs and LRAT files
+        #[arg(long, default_value = "/tmp/rust_orch_scratch/replay_tmp")]
+        tmp_dir: PathBuf,
+        /// Output JSON audit report path
+        #[arg(long)]
+        out: PathBuf,
+        /// Number of parallel checker worker threads
+        #[arg(long, default_value_t = 16, value_parser = positive_count)]
+        workers: usize,
+        /// Linux CPU affinity pinning mode: physical (default), ccd0, or off
+        #[arg(long, value_enum, default_value_t = CliPinMode::Physical)]
+        pin_mode: CliPinMode,
+        /// Per-leaf checker timeout in seconds
+        #[arg(long, default_value_t = 300.0, value_parser = seconds)]
+        timeout_sec: f64,
+        /// Optional cap on number of records to inspect (for quick smoke checks)
+        #[arg(long)]
+        limit: Option<usize>,
     },
     /// Emit an offline matrix of production leaf CNFs with per-row resource measurements.
     EmitFixtures {
@@ -414,7 +476,7 @@ fn main() {
                     .lrat_check
                     .display()
             );
-            Ok(())
+            Ok(0)
         }
         Commands::EvalOffline {
             campaign_dir,
@@ -429,7 +491,8 @@ fn main() {
             &resolve_path(&repo_root, base_cache_dir),
             &resolve_path(&repo_root, out),
             include_live_kissat.as_deref(),
-        ),
+        )
+        .map(|()| 0),
         Commands::BenchArms {
             campaign_dir,
             specs_cache_dir,
@@ -449,7 +512,8 @@ fn main() {
             workers,
             timeout_sec,
             seed,
-        ),
+        )
+        .map(|()| 0),
         Commands::Run {
             run_dir,
             lrat_dir,
@@ -489,6 +553,8 @@ fn main() {
             no_archive_lrat,
             max_lrat_archive_gb,
             solver,
+            pin_mode,
+            pin_cores,
             cuber,
             controller,
             controller_explore_workers,
@@ -575,6 +641,11 @@ fn main() {
                     archive_lrat: !no_archive_lrat,
                     max_lrat_archive_gb,
                     solver,
+                    pin_mode: if pin_cores {
+                        PinMode::Physical
+                    } else {
+                        pin_mode.into()
+                    },
                     cuber_mode: cuber.into(),
                     controller_mode: ctrl_mode,
                     controller_tier2_min_leaves,
@@ -585,15 +656,52 @@ fn main() {
                     controller_arms: parsed_arms,
                     controller_log_decisions,
                 };
-                orchestrator::run_orchestrator(cfg)
+                orchestrator::run_orchestrator_with_exit(cfg)
             }
         },
+        Commands::VerifyLratBatch {
+            run_dir,
+            target,
+            lrat_dir,
+            specs_cache_dir,
+            base_cache_dir,
+            tmp_dir,
+            out,
+            workers,
+            pin_mode,
+            timeout_sec,
+            limit,
+        } => {
+            let run_dir_p = resolve_path(&repo_root, run_dir);
+            let tmp_dir_p = resolve_path(&repo_root, tmp_dir);
+            let specs_p = specs_cache_dir
+                .map(|p| resolve_path(&repo_root, p))
+                .unwrap_or_else(|| run_dir_p.join("target_specs_cache"));
+            let base_p = base_cache_dir
+                .map(|p| resolve_path(&repo_root, p))
+                .unwrap_or_else(|| tmp_dir_p.join("base_cnf_cache"));
+            replay::run_verify_lrat_batch(replay::ReplayConfig {
+                repo_root: repo_root.clone(),
+                run_dir: run_dir_p,
+                target_id: target,
+                lrat_dir: resolve_path(&repo_root, lrat_dir),
+                specs_cache_dir: specs_p,
+                base_cache_dir: base_p,
+                tmp_dir: tmp_dir_p,
+                out_path: resolve_path(&repo_root, out),
+                workers,
+                pin_mode: pin_mode.into(),
+                timeout_sec,
+                limit,
+            })
+            .map(|stopped| if stopped { 75 } else { 0 })
+        }
         Commands::EmitFixtures {
             cases,
             specs_cache_dir,
             base_cache_dir,
             out,
-        } => fixtures::emit(&repo_root, &cases, specs_cache_dir, base_cache_dir, &out),
+        } => fixtures::emit(&repo_root, &cases, specs_cache_dir, base_cache_dir, &out).map(|()| 0),
         Commands::WriteLeafCnf {
             target_id,
             branch_id,
@@ -619,13 +727,18 @@ fn main() {
                 })
                 .map(|(nv, nc)| {
                     outln!("Wrote {} (vars={}, clauses={})", out.display(), nv, nc);
+                    0
                 })
         }
     };
 
-    if let Err(e) = res {
-        errln!("ERROR: {}", e);
-        std::process::exit(1);
+    match res {
+        Ok(0) => {}
+        Ok(code) => std::process::exit(code),
+        Err(e) => {
+            errln!("ERROR: {}", e);
+            std::process::exit(1);
+        }
     }
 }
 
@@ -1208,6 +1321,7 @@ mod tests {
             archive_lrat: false,
             max_lrat_archive_gb: 0.0,
             solver: "auto".to_string(),
+            pin_mode: PinMode::Off,
             cuber_mode: CuberMode::Auto,
             controller_mode: ControllerMode::Active,
             controller_tier2_min_leaves: 150,
@@ -2687,6 +2801,10 @@ fn cli_rejects_bad_budgets_before_opening_campaign() {
         "1",
         "--explore-cpu-pct",
         "0",
+        "--solver",
+        "nodus",
+        "--pin-mode",
+        "physical",
     ])
     .unwrap();
     assert!(matches!(
@@ -2696,6 +2814,80 @@ fn cli_rejects_bad_budgets_before_opening_campaign() {
             ..
         }
     ));
+    let valid_replay = Cli::try_parse_from([
+        "frontier-orch",
+        "verify-lrat-batch",
+        "--run-dir",
+        "runs/demo",
+        "--target",
+        "ss3_f2_r11",
+        "--lrat-dir",
+        "/tmp/lrat",
+        "--out",
+        "/tmp/out.json",
+        "--workers",
+        "4",
+        "--pin-mode",
+        "ccd0",
+    ])
+    .unwrap();
+    assert!(matches!(valid_replay.command, Commands::VerifyLratBatch { workers: 4, .. }));
+}
+
+#[test]
+fn nodus_native_lrat_verifies_with_strict_checker() {
+    use crate::solver::{run_solver_monitored, verify_and_compress_lrat, SolveStatus, ToolPaths};
+    use crate::types::SolverKind;
+    use std::fs;
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let tools = ToolPaths::from_repo_root(&repo_root);
+    if !tools.lrat_check.exists() || !tools.nodus.exists() {
+        return;
+    }
+    let dir = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
+    let cnf = dir.0.join("php32.cnf");
+    // Pigeonhole principle PHP(3,2): 6 vars, 9 clauses, UNSAT.
+    fs::write(
+        &cnf,
+        "p cnf 6 9\n\
+         1 2 0\n\
+         3 4 0\n\
+         5 6 0\n\
+         -1 -3 0\n\
+         -1 -5 0\n\
+         -3 -5 0\n\
+         -2 -4 0\n\
+         -2 -6 0\n\
+         -4 -6 0\n",
+    )
+    .unwrap();
+    let proof = dir.0.join("php32.lrat");
+    let no = AtomicBool::new(false);
+    let dl = Instant::now() + Duration::from_secs(30);
+    let raw = run_solver_monitored(
+        &tools,
+        SolverKind::Nodus,
+        &["--xor".to_string()],
+        &cnf,
+        &proof,
+        6,
+        15.0,
+        dl,
+        &no,
+        &no,
+        0,
+    );
+    assert_eq!(raw.status, SolveStatus::Unsat, "nodus must prove PHP(3,2) UNSAT");
+    let ver = verify_and_compress_lrat(&tools, &cnf, &proof, None, false, 30.0, dl, &no, &no);
+    assert!(ver.ok, "lrat-check-frontier must verify nodus native LRAT: {}", ver.detail);
 }
 
 #[test]

@@ -31,10 +31,12 @@ struct Args {
     baseline: Option<String>,
     #[arg(long)]
     baseline_target: Option<String>,
-    #[arg(long, env = "MV_SPOOL")]
-    spool: PathBuf,
-    #[arg(long, default_value = "mv-protocol")]
-    validator: PathBuf,
+    /// Visualis spool root (accepts VISUALIS_SPOOL or legacy MV_SPOOL).
+    #[arg(long)]
+    spool: Option<PathBuf>,
+    /// Protocol validator binary (defaults to `visualis` or `visualis-protocol` or `mv-protocol`).
+    #[arg(long)]
+    validator: Option<PathBuf>,
     /// Repeat while the read model changes. Zero publishes once.
     #[arg(long, default_value_t = 0)]
     interval: u64,
@@ -295,6 +297,13 @@ fn render(
     let mut def = json!({"protocol_version":1,"experiment_id":prev["experiment_id"],"version":prev["version"],"title":prev["title"],
       "description":format!("Frontier · {} min buckets · structural closure is advisory",bucket/60),
       "datasets":v.sets,"widgets":v.widgets,"layout":[{"title":"Frontier dashboard","panels":v.panels}]});
+    // Preserve immutable v1 session / run metadata required by visualis-protocol compatibility.
+    if let Some(session) = prev.get("session") {
+        def["session"] = session.clone();
+    }
+    if let Some(run_meta) = prev.get("run") {
+        def["run"] = run_meta.clone();
+    }
     if &def != prev {
         def["version"] = json!(prev["version"].as_u64().context("missing version")? + 1);
     }
@@ -349,6 +358,50 @@ impl Staged {
     }
 }
 
+fn resolve_spool(cli: Option<&PathBuf>) -> Result<PathBuf> {
+    if let Some(p) = cli {
+        return Ok(p.clone());
+    }
+    if let Some(p) = std::env::var_os("VISUALIS_SPOOL").filter(|s| !s.is_empty()) {
+        return Ok(PathBuf::from(p));
+    }
+    if let Some(p) = std::env::var_os("MV_SPOOL").filter(|s| !s.is_empty()) {
+        return Ok(PathBuf::from(p));
+    }
+    anyhow::bail!("missing --spool, VISUALIS_SPOOL, or MV_SPOOL");
+}
+
+fn validator_command(cli: Option<&PathBuf>) -> (PathBuf, Vec<&'static str>) {
+    if let Some(p) = cli {
+        let is_wrapper = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|n| n == "visualis");
+        return (
+            p.clone(),
+            if is_wrapper {
+                vec!["validate"]
+            } else {
+                Vec::new()
+            },
+        );
+    }
+    for (bin, args) in [
+        ("visualis", vec!["validate"]),
+        ("visualis-protocol", vec![]),
+        ("mv-protocol", vec![]),
+    ] {
+        if Command::new("which")
+            .arg(bin)
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            return (PathBuf::from(bin), args);
+        }
+    }
+    (PathBuf::from("mv-protocol"), Vec::new())
+}
+
 fn send(args: &Args, dir: &Path, def: &Value, changes: Vec<Value>, status: &str) -> Result<()> {
     let version = def["version"].as_u64().unwrap();
     let path = dir.join(format!("definitions/{version:08}.json"));
@@ -364,7 +417,11 @@ fn send(args: &Args, dir: &Path, def: &Value, changes: Vec<Value>, status: &str)
     if first.is_none() && changes.is_empty() {
         return Ok(());
     }
-    let mut cmd = Command::new(&args.validator);
+    let (val_bin, val_prefix) = validator_command(args.validator.as_ref());
+    let mut cmd = Command::new(&val_bin);
+    for arg in val_prefix {
+        cmd.arg(arg);
+    }
     cmd.arg(first.as_ref().map_or(&path, |s| &s.0));
     let mut files = vec![];
     let ts = time::utc_now_iso();
@@ -376,7 +433,7 @@ fn send(args: &Args, dir: &Path, def: &Value, changes: Vec<Value>, status: &str)
         cmd.arg(&f.0);
         files.push(f);
     }
-    ensure!(cmd.status()?.success(), "mv-protocol rejected export");
+    ensure!(cmd.status()?.success(), "visualis/mv-protocol rejected export");
     if let Some(f) = first {
         f.publish()?;
     }
@@ -418,7 +475,8 @@ async fn main() -> Result<()> {
         experiment.len() == 32 && experiment.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid experiment"
     );
-    let dir = a.spool.join(&experiment);
+    let spool = resolve_spool(a.spool.as_ref())?;
+    let dir = spool.join(&experiment);
     let lock = File::open(&dir)?;
     lock.try_lock()
         .context("another publisher for this experiment")?;

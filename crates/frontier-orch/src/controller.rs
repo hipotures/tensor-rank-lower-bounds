@@ -270,6 +270,20 @@ pub fn known_arm_catalog() -> Vec<ArmConfig> {
             q_filter: None,
             is_anchor: false,
         },
+        ArmConfig {
+            arm_id: "nodus_xor".to_string(),
+            solver: SolverKind::Nodus,
+            extra_flags: vec!["--xor".to_string()],
+            q_filter: Some(2),
+            is_anchor: false,
+        },
+        ArmConfig {
+            arm_id: "nodus_noxor".to_string(),
+            solver: SolverKind::Nodus,
+            extra_flags: vec!["--no-xor".to_string()],
+            q_filter: None,
+            is_anchor: false,
+        },
     ]
 }
 
@@ -1759,6 +1773,20 @@ impl AdaptiveController {
                 arm_id: "kissat_unsat".to_string(),
                 solver: SolverKind::Kissat,
                 extra_flags: vec!["--unsat".to_string()],
+                q_filter: None,
+                is_anchor: true,
+            },
+            "nodus" => ArmConfig {
+                arm_id: "nodus_xor".to_string(),
+                solver: SolverKind::Nodus,
+                extra_flags: vec!["--xor".to_string()],
+                q_filter: None,
+                is_anchor: true,
+            },
+            "nodus-noxor" => ArmConfig {
+                arm_id: "nodus_noxor".to_string(),
+                solver: SolverKind::Nodus,
+                extra_flags: vec!["--no-xor".to_string()],
                 q_filter: None,
                 is_anchor: true,
             },

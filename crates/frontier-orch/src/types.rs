@@ -357,6 +357,7 @@ impl CuberMode {
 pub enum SolverKind {
     Kissat,
     Cadical,
+    Nodus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

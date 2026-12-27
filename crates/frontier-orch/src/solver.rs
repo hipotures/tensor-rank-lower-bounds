@@ -14,10 +14,31 @@ pub struct ToolPaths {
     pub repo_root: PathBuf,
     pub kissat: PathBuf,
     pub cadical: PathBuf,
+    pub nodus: PathBuf,
     pub drat_trim: PathBuf,
     pub lrat_check: PathBuf,
     pub march_cu: PathBuf,
     pub zstd: PathBuf,
+}
+
+fn resolve_nodus_bin(repo_root: &Path) -> PathBuf {
+    let explicit = repo_root.join("work/bin/nodus");
+    if explicit.exists() {
+        return explicit;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("frontier-nodus");
+            if sibling.exists() {
+                return sibling;
+            }
+        }
+    }
+    let rel = repo_root.join("crates/frontier-orch/target/release/frontier-nodus");
+    if rel.exists() {
+        return rel;
+    }
+    PathBuf::from("frontier-nodus")
 }
 
 impl ToolPaths {
@@ -31,6 +52,7 @@ impl ToolPaths {
             repo_root: repo_root.to_path_buf(),
             kissat: repo_root.join("work/bin/kissat"),
             cadical: repo_root.join("work/bin/cadical"),
+            nodus: resolve_nodus_bin(repo_root),
             drat_trim: repo_root.join("work/bin/drat-trim"),
             lrat_check: {
                 let strict = repo_root.join("work/bin/lrat-check-frontier");
@@ -176,6 +198,7 @@ fn kill_proc_group_wait4(child: &mut Child) -> f64 {
 pub fn spawn_in_new_session(cmd: &mut Command) -> std::io::Result<Child> {
     #[cfg(target_os = "linux")]
     let parent = std::process::id() as libc::pid_t;
+    let pin_cpu = crate::pin::current_pin_cpu();
     unsafe {
         cmd.pre_exec(move || {
             // Detached solver groups must not keep writing after a fatal
@@ -187,6 +210,9 @@ pub fn spawn_in_new_session(cmd: &mut Command) -> std::io::Result<Child> {
                 }
                 if libc::getppid() != parent {
                     return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                }
+                if let Some(cpu) = pin_cpu {
+                    let _ = crate::pin::pin_current_thread(cpu);
                 }
             }
             if libc::setsid() < 0 {
@@ -307,6 +333,16 @@ fn parse_solver_stats(stdout: &str, kind: SolverKind) -> (u64, u64, Option<f64>)
             SolverKind::Kissat => {
                 if let Some(v) = parse_f64_after(line, "process-time:") {
                     solver_sec = Some(v);
+                }
+            }
+            SolverKind::Nodus => {
+                if let Some(pos) = line.find("nodus time:") {
+                    let rest = line[pos + "nodus time:".len()..].trim_start();
+                    if let Some(tok) = rest.split_whitespace().next() {
+                        if let Ok(v) = tok.trim_end_matches('s').parse::<f64>() {
+                            solver_sec = Some(v);
+                        }
+                    }
                 }
             }
         }
@@ -514,6 +550,21 @@ pub fn run_solver_monitored(
             c.arg(format!("--time={}", t_int))
                 .arg(cnf_path)
                 .arg(proof_path);
+            c
+        }
+        SolverKind::Nodus => {
+            let mut c = Command::new(&tools.nodus);
+            for fl in extra_flags {
+                c.arg(fl);
+            }
+            // Native LRAT emission directly from nodus (bypasses drat-trim);
+            // --print-model guarantees full SAT witnesses when satisfiable.
+            c.arg("--lrat")
+                .arg(proof_path)
+                .arg("--time-limit")
+                .arg(t_int.to_string())
+                .arg("--print-model")
+                .arg(cnf_path);
             c
         }
     };
@@ -1171,7 +1222,7 @@ pub fn verify_sat_via_python(
         .to_string())
 }
 
-fn checker_success(text: &str) -> bool {
+pub fn checker_success(text: &str) -> bool {
     text.lines()
         .any(|l| matches!(l.trim(), "c VERIFIED" | "s VERIFIED"))
         && !text.contains("NOT VERIFIED")

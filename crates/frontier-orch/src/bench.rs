@@ -171,7 +171,7 @@ fn eval_single_arm_leaf(
     let cnf_path = tmp_dir.join(format!("{}.cnf", stem));
     let proof_ext = match arm.solver {
         SolverKind::Kissat => "drat",
-        SolverKind::Cadical => "lrat",
+        SolverKind::Cadical | SolverKind::Nodus => "lrat",
     };
     let proof_path = tmp_dir.join(format!("{}.{}", stem, proof_ext));
     let lrat_path = tmp_dir.join(format!("{}.lrat", stem));
