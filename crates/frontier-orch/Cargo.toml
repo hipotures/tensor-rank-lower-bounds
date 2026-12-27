@@ -12,6 +12,10 @@ path = "src/main.rs"
 name = "frontier-nodus"
 path = "src/bin/frontier_nodus.rs"
 
+[[bin]]
+name = "virt-bench"
+path = "src/bin/virt_bench.rs"
+
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 crossbeam-channel = "0.5"
