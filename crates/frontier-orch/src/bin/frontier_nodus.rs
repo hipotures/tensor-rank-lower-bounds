@@ -17,7 +17,7 @@ use std::time::Instant;
 fn usage() {
     eprintln!(
         "Usage: frontier-nodus <file.cnf> [--lrat <path>] [--xor | --no-xor] \
-         [--sym-break] [--seed <u64>] [--time-limit <sec> | -t <sec>] [--print-model]"
+         [--unsat] [--sym-break] [--seed <u64>] [--time-limit <sec> | -t <sec>] [--print-model]"
     );
 }
 
@@ -31,6 +31,7 @@ fn main() {
     let mut cnf_path: Option<PathBuf> = None;
     let mut lrat_path: Option<PathBuf> = None;
     let mut enable_xor = true;
+    let mut unsat_mode = false;
     let mut enable_sym_break = false;
     let mut seed: Option<u64> = None;
     let mut timeout_ms: Option<u64> = None;
@@ -50,6 +51,7 @@ fn main() {
             }
             "--xor" => enable_xor = true,
             "--no-xor" => enable_xor = false,
+            "--unsat" => unsat_mode = true,
             "--sym-break" => enable_sym_break = true,
             "--seed" => {
                 i += 1;
@@ -108,7 +110,11 @@ fn main() {
         (inst.n_vars, Vec::new())
     };
 
-    let mut cfg = SolverConfig::default();
+    let mut cfg = if unsat_mode {
+        SolverConfig::unsat()
+    } else {
+        SolverConfig::default()
+    };
     cfg.enable_xor = enable_xor;
     if let Some(s) = seed {
         cfg.seed = s;

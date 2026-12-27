@@ -1,6 +1,7 @@
 use crate::cnf::{
-    BaseCnfCache, Kg3Templates, AUTO_ENCODING, F3_SYMBOLIC_ENCODING, KG3_ENCODING, KG3_TARGET,
-    SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING, SYMBOLIC_V3_ENCODING,
+    BaseCnfCache, Kg3Templates, AUTO_ENCODING, F3_SYMBOLIC_ENCODING, F3_SYMBOLIC_V2_ENCODING,
+    KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING, SYMBOLIC_V3_ENCODING,
+    SYMBOLIC_V4_ENCODING,
 };
 use crate::pin::{discover_cpus, pin_current_thread, set_worker_pin_cpu, PinMode};
 use crate::solver::{
@@ -1127,9 +1128,17 @@ fn resolve_bench_solver(
         "cadical-default" => (SolverKind::Cadical, vec![]),
         "nodus-xor" => (SolverKind::Nodus, vec!["--xor".to_string()]),
         "nodus-noxor" => (SolverKind::Nodus, vec!["--no-xor".to_string()]),
+        "nodus-unsat" => (
+            SolverKind::Nodus,
+            vec!["--unsat".to_string(), "--xor".to_string()],
+        ),
+        "nodus-unsat-noxor" => (
+            SolverKind::Nodus,
+            vec!["--unsat".to_string(), "--no-xor".to_string()],
+        ),
         other => {
             return Err(format!(
-                "Unsupported --solver '{other}' (expected kissat-smallproof|kissat-unsat|kissat-noelim|cadical-unsat|cadical-default|nodus-xor|nodus-noxor)"
+                "Unsupported --solver '{other}' (expected kissat-smallproof|kissat-unsat|kissat-noelim|cadical-unsat|cadical-default|nodus-xor|nodus-noxor|nodus-unsat|nodus-unsat-noxor)"
             ));
         }
     };
@@ -1149,24 +1158,30 @@ fn encoding_for_target<'a>(
         match f3_encoding {
             "base" => Ok(None),
             "f3-v1" => Ok(Some(F3_SYMBOLIC_ENCODING)),
+            "f3-v2" => Ok(Some(F3_SYMBOLIC_V2_ENCODING)),
             other => Err(format!("Unsupported --f3-encoding '{other}'")),
         }
-    } else if target_id == KG3_TARGET {
+    } else if target_id.starts_with("kg3_") {
         match kg3_encoding {
             "base" => Ok(None),
-            "kg3-tight-v1" => Ok(Some(KG3_ENCODING)),
+            "kg3-tight-v1" if target_id == KG3_TARGET => Ok(Some(KG3_ENCODING)),
+            "kg3-tight-v1" => Err(format!(
+                "Encoding 'kg3-tight-v1' is only valid for {KG3_TARGET}, not '{target_id}'"
+            )),
             "symbolic" => Ok(Some(SYMBOLIC_ENCODING)),
             "symbolic-v2" => Ok(Some(SYMBOLIC_V2_ENCODING)),
             "symbolic-v3" => Ok(Some(SYMBOLIC_V3_ENCODING)),
+            "symbolic-v4" => Ok(Some(SYMBOLIC_V4_ENCODING)),
             "auto" => Ok(Some(AUTO_ENCODING)),
             other => Err(format!("Unsupported --kg3-encoding '{other}'")),
         }
-    } else if target_id == "ss3_f2_r11" {
+    } else if target_id.starts_with("ss3_") {
         match ss3_encoding {
             "base" => Ok(None),
             "symbolic" => Ok(Some(SYMBOLIC_ENCODING)),
             "symbolic-v2" => Ok(Some(SYMBOLIC_V2_ENCODING)),
             "symbolic-v3" => Ok(Some(SYMBOLIC_V3_ENCODING)),
+            "symbolic-v4" => Ok(Some(SYMBOLIC_V4_ENCODING)),
             "auto" => Ok(Some(AUTO_ENCODING)),
             other => Err(format!("Unsupported --ss3-encoding '{other}'")),
         }
@@ -1176,6 +1191,7 @@ fn encoding_for_target<'a>(
             "symbolic" => Ok(Some(SYMBOLIC_ENCODING)),
             "symbolic-v2" => Ok(Some(SYMBOLIC_V2_ENCODING)),
             "symbolic-v3" => Ok(Some(SYMBOLIC_V3_ENCODING)),
+            "symbolic-v4" => Ok(Some(SYMBOLIC_V4_ENCODING)),
             "auto" => Ok(Some(AUTO_ENCODING)),
             other => Err(format!("Unsupported --kt4-encoding '{other}'")),
         }
@@ -1858,23 +1874,23 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
     // Validate encoding flags eagerly before preload.
     if !matches!(
         cfg.kg3_encoding.as_str(),
-        "base" | "kg3-tight-v1" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "auto"
+        "base" | "kg3-tight-v1" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "symbolic-v4" | "auto"
     ) {
         return Err(format!("Unsupported --kg3-encoding '{}'", cfg.kg3_encoding));
     }
     if !matches!(
         cfg.ss3_encoding.as_str(),
-        "base" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "auto"
+        "base" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "symbolic-v4" | "auto"
     ) {
         return Err(format!("Unsupported --ss3-encoding '{}'", cfg.ss3_encoding));
     }
     if !matches!(
         cfg.kt4_encoding.as_str(),
-        "base" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "auto"
+        "base" | "symbolic" | "symbolic-v2" | "symbolic-v3" | "symbolic-v4" | "auto"
     ) {
         return Err(format!("Unsupported --kt4-encoding '{}'", cfg.kt4_encoding));
     }
-    if !matches!(cfg.f3_encoding.as_str(), "base" | "f3-v1") {
+    if !matches!(cfg.f3_encoding.as_str(), "base" | "f3-v1" | "f3-v2") {
         return Err(format!("Unsupported --f3-encoding '{}'", cfg.f3_encoding));
     }
 
@@ -1943,7 +1959,7 @@ pub fn run_bench_suite(cfg: BenchSuiteConfig) -> Result<(), String> {
         }
         if let Some(
             sym @ (SYMBOLIC_ENCODING | AUTO_ENCODING | SYMBOLIC_V2_ENCODING | SYMBOLIC_V3_ENCODING
-            | F3_SYMBOLIC_ENCODING),
+            | SYMBOLIC_V4_ENCODING | F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING),
         ) = enc
         {
             symbolic_keys.insert((

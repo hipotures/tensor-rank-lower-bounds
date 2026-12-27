@@ -1,4 +1,4 @@
-use crate::cnf::{BaseBranchData, BaseCnfCache};
+use crate::cnf::{BaseBranchData, BaseCnfCache, Bcp0Engine};
 use crate::features::{
     infer_parent_tag, CausalHistoryTracker, ParentContext, FEATURE_NAMES, N_TOTAL_FEATURES,
 };
@@ -278,6 +278,13 @@ pub fn known_arm_catalog() -> Vec<ArmConfig> {
             is_anchor: false,
         },
         ArmConfig {
+            arm_id: "nodus_unsat".to_string(),
+            solver: SolverKind::Nodus,
+            extra_flags: vec!["--unsat".to_string(), "--xor".to_string()],
+            q_filter: None,
+            is_anchor: false,
+        },
+        ArmConfig {
             arm_id: "nodus_noxor".to_string(),
             solver: SolverKind::Nodus,
             extra_flags: vec!["--no-xor".to_string()],
@@ -352,6 +359,13 @@ pub fn portfolio_for_field(q: u32, allowed_arms: Option<&[String]>) -> Vec<ArmCo
                 arm_id: "nodus_xor".to_string(),
                 solver: SolverKind::Nodus,
                 extra_flags: vec!["--xor".to_string()],
+                q_filter: Some(2),
+                is_anchor: false,
+            },
+            ArmConfig {
+                arm_id: "nodus_unsat".to_string(),
+                solver: SolverKind::Nodus,
+                extra_flags: vec!["--unsat".to_string(), "--xor".to_string()],
                 q_filter: Some(2),
                 is_anchor: false,
             },
@@ -1574,6 +1588,7 @@ impl AdaptiveController {
                         };
                         let (feat, _) = ts.history.extract_features(
                             &bd,
+                            &bd.bcp0,
                             r.branch_id,
                             &r.branch_tag,
                             r.rec_level,
@@ -1636,6 +1651,7 @@ impl AdaptiveController {
                         };
                         let (feat, _) = ts.history.extract_features(
                             &bd,
+                            &bd.bcp0,
                             e.branch_id,
                             &e.parent_tag,
                             e.rec_level,
@@ -1752,6 +1768,7 @@ impl AdaptiveController {
         q: u32,
         spec: &LeafSpec,
         branch_data: &BaseBranchData,
+        active_bcp0: &Bcp0Engine,
         pending_count: usize,
         solver_override: &str,
     ) -> (ArmDecision, [f64; N_TOTAL_FEATURES]) {
@@ -1787,6 +1804,13 @@ impl AdaptiveController {
                 arm_id: "nodus_xor".to_string(),
                 solver: SolverKind::Nodus,
                 extra_flags: vec!["--xor".to_string()],
+                q_filter: None,
+                is_anchor: true,
+            },
+            "nodus-unsat" => ArmConfig {
+                arm_id: "nodus_unsat".to_string(),
+                solver: SolverKind::Nodus,
+                extra_flags: vec!["--unsat".to_string(), "--xor".to_string()],
                 q_filter: None,
                 is_anchor: true,
             },
@@ -1838,6 +1862,7 @@ impl AdaptiveController {
 
         let (features, bcp_opt) = ts.history.extract_features(
             branch_data,
+            active_bcp0,
             spec.branch_id,
             &spec.branch_tag,
             spec.rec_level,
@@ -2937,8 +2962,10 @@ mod hold_and_shadow_tests {
             "rec_level":4, "cube_lits":[1]
         }))
         .unwrap();
-        let decide =
-            |c: &mut AdaptiveController, n| c.decide("test_f2", 2, &spec, &branch, n, "auto").0;
+        let decide = |c: &mut AdaptiveController, n| {
+            c.decide("test_f2", 2, &spec, &branch, &branch.bcp0, n, "auto")
+                .0
+        };
         let ts = ctl.ensure_target("test_f2", 2);
         push_samples(ts, 200, |i| i % 2 == 1, true);
         ts.validate_extension = true;
@@ -3370,8 +3397,11 @@ fn calibrated_horizon_recommendations_reach_shadow_logs_only() {
         }
     }
     ts.horizon.refit();
-    let decide =
-        |c: &mut AdaptiveController| c.decide("test_f2", 2, &spec, &branch, 200, "auto").0.arm_id;
+    let decide = |c: &mut AdaptiveController| {
+        c.decide("test_f2", 2, &spec, &branch, &branch.bcp0, 200, "auto")
+            .0
+            .arm_id
+    };
     assert_eq!(decide(&mut ctl), incumbent);
     let log = std::fs::read_to_string(&path).unwrap();
     std::fs::remove_file(path).unwrap();

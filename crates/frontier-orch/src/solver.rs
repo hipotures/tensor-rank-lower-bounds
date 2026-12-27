@@ -22,6 +22,14 @@ pub struct ToolPaths {
 }
 
 fn resolve_nodus_bin(repo_root: &Path) -> PathBuf {
+    if let Some(env_bin) = std::env::var_os("FRONTIER_NODUS_BIN") {
+        if !env_bin.is_empty() {
+            let p = PathBuf::from(env_bin);
+            if p.exists() {
+                return p;
+            }
+        }
+    }
     let explicit = repo_root.join("work/bin/nodus");
     if explicit.exists() {
         return explicit;
@@ -556,6 +564,7 @@ pub fn run_solver_monitored(
         }
         SolverKind::Nodus => {
             let mut c = Command::new(&tools.nodus);
+            c.env_remove("VISUALIS_SPOOL");
             for fl in extra_flags {
                 c.arg(fl);
             }

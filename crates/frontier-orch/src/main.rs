@@ -213,17 +213,17 @@ enum Commands {
         run_tag: String,
         #[arg(long, default_value = "all", value_parser = ["all", "a", "b"])]
         suite: String,
-        #[arg(long, default_value = "kissat-smallproof", value_parser = ["kissat-smallproof", "kissat-unsat", "kissat-noelim", "cadical-unsat", "cadical-default", "nodus-xor", "nodus-noxor"])]
+        #[arg(long, default_value = "kissat-smallproof", value_parser = ["kissat-smallproof", "kissat-unsat", "kissat-noelim", "cadical-unsat", "cadical-default", "nodus-xor", "nodus-noxor", "nodus-unsat", "nodus-unsat-noxor"])]
         solver: String,
         #[arg(long = "extra-flag", allow_hyphen_values = true)]
         extra_flag: Vec<String>,
-        #[arg(long, default_value = "kg3-tight-v1", value_parser = ["base", "kg3-tight-v1", "symbolic", "symbolic-v2", "symbolic-v3", "auto"])]
+        #[arg(long, default_value = "kg3-tight-v1", value_parser = ["base", "kg3-tight-v1", "symbolic", "symbolic-v2", "symbolic-v3", "symbolic-v4", "auto"])]
         kg3_encoding: String,
-        #[arg(long, default_value = "symbolic", value_parser = ["base", "symbolic", "symbolic-v2", "symbolic-v3", "auto"])]
+        #[arg(long, default_value = "symbolic", value_parser = ["base", "symbolic", "symbolic-v2", "symbolic-v3", "symbolic-v4", "auto"])]
         ss3_encoding: String,
-        #[arg(long, default_value = "base", value_parser = ["base", "symbolic", "symbolic-v2", "symbolic-v3", "auto"])]
+        #[arg(long, default_value = "base", value_parser = ["base", "symbolic", "symbolic-v2", "symbolic-v3", "symbolic-v4", "auto"])]
         kt4_encoding: String,
-        #[arg(long, default_value = "base", value_parser = ["base", "f3-v1"])]
+        #[arg(long, default_value = "base", value_parser = ["base", "f3-v1", "f3-v2"])]
         f3_encoding: String,
         #[arg(long, default_value_t = 16, value_parser = positive_count)]
         workers: usize,
@@ -306,7 +306,7 @@ enum Commands {
         kg3_tight: bool,
         /// Experimental generic symbolic contraction encoding for ordinary F2 leaves.
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
-        #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic", "symbolic-v2", "symbolic-v3"])]
+        #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic", "symbolic-v2", "symbolic-v3", "symbolic-v4"])]
         contraction_tight: String,
         /// Start with fresh controller performance history, without changing proof state.
         #[arg(long, conflicts_with = "controller_warm_start")]
@@ -358,8 +358,8 @@ enum Commands {
         /// Rolling cap on retained .lrat.zst archive footprint in GB (0 = unlimited)
         #[arg(long, default_value_t = 16.0, value_parser = gib)]
         max_lrat_archive_gb: f64,
-        /// Baseline solver backend: auto (kissat-unsat-smallproof on F2, cadical-unsat on F3), cadical, cadical-unsat, kissat-unsat, nodus, or nodus-noxor
-        #[arg(long, default_value = "auto", value_parser = ["auto", "cadical", "cadical-unsat", "kissat-unsat", "nodus", "nodus-noxor"])]
+        /// Baseline solver backend: auto (kissat-unsat-smallproof on F2, cadical-unsat on F3), cadical, cadical-unsat, kissat-unsat, nodus, nodus-unsat, or nodus-noxor
+        #[arg(long, default_value = "auto", value_parser = ["auto", "cadical", "cadical-unsat", "kissat-unsat", "nodus", "nodus-unsat", "nodus-noxor"])]
         solver: String,
         /// Linux CPU affinity pinning mode for worker slots: physical (default), ccd0, or off
         #[arg(long, value_enum, default_value_t = CliPinMode::Physical)]
@@ -652,6 +652,7 @@ fn main() {
                 "auto" => Ok(cnf::ContractionMode::Auto),
                 "symbolic-v2" => Ok(cnf::ContractionMode::SymbolicV2),
                 "symbolic-v3" => Ok(cnf::ContractionMode::SymbolicV3),
+                "symbolic-v4" => Ok(cnf::ContractionMode::SymbolicV4),
                 other => Err(format!("Unsupported --contraction-tight '{other}'")),
             },
         ) {
@@ -907,7 +908,7 @@ mod tests {
             ..Default::default()
         };
         let extract = |h: &crate::features::CausalHistoryTracker| {
-            h.extract_features(&data, 0, "p_R1_c001", 1, &[1], &ctx, false)
+            h.extract_features(&data, &data.bcp0, 0, "p_R1_c001", 1, &[1], &ctx, false)
                 .0
         };
         let first = extract(&history);
@@ -1105,7 +1106,7 @@ mod tests {
             rec_level: 5,
             cube_lits: vec![1],
         };
-        let (dec, feat) = ctrl.decide("test_f2", 2, &spec, &bd, 200, "auto");
+        let (dec, feat) = ctrl.decide("test_f2", 2, &spec, &bd, &bd.bcp0, 200, "auto");
         assert_eq!(dec.recube_depth, 2);
         assert!(!dec.early_recube);
 
@@ -1683,7 +1684,7 @@ mod tests {
 
         // Verify decide() falls back to Tier-1 (never cadical_unsat) and keeps full hard timeout
         for _ in 0..10 {
-            let (dec, _) = ctrl.decide("gate_f2", 2, &dummy_spec, &bd, 200, "auto");
+            let (dec, _) = ctrl.decide("gate_f2", 2, &dummy_spec, &bd, &bd.bcp0, 200, "auto");
             assert_ne!(dec.arm_id, "cadical_unsat");
             assert!((dec.timeout_sec - 360.0).abs() < 1e-6);
             assert!(!dec.early_recube);
@@ -1759,7 +1760,7 @@ mod tests {
                 rec_level: 2,
                 cube_lits: lits,
             };
-            let (_, feat) = ctrl.decide("spec_f2", 2, &spec, &bd, 200, "auto");
+            let (_, feat) = ctrl.decide("spec_f2", 2, &spec, &bd, &bd.bcp0, 200, "auto");
             let cpu = if is_fast { 0.8 } else { 40.0 };
             ctrl.record_outcome(
                 "spec_f2",
@@ -1802,7 +1803,7 @@ mod tests {
             cube_lits: vec![1],
             ..fast_spec.clone()
         };
-        let (_, fast_feat) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, 200, "auto");
+        let (_, fast_feat) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, &bd.bcp0, 200, "auto");
         let cad_exploit_dec = types::ArmDecision {
             arm_id: "cadical_unsat".to_string(),
             solver: SolverKind::Cadical,
@@ -1879,7 +1880,7 @@ mod tests {
 
         // 1) Calibrated (r2 >= 0.15) + fast leaf (pred_cpu <= 25.0s) -> cadical_unsat ALLOWED
         //    with tight specialist cap in [15, 25]s and Kissat handoff arm!
-        let (dec_fast, _) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, 200, "auto");
+        let (dec_fast, _) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, &bd.bcp0, 200, "auto");
         assert!(
             dec_fast.expected_cpu_sec <= controller::F2_CADICAL_MAX_PRED_CPU,
             "expected fast pred_cpu <= 25.0s, got {}",
@@ -1918,7 +1919,7 @@ mod tests {
         assert_eq!(cad_tel["demoted"], false);
 
         // 2) Calibrated (r2 >= 0.15) + medium/hard leaf (pred_cpu > 25.0s) -> cadical_unsat BLOCKED
-        let (dec_hard, _) = ctrl.decide("spec_f2", 2, &hard_spec, &bd, 200, "auto");
+        let (dec_hard, _) = ctrl.decide("spec_f2", 2, &hard_spec, &bd, &bd.bcp0, 200, "auto");
         assert!(
             dec_hard.expected_cpu_sec > controller::F2_CADICAL_MAX_PRED_CPU,
             "expected hard pred_cpu > 25.0s, got {}",
@@ -1928,7 +1929,8 @@ mod tests {
 
         // 3) Weak calibration (0.05 <= r2 < 0.15) -> cadical_unsat BLOCKED even on fast leaves!
         ctrl.set_test_calibration_metrics("spec_f2", 0.10, 0.70);
-        let (dec_fast_low_r2, _) = ctrl.decide("spec_f2", 2, &fast_spec, &bd, 200, "auto");
+        let (dec_fast_low_r2, _) =
+            ctrl.decide("spec_f2", 2, &fast_spec, &bd, &bd.bcp0, 200, "auto");
         assert_ne!(
             dec_fast_low_r2.arm_id, "cadical_unsat",
             "cadical_unsat must be blocked on F2 when reg_r2 < 0.15"
@@ -2426,6 +2428,8 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         let (cubes_auto, label_auto, used_fb, _) = orchestrator::select_recube_cubes(
             &tools,
             &bd,
+            &bd.bcp0,
+            None,
             CuberMode::Auto,
             2,
             &[],
@@ -2481,10 +2485,12 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         );
         assert!(ver.ok, "Refutation LRAT must pass lrat-check");
 
-        // Auto on q=3 must use march_cu (never factor_lookahead on F_3)
+        // Auto on q=3 without contraction encoding must use march_cu
         let (cubes_q3, label_q3, _, _) = orchestrator::select_recube_cubes(
             &tools,
             &bd,
+            &bd.bcp0,
+            None,
             CuberMode::Auto,
             3,
             &[],
@@ -2499,6 +2505,8 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         let (_, label_mc, _, _) = orchestrator::select_recube_cubes(
             &tools,
             &bd,
+            &bd.bcp0,
+            None,
             CuberMode::MarchCu,
             2,
             &[],
@@ -2609,6 +2617,8 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         let (c_auto, l_auto, _, _) = orchestrator::select_recube_cubes(
             &tools,
             &bd,
+            &bd.bcp0,
+            None,
             CuberMode::Auto,
             2,
             &[],
@@ -2620,6 +2630,8 @@ print(json.dumps({"factor_vars": fvars, "expected_len": (dA + dB + dC) * enc.ran
         let (c2, l2, fb2, sec2) = orchestrator::select_recube_cubes(
             &tools,
             &bd,
+            &bd.bcp0,
+            None,
             CuberMode::FactorLookahead2Ply,
             2,
             &[],

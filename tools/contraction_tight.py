@@ -25,7 +25,9 @@ from structured_tensors import permute_tensor
 ENCODING = "f2-contraction-tight-v1"
 ENCODING_V2 = "f2-contraction-tight-v2"
 ENCODING_V3 = "f2-contraction-tight-v3"
+ENCODING_V4 = "f2-contraction-tight-v4"
 ENCODING_F3_V1 = "f3-contraction-tight-v1"
+ENCODING_F3_V2 = "f3-contraction-tight-v2"
 AUTO_ENCODING = "f2-contraction-auto-v1"
 MAX_ENUM_PROFILES = 20000
 MAX_ENUM_CLAUSES = 100000
@@ -522,6 +524,263 @@ def append_symbolic_v3_clauses(enc, tensor):
 
 
 # ---------------------------------------------------------------------------
+# F2 contraction-tight v4 encoding
+# ---------------------------------------------------------------------------
+
+def _add_f2_rank_le2(cnf, active, get_parity, axis, var_vecs, basis_masks, le2_lit, true_lit):
+    """Encode: le2_lit -> rank(P_active) <= 2 over F2 for q = len(basis_masks) == 3.
+
+    A matrix P over F2^3 has rank <= 2 iff there exists a nonzero mask w in
+    F2^3 \\ {0} (7 masks) such that <w, P[m]> = 0 for all active m.
+    """
+    assert len(basis_masks) == 3
+    sel_vars = []
+    for w in range(1, 8):
+        comb_mask = 0
+        for j in range(3):
+            if (w >> j) & 1:
+                comb_mask ^= basis_masks[j]
+        sel_w = cnf.new_var()
+        sel_vars.append(sel_w)
+        for m, z_m in enumerate(active):
+            p = get_parity(axis, var_vecs, m, comb_mask)
+            if p == true_lit:
+                cnf.add(-sel_w, -z_m)
+            elif p == -true_lit:
+                continue
+            else:
+                cnf.add(-sel_w, -z_m, -p)
+    cnf.add(-le2_lit, *sel_vars)
+
+
+def _emit_f2_direction_v4(cnf, rank, true_lit, get_parity,
+                          m_axis, m_vars, u,
+                          s1_axis, s1_vars, d1, cols,
+                          s2_axis, s2_vars, d2, rows, rho):
+    """Emit all v4 Sylvester constraints for one F2 contraction direction."""
+    active = [get_parity(m_axis, m_vars, i, u) for i in range(rank)]
+    limit = min(rank + 1, rho + 4)
+    counts = thresholds(cnf, active, limit, true_lit)
+    cnf.add(counts[rho])
+    higher1 = counts[rho + 1] if rho + 1 <= limit else -true_lit
+    higher2 = counts[rho + 2] if rho + 2 <= limit else -true_lit
+    higher3 = counts[rho + 3] if rho + 3 <= limit else -true_lit
+    higher4 = counts[rho + 4] if rho + 4 <= limit else -true_lit
+
+    s1_checks = min_weight_nullspace(cols, d1)
+    s2_checks = min_weight_nullspace(rows, d2)
+    s1_rows = [
+        [get_parity(s1_axis, s1_vars, i, mask) for mask in s1_checks]
+        for i in range(rank)
+    ] if s1_checks else []
+    s2_rows = [
+        [get_parity(s2_axis, s2_vars, i, mask) for mask in s2_checks]
+        for i in range(rank)
+    ] if s2_checks else []
+
+    # Exact k = rho: all active terms lie in col(M_u) and row(M_u).
+    for i, z in enumerate(active):
+        if s1_rows:
+            for p in s1_rows[i]:
+                cnf.add(higher1, -z, -p)
+        if s2_rows:
+            for p in s2_rows[i]:
+                cnf.add(higher1, -z, -p)
+
+    if rho + 1 <= rank:
+        e1_nz = None
+        e2_nz = None
+        if s1_checks and s2_checks:
+            e1_nz = cnf.new_var()
+            e2_nz = cnf.new_var()
+            for i, z in enumerate(active):
+                for p in s1_rows[i]:
+                    cnf.add(-z, -p, e1_nz)
+                for p in s2_rows[i]:
+                    cnf.add(-z, -p, e2_nz)
+            # k = rho + 1: e1 == 0 OR e2 == 0
+            cnf.add(higher2, -e1_nz, -e2_nz)
+
+        # Rank-<=1 indicators (L2, no cancel XOR) when q >= 2.
+        e1_le1 = None
+        e2_le1 = None
+        if len(s1_checks) >= 2:
+            e1_le1 = cnf.new_var()
+            _add_rank_le1(cnf, active, s1_rows, e1_le1)
+            cnf.add(higher2, e1_le1)
+        if len(s2_checks) >= 2:
+            e2_le1 = cnf.new_var()
+            _add_rank_le1(cnf, active, s2_rows, e2_le1)
+            cnf.add(higher2, e2_le1)
+
+        # k = rho + 2: if both e1 >= 1 and e2 >= 1, then e1 <= 1 and e2 <= 1.
+        if rho + 2 <= rank and s1_checks and s2_checks:
+            if e1_le1 is not None:
+                cnf.add(higher3, -e1_nz, -e2_nz, e1_le1)
+            if e2_le1 is not None:
+                cnf.add(higher3, -e1_nz, -e2_nz, e2_le1)
+
+        # (b) Sylvester q = 3 rank-<=2 indicators (eb_le2 / ec_le2).
+        if rho + 2 <= rank:
+            e1_le2 = None
+            e2_le2 = None
+            if len(s1_checks) == 3:
+                e1_le2 = cnf.new_var()
+                _add_f2_rank_le2(cnf, active, get_parity, s1_axis, s1_vars, s1_checks, e1_le2, true_lit)
+                cnf.add(higher3, e1_le2)
+                if rho + 3 <= rank and e2_nz is not None:
+                    cnf.add(higher4, -e2_nz, e1_le2)
+            if len(s2_checks) == 3:
+                e2_le2 = cnf.new_var()
+                _add_f2_rank_le2(cnf, active, get_parity, s2_axis, s2_vars, s2_checks, e2_le2, true_lit)
+                cnf.add(higher3, e2_le2)
+                if rho + 3 <= rank and e1_nz is not None:
+                    cnf.add(higher4, -e1_nz, e2_le2)
+
+        # (a) Sylvester k = rho + 3 dichotomy: e1 + e2 <= 3 => e1 <= 1 OR e2 <= 1.
+        if rho + 3 <= rank and e1_le1 is not None and e2_le1 is not None:
+            cnf.add(higher4, e1_le1, e2_le1)
+
+
+def extra_clauses_v4(enc, tensor, multi_mode=False):
+    """Build v4 contraction clauses over F2.
+
+    Includes everything in v3 plus:
+      (a) Sylvester k = rho + 3 dichotomy: (higher4 v eb_le1 v ec_le1).
+      (b) Sylvester q = 3 rank-<=2 constraints (eb_le2 / ec_le2) at k = rho + 2
+          and k = rho + 3 (when opposite excess >= 1).
+      (c) Multi-mode Mode B + Mode C contractions with shared parity_cache:
+          - Mode A: all nonzero u when d_A <= 6 (directions(d_A) otherwise).
+          - Mode B: all nonzero v when d_B <= 6.
+          - Mode C: when d_C <= 6, directions with rho >= max(max_rho_C - 1, 3)
+            and (q_A > 0 or q_B > 0); when 6 < d_C <= 9, weight-1/2 directions
+            from directions(d_C) with rho >= max(max_rho_C - 1, 4) and
+            q_A > 0 and q_B > 0 (capped at 24 sorted by highest rho, smallest q_A + q_B).
+    """
+    if enc.q != 2:
+        raise ValueError("Symbolic contraction encoding requires F2")
+    tp = permute_tensor(tensor, enc.perm)
+    da, db, dc = tp.dims
+    rank = enc.rank
+    if tuple(enc.dims_abc) != (da, db, dc):
+        raise ValueError("Tensor geometry and factor layout differ")
+    dims = (da, db, dc)
+    vars_by_mode = (enc.A_vars, enc.B_vars, enc.C_vars)
+    entries = list(tp.entries.items())
+
+    cnf = CNFBuilder()
+    cnf.n_vars = enc.cnf.n_vars
+    true_lit = cnf.new_var()
+    cnf.add(true_lit)
+    parity_cache = {}
+
+    def get_parity(axis, factors, col, mask):
+        key = (axis, col, mask)
+        lit = parity_cache.get(key)
+        if lit is None:
+            lit = parity(
+                cnf,
+                [factors[j][col] for j in range(len(factors)) if (mask >> j) & 1],
+                -true_lit,
+            )
+            parity_cache[key] = lit
+        return lit
+
+    def contract_f2(mode, u):
+        s1, s2 = [i for i in range(3) if i != mode]
+        d1, d2 = dims[s1], dims[s2]
+        rows = [0] * d1
+        cols = [0] * d2
+        for coords, value in entries:
+            if ((u >> coords[mode]) & 1) and value % 2:
+                i1, i2 = coords[s1], coords[s2]
+                rows[i1] ^= 1 << i2
+                cols[i2] ^= 1 << i1
+        _, pivots = rref(rows, d2)
+        return len(pivots), s1, d1, cols, s2, d2, rows
+
+    unsat = False
+    # Mode A: exact same direction set as v3.
+    for u in directions(da):
+        rho, s1, d1, cols, s2, d2, rows = contract_f2(0, u)
+        if rho == 0:
+            continue
+        if rho > rank:
+            cnf.add(-true_lit)
+            unsat = True
+            break
+        _emit_f2_direction_v4(
+            cnf, rank, true_lit, get_parity,
+            0, vars_by_mode[0], u,
+            s1, vars_by_mode[s1], d1, cols,
+            s2, vars_by_mode[s2], d2, rows, rho,
+        )
+
+    # Mode B & Mode C are opt-in (multi_mode=True); default Mode-A-only avoids
+    # 2x-3x CNF bloat on medium-sized symmetric targets (ss3/kt4) while keeping
+    # the full k=rho+3 and q=3 rank<=2 gains on kg3_f2_r14+.
+    if multi_mode and not unsat and db <= 6:
+        for v in directions(db):
+            rho, s1, d1, cols, s2, d2, rows = contract_f2(1, v)
+            if rho == 0:
+                continue
+            if rho > rank:
+                cnf.add(-true_lit)
+                unsat = True
+                break
+            _emit_f2_direction_v4(
+                cnf, rank, true_lit, get_parity,
+                1, vars_by_mode[1], v,
+                s1, vars_by_mode[s1], d1, cols,
+                s2, vars_by_mode[s2], d2, rows, rho,
+            )
+
+    if multi_mode and not unsat and dc <= 9:
+        cands = []
+        for w in directions(dc):
+            rho, s1, d1, cols, s2, d2, rows = contract_f2(2, w)
+            if rho == 0:
+                continue
+            if rho > rank:
+                cnf.add(-true_lit)
+                unsat = True
+                break
+            q1, q2 = d1 - rho, d2 - rho
+            cands.append((rho, q1, q2, w, s1, d1, cols, s2, d2, rows))
+        if not unsat and cands:
+            max_rho_c = max(c[0] for c in cands)
+            if dc <= 6:
+                min_rho = max(max_rho_c - 1, 3)
+                selected = [
+                    c for c in cands
+                    if c[0] >= min_rho and (c[1] > 0 or c[2] > 0)
+                ]
+            else:
+                min_rho = max(max_rho_c - 1, 4)
+                selected = [
+                    c for c in cands
+                    if c[0] >= min_rho and c[1] > 0 and c[2] > 0
+                ]
+                selected.sort(key=lambda c: (-c[0], c[1] + c[2], c[3]))
+                selected = selected[:24]
+            for rho, _, _, w, s1, d1, cols, s2, d2, rows in selected:
+                _emit_f2_direction_v4(
+                    cnf, rank, true_lit, get_parity,
+                    2, vars_by_mode[2], w,
+                    s1, vars_by_mode[s1], d1, cols,
+                    s2, vars_by_mode[s2], d2, rows, rho,
+                )
+    return cnf
+
+
+def append_symbolic_v4_clauses(enc, tensor):
+    """Replay the versioned v4 encoding after adding the cube units."""
+    extra = extra_clauses_v4(enc, tensor)
+    enc.cnf.n_vars = extra.n_vars
+    enc.cnf.clauses.extend(extra.clauses)
+
+
+# ---------------------------------------------------------------------------
 # F3 contraction-tight v1 encoding
 # ---------------------------------------------------------------------------
 
@@ -563,6 +822,18 @@ def _build_f3_extra_gates():
         if vz != int((vx - vy) % 3 != 0):
             forb.append(m)
     tables["nz2_sub"] = _quine_mccluskey_clauses(5, forb)
+
+    # mul_eq: (f_nz, f_neg, v_nz, v_neg, p_nz, p_neg) for p == (f * v) mod 3
+    forb = []
+    for m in range(64):
+        vf = _decode_f3((m >> 0) & 1, (m >> 1) & 1)
+        vv = _decode_f3((m >> 2) & 1, (m >> 3) & 1)
+        vp = _decode_f3((m >> 4) & 1, (m >> 5) & 1)
+        if vf is None or vv is None:
+            continue
+        if vp is None or (vf * vv) % 3 != vp:
+            forb.append(m)
+    tables["mul_eq"] = _quine_mccluskey_clauses(6, forb)
 
     return tables
 
@@ -853,12 +1124,266 @@ def append_f3_v1_clauses(enc, tensor):
     enc.cnf.clauses.extend(extra.clauses)
 
 
+# ---------------------------------------------------------------------------
+# F3 contraction-tight v2 encoding
+# ---------------------------------------------------------------------------
+
+def _add_f3_rank_le1(cnf, active, val_rows, le1_lit, *,
+                     cache=None, axis=None, side_vars=None, ns_vecs=None):
+    """Encode: le1_lit -> rank(P_active) <= 1 over F3.
+
+    For q == 2: uses the compact 4-projective-line encoding (reusing `cache`
+    when provided, otherwise computing `nz2_add`/`nz2_sub` directly on `val_rows`).
+    For q >= 3: factorized rank-1 over F3 with direction vector v in F3^q and
+    per-rank scalar f_m in F3, enforcing le1_lit & active_m => P_{m,j} == f_m * v_j (mod 3).
+    """
+    q = len(val_rows[0]) if val_rows else len(ns_vecs)
+    if q < 2:
+        raise ValueError("_add_f3_rank_le1 requires q >= 2")
+    if q == 2:
+        line_ok = [cnf.new_var() for _ in range(4)]
+        if cache is not None and ns_vecs is not None:
+            w0, w1 = ns_vecs
+            lines = (
+                w0,
+                w1,
+                _f3_proj_normalize([(x + y) % 3 for x, y in zip(w0, w1)]),
+                _f3_proj_normalize([(x - y) % 3 for x, y in zip(w0, w1)]),
+            )
+            for j, vec in enumerate(lines):
+                ok = line_ok[j]
+                for i, z in enumerate(active):
+                    p = cache.get_nz(axis, side_vars, i, vec)
+                    cnf.add(-ok, -z, -p)
+        else:
+            for i, z in enumerate(active):
+                x, y = val_rows[i][0], val_rows[i][1]
+                z_add = cnf.new_var()
+                cnf.add_table((x[0], x[1], y[0], y[1], z_add), F3_EXTRA_GATES["nz2_add"])
+                z_sub = cnf.new_var()
+                cnf.add_table((x[0], x[1], y[0], y[1], z_sub), F3_EXTRA_GATES["nz2_sub"])
+                for ok, p in zip(line_ok, (x[0], y[0], z_add, z_sub)):
+                    cnf.add(-ok, -z, -p)
+        cnf.add(-le1_lit, *line_ok)
+        return
+
+    mul_gate = F3_EXTRA_GATES["mul_eq"]
+    v = []
+    for _ in range(q):
+        vnz = cnf.new_var()
+        vneg = cnf.new_var()
+        cnf.add(vnz, -vneg)
+        v.append((vnz, vneg))
+    for m, z_m in enumerate(active):
+        fnz = cnf.new_var()
+        fneg = cnf.new_var()
+        cnf.add(fnz, -fneg)
+        row = val_rows[m]
+        for j in range(q):
+            vnz, vneg = v[j]
+            pnz, pneg = row[j]
+            lits = (fnz, fneg, vnz, vneg, pnz, pneg)
+            for clause in mul_gate:
+                mapped = tuple(lits[lit - 1] if lit > 0 else -lits[-lit - 1] for lit in clause)
+                cnf.add(-le1_lit, -z_m, *mapped)
+
+
+def _emit_f3_direction_v2(cnf, rank, true_lit, cache,
+                          m_axis, m_vars, u,
+                          s1_axis, s1_vars, d1, cols,
+                          s2_axis, s2_vars, d2, rows, rho):
+    """Emit all v2 Sylvester constraints for one F3 projective direction."""
+    active = [cache.get_nz(m_axis, m_vars, i, u) for i in range(rank)]
+    limit = min(rank + 1, rho + 4)
+    counts = thresholds(cnf, active, limit, true_lit)
+    cnf.add(counts[rho])
+    higher1 = counts[rho + 1] if rho + 1 <= limit else -true_lit
+    higher2 = counts[rho + 2] if rho + 2 <= limit else -true_lit
+    higher3 = counts[rho + 3] if rho + 3 <= limit else -true_lit
+    higher4 = counts[rho + 4] if rho + 4 <= limit else -true_lit
+
+    ns1 = f3_nullspace(cols, d1)
+    ns2 = f3_nullspace(rows, d2)
+    q1 = len(ns1)
+    q2 = len(ns2)
+
+    if q1 >= 3:
+        s1_vals = [[cache.get_value(s1_axis, s1_vars, i, vec) for vec in ns1] for i in range(rank)]
+        s1_terms = [(active[i], s1_vals[i][j][0]) for i in range(rank) for j in range(q1)]
+    else:
+        s1_vals = None
+        s1_terms = [(z, cache.get_nz(s1_axis, s1_vars, i, vec))
+                    for i, z in enumerate(active) for vec in ns1]
+    if q2 >= 3:
+        s2_vals = [[cache.get_value(s2_axis, s2_vars, i, vec) for vec in ns2] for i in range(rank)]
+        s2_terms = [(active[i], s2_vals[i][j][0]) for i in range(rank) for j in range(q2)]
+    else:
+        s2_vals = None
+        s2_terms = [(z, cache.get_nz(s2_axis, s2_vars, i, vec))
+                    for i, z in enumerate(active) for vec in ns2]
+
+    # Exact k = rho: all active terms lie in col(M_u) and row(M_u).
+    for z, p in s1_terms:
+        cnf.add(higher1, -z, -p)
+    for z, p in s2_terms:
+        cnf.add(higher1, -z, -p)
+
+    if rho + 1 <= rank:
+        e1_nz = None
+        e2_nz = None
+        if q1 > 0 and q2 > 0:
+            e1_nz = cnf.new_var()
+            e2_nz = cnf.new_var()
+            for z, p in s1_terms:
+                cnf.add(-z, -p, e1_nz)
+            for z, p in s2_terms:
+                cnf.add(-z, -p, e2_nz)
+            # k = rho + 1: e1 == 0 OR e2 == 0
+            cnf.add(higher2, -e1_nz, -e2_nz)
+
+        # (a) Encode e1_le1 and e2_le1 independently whenever q_side >= 2.
+        e1_le1 = None
+        e2_le1 = None
+        if q1 >= 2:
+            e1_le1 = cnf.new_var()
+            _add_f3_rank_le1(cnf, active, s1_vals, e1_le1,
+                             cache=cache, axis=s1_axis, side_vars=s1_vars, ns_vecs=ns1)
+            cnf.add(higher2, e1_le1)
+        if q2 >= 2:
+            e2_le1 = cnf.new_var()
+            _add_f3_rank_le1(cnf, active, s2_vals, e2_le1,
+                             cache=cache, axis=s2_axis, side_vars=s2_vars, ns_vecs=ns2)
+            cnf.add(higher2, e2_le1)
+
+        # (b) k = rho + 2: if both e1 >= 1 and e2 >= 1, then e1 <= 1 and e2 <= 1.
+        if rho + 2 <= rank and q1 > 0 and q2 > 0:
+            if e1_le1 is not None:
+                cnf.add(higher3, -e1_nz, -e2_nz, e1_le1)
+            if e2_le1 is not None:
+                cnf.add(higher3, -e1_nz, -e2_nz, e2_le1)
+
+        # (b) k = rho + 3: e1 + e2 <= 3 => e1 <= 1 OR e2 <= 1.
+        if rho + 3 <= rank and e1_le1 is not None and e2_le1 is not None:
+            cnf.add(higher4, e1_le1, e2_le1)
+
+
+def extra_clauses_f3_v2(enc, tensor, multi_mode=False):
+    """Build v2 contraction-tight clauses over F3.
+
+    Extends f3-v1 with:
+      (a) Independent eB_le1/eC_le1 whenever q_side >= 2 (no mutual-exclusion gap),
+          with general factorized rank-<=1 encoding over F3 for q >= 3.
+      (b) Extended thresholds through k = rho + 3 (rho+1, rho+2, rho+3 guards).
+      (c) Multi-mode Mode B (all projective dirs when d_B <= 4) and Mode C
+          (weight-1/2 projective dirs from f3_directions(d_C) with
+          rho >= max(max_rho_C - 1, 3) when d_C <= 6) sharing F3LinearCache.
+    """
+    if enc.q != 3:
+        raise ValueError("F3 contraction encoding requires F3")
+    tp = permute_tensor(tensor, enc.perm)
+    da, db, dc = tp.dims
+    rank = enc.rank
+    if tuple(enc.dims_abc) != (da, db, dc):
+        raise ValueError("Tensor geometry and factor layout differ")
+    dims = (da, db, dc)
+    vars_by_mode = (enc.A_vars, enc.B_vars, enc.C_vars)
+    entries = list(tp.entries.items())
+
+    cnf = CNFBuilder()
+    cnf.n_vars = enc.cnf.n_vars
+    true_lit = cnf.new_var()
+    cnf.add(true_lit)
+    cache = F3LinearCache(cnf)
+
+    def contract_f3(mode, u):
+        s1, s2 = [i for i in range(3) if i != mode]
+        d1, d2 = dims[s1], dims[s2]
+        rows = [[0] * d2 for _ in range(d1)]
+        cols = [[0] * d1 for _ in range(d2)]
+        for coords, value in entries:
+            um = u[coords[mode]]
+            if um != 0:
+                contrib = (um * value) % 3
+                if contrib != 0:
+                    i1, i2 = coords[s1], coords[s2]
+                    rows[i1][i2] = (rows[i1][i2] + contrib) % 3
+                    cols[i2][i1] = (cols[i2][i1] + contrib) % 3
+        _, pivots = f3_rref(rows, d2)
+        return len(pivots), s1, d1, cols, s2, d2, rows
+
+    unsat = False
+    # Mode A: exact same direction set as f3-v1.
+    for u in f3_directions(da):
+        rho, s1, d1, cols, s2, d2, rows = contract_f3(0, u)
+        if rho == 0:
+            continue
+        if rho > rank:
+            cnf.add(-true_lit)
+            unsat = True
+            break
+        _emit_f3_direction_v2(
+            cnf, rank, true_lit, cache,
+            0, vars_by_mode[0], u,
+            s1, vars_by_mode[s1], d1, cols,
+            s2, vars_by_mode[s2], d2, rows, rho,
+        )
+
+    # Mode B & Mode C are opt-in; default Mode-A-only avoids 2x CNF bloat on r=7.
+    if multi_mode and not unsat and db <= 4:
+        for v in f3_directions(db):
+            rho, s1, d1, cols, s2, d2, rows = contract_f3(1, v)
+            if rho == 0:
+                continue
+            if rho > rank:
+                cnf.add(-true_lit)
+                unsat = True
+                break
+            _emit_f3_direction_v2(
+                cnf, rank, true_lit, cache,
+                1, vars_by_mode[1], v,
+                s1, vars_by_mode[s1], d1, cols,
+                s2, vars_by_mode[s2], d2, rows, rho,
+            )
+
+    # Mode C: compact high-rank projective dirs when d_C <= 6.
+    if multi_mode and not unsat and dc <= 6:
+        cands = []
+        for w in f3_directions(dc):
+            rho, s1, d1, cols, s2, d2, rows = contract_f3(2, w)
+            if rho == 0:
+                continue
+            if rho > rank:
+                cnf.add(-true_lit)
+                unsat = True
+                break
+            cands.append((rho, w, s1, d1, cols, s2, d2, rows))
+        if not unsat and cands:
+            max_rho_c = max(c[0] for c in cands)
+            min_rho = max(max_rho_c - 1, 3)
+            for rho, w, s1, d1, cols, s2, d2, rows in cands:
+                if rho >= min_rho:
+                    _emit_f3_direction_v2(
+                        cnf, rank, true_lit, cache,
+                        2, vars_by_mode[2], w,
+                        s1, vars_by_mode[s1], d1, cols,
+                        s2, vars_by_mode[s2], d2, rows, rho,
+                    )
+    return cnf
+
+
+def append_f3_v2_clauses(enc, tensor):
+    """Replay the versioned F3 v2 encoding after adding the cube units."""
+    extra = extra_clauses_f3_v2(enc, tensor)
+    enc.cnf.n_vars = extra.n_vars
+    enc.cnf.clauses.extend(extra.clauses)
+
+
 def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, encoding=ENCODING):
     """Fail closed if the cached production base differs from reconstruction."""
     from export_target_base_cnf import _build_enc_for_branch, _extract_var_layout
     from overnight_frontier_orchestrator import load_or_build_target_context
 
-    expected_q = 3 if encoding == ENCODING_F3_V1 else 2
+    expected_q = 3 if encoding in (ENCODING_F3_V1, ENCODING_F3_V2) else 2
     ctx = load_or_build_target_context(target_id, cache_dir)
     if ctx.q != expected_q:
         raise ValueError(f"Expected an F{expected_q} target for {encoding}")
@@ -881,8 +1406,12 @@ def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, enco
         extra = extra_clauses_v2(enc, ctx.Tc)
     elif encoding == ENCODING_V3:
         extra = extra_clauses_v3(enc, ctx.Tc)
+    elif encoding == ENCODING_V4:
+        extra = extra_clauses_v4(enc, ctx.Tc)
     elif encoding == ENCODING_F3_V1:
         extra = extra_clauses_f3_v1(enc, ctx.Tc)
+    elif encoding == ENCODING_F3_V2:
+        extra = extra_clauses_f3_v2(enc, ctx.Tc)
     else:
         raise ValueError(f"Unknown encoding {encoding}")
     return {"n_vars": extra.n_vars, "clauses": extra.clauses}
@@ -892,7 +1421,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--encoding",
-        choices=(ENCODING, ENCODING_V2, ENCODING_V3, ENCODING_F3_V1, AUTO_ENCODING),
+        choices=(ENCODING, ENCODING_V2, ENCODING_V3, ENCODING_V4,
+                 ENCODING_F3_V1, ENCODING_F3_V2, AUTO_ENCODING),
         default=ENCODING,
     )
     parser.add_argument("--target-id", required=True)

@@ -1,7 +1,7 @@
 use crate::cnf::{
-    leaf_encoding, BaseCnfCache, ContractionMode, Kg3Templates, AUTO_ENCODING,
-    F3_SYMBOLIC_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING,
-    SYMBOLIC_V3_ENCODING,
+    leaf_encoding, BaseCnfCache, Bcp0Engine, ContractionMode, Kg3Templates, AUTO_ENCODING,
+    F3_SYMBOLIC_ENCODING, F3_SYMBOLIC_V2_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING,
+    SYMBOLIC_V2_ENCODING, SYMBOLIC_V3_ENCODING, SYMBOLIC_V4_ENCODING,
 };
 use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
@@ -687,18 +687,24 @@ fn cubers_log_fragment((f, f2, m): (u64, u64, u64)) -> String {
 
 /// Select recube cubes according to `cuber_mode` and field `q`:
 /// - `CuberMode::Auto`: uses native CSR primary-factor lookahead (`factor_lookahead`) on F_2 (`q == 2`)
+///   or on F_3 (`q == 3`) when an F3 contraction encoding (`f3-v1` / `f3-v2`) is active,
 ///   whenever exact factor variables are available and lookahead yields >= 2 cubes with non-trivial
-///   propagation; seamlessly falls back to `march_cu` otherwise (and always uses `march_cu` on F_3).
+///   propagation; seamlessly falls back to `march_cu` otherwise.
 /// - `CuberMode::FactorLookahead`: attempts `factor_lookahead` first, falling back to `march_cu` if `None`.
 /// - `CuberMode::FactorLookahead2Ply` (opt-in only): attempts the two-ply `factor_lookahead_2ply`
 ///   split first, falling back to `march_cu` if `None`.
 /// - `CuberMode::MarchCu`: always uses `march_cu`.
+///
+/// Writes the base CNF to `cnf_path` lazily only right before invoking `march_cu`
+/// (when `encoding.is_some()` or `cnf_path` does not yet exist).
 ///
 /// Returns `(cubes, cuber_label, used_fallback_tautology, cuber_cpu_sec)`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn select_recube_cubes(
     tools: &ToolPaths,
     bd: &crate::cnf::BaseBranchData,
+    active_bcp0: &Bcp0Engine,
+    encoding: Option<&str>,
     cuber_mode: CuberMode,
     q: u32,
     cube_lits: &[i32],
@@ -706,8 +712,14 @@ pub(crate) fn select_recube_cubes(
     cnf_path: &Path,
     cubes_path: &Path,
 ) -> (Vec<Vec<i32>>, &'static str, bool, f64) {
+    let f3_contraction_active = matches!(
+        encoding,
+        Some(F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING)
+    );
     let try_factor = match cuber_mode {
-        CuberMode::Auto => q == 2 && !bd.primary_factor_vars.is_empty(),
+        CuberMode::Auto => {
+            !bd.primary_factor_vars.is_empty() && (q == 2 || (q == 3 && f3_contraction_active))
+        }
         CuberMode::FactorLookahead | CuberMode::FactorLookahead2Ply => {
             !bd.primary_factor_vars.is_empty()
         }
@@ -719,20 +731,26 @@ pub(crate) fn select_recube_cubes(
         let t_fc = thread_cpu();
         let (fc_opt, label) = if cuber_mode == CuberMode::FactorLookahead2Ply {
             (
-                bd.bcp0
-                    .factor_lookahead_2ply_cubes(cube_lits, &bd.primary_factor_vars, depth),
+                active_bcp0.factor_lookahead_2ply_cubes(cube_lits, &bd.primary_factor_vars, depth),
                 "factor_lookahead_2ply",
             )
         } else {
             (
-                bd.bcp0
-                    .factor_lookahead_cubes(cube_lits, &bd.primary_factor_vars, depth),
+                active_bcp0.factor_lookahead_cubes(cube_lits, &bd.primary_factor_vars, depth),
                 "factor_lookahead",
             )
         };
         cuber_sec += thread_cpu() - t_fc;
         if let Some(fc_cubes) = fc_opt {
             return (fc_cubes, label, false, cuber_sec);
+        }
+    }
+
+    // Lazily ensure `cnf_path` holds the uncontracted base CNF right before `march_cu`.
+    // Selectors from contraction encodings must not leak into march_cu or persistent cubes.
+    if encoding.is_some() || !cnf_path.exists() {
+        if let Err(e) = bd.write_leaf_cnf(cnf_path, cube_lits, &[]) {
+            errln!("[WRITE_ERR] march_cu base CNF {}: {}", cnf_path.display(), e);
         }
     }
 
@@ -885,9 +903,11 @@ pub(crate) fn emit_tautology_split_lrat(
 #[allow(clippy::too_many_arguments)]
 fn execute_recube_inline(
     tools: &ToolPaths,
+    cache: &BaseCnfCache,
     bd: &crate::cnf::BaseBranchData,
     cfg: &RunConfig,
     job: &SolveJob,
+    encoding: Option<&str>,
     cnf_path: &Path,
     reason: &str,
     solve_cpu: f64,
@@ -925,17 +945,16 @@ fn execute_recube_inline(
             handoff: None,
         }
     };
-    // A selector belongs only to its leaf. March and the split proof must use
-    // the original variable space so children remain valid across restarts.
-    if leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_mode).is_some() {
-        if let Err(e) = bd.write_leaf_cnf(cnf_path, &job.spec.cube_lits, &[]) {
-            errln!("[WRITE_ERR] {}: {}", job.spec.branch_tag, e);
-            return failed("WRITE_ERR", solve_cpu);
-        }
-    }
+    let sym_arc = encoding
+        .filter(|e| *e != KG3_ENCODING)
+        .and_then(|enc| cache.symbolic_contraction(bd, enc).ok());
+    let active_bcp0 = sym_arc.as_ref().map(|s| s.bcp0(bd)).unwrap_or(&bd.bcp0);
+
     let (cubes, cuber_label, used_fallback, mc_sec) = select_recube_cubes(
         tools,
         bd,
+        active_bcp0,
+        encoding,
         cfg.cuber_mode,
         job.q,
         &job.spec.cube_lits,
@@ -1316,6 +1335,26 @@ fn solve_worker_loop(
         let lrat_path = job.proof_stem.with_extension("lrat");
 
         let encoding = leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_mode);
+        if job.decision.early_recube && !job.decision.is_explore && !job.spec.is_refutation {
+            let ev = execute_recube_inline(
+                &tools,
+                &cache,
+                &bd,
+                &cfg,
+                &job,
+                encoding,
+                &cnf_path,
+                "EARLY_RECUBE",
+                0.0,
+                0,
+                deadline,
+                &global_stop,
+                max_raw_bytes,
+            );
+            let _ = tx_done.send(ev);
+            continue;
+        }
+
         let write_start = thread_cpu();
         let written = cache.write_job(&bd, &job.spec, encoding, templates.as_deref(), &cnf_path);
         let (n_vars, _) = match written {
@@ -1345,25 +1384,7 @@ fn solve_worker_loop(
                 continue;
             }
         };
-
         let write_cpu = thread_cpu() - write_start;
-        if job.decision.early_recube && !job.decision.is_explore && !job.spec.is_refutation {
-            let ev = execute_recube_inline(
-                &tools,
-                &bd,
-                &cfg,
-                &job,
-                &cnf_path,
-                "EARLY_RECUBE",
-                write_cpu,
-                0,
-                deadline,
-                &global_stop,
-                max_raw_bytes,
-            );
-            let _ = tx_done.send(ev);
-            continue;
-        }
 
         let first_timeout = job
             .decision
@@ -1706,9 +1727,11 @@ fn solve_worker_loop(
                 if can_recube {
                     let mut ev = execute_recube_inline(
                         &tools,
+                        &cache,
                         &bd,
                         &cfg,
                         &job,
+                        encoding,
                         &cnf_path,
                         reason,
                         raw.solver_sec,
@@ -2282,6 +2305,13 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                 F3_SYMBOLIC_ENCODING
             );
         }
+        ContractionMode::SymbolicV4 => {
+            outln!(
+                "[ENCODING] ordinary leaves: {} / {} (experimental)",
+                SYMBOLIC_V4_ENCODING,
+                F3_SYMBOLIC_V2_ENCODING
+            );
+        }
     }
 
     // Automatic JSONL crash-recovery sync + deduplicate pending vs verified
@@ -2824,8 +2854,13 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                 }
             };
 
+            let enc = leaf_encoding(&spec, q, cfg.kg3_tight, cfg.contraction_mode);
+            let sym_arc = enc
+                .filter(|e| *e != KG3_ENCODING)
+                .and_then(|e| cache.symbolic_contraction(&bd, e).ok());
+            let active_bcp0 = sym_arc.as_ref().map(|s| s.bcp0(&bd)).unwrap_or(&bd.bcp0);
             let (decision, features) =
-                controller.decide(&tid, q, &spec, &bd, pend_after, &cfg.solver);
+                controller.decide(&tid, q, &spec, &bd, active_bcp0, pend_after, &cfg.solver);
 
             let want_arch = request_archive(
                 cfg.archive_lrat,

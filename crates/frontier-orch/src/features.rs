@@ -1,4 +1,4 @@
-use crate::cnf::{BaseBranchData, Bcp0Stats};
+use crate::cnf::{BaseBranchData, Bcp0Engine, Bcp0Stats};
 use std::collections::HashMap;
 
 pub const N_GROUP_A: usize = 20;
@@ -146,6 +146,7 @@ impl CausalHistoryTracker {
     pub fn extract_features(
         &self,
         branch_data: &BaseBranchData,
+        active_bcp0: &Bcp0Engine,
         branch_id: usize,
         branch_tag: &str,
         rec_level: usize,
@@ -340,7 +341,7 @@ impl CausalHistoryTracker {
 
         // Group C: Native Rust BCP-0 Probe (37..45)
         let bcp_opt = if include_bcp0 {
-            let bp = branch_data.bcp0.probe(cube_lits);
+            let bp = active_bcp0.probe(cube_lits);
             f[37] = bp.conflict;
             f[38] = bp.propagated_count;
             f[39] = bp.prop_ratio;

@@ -860,6 +860,7 @@ fn audit_one_target(
         let t0 = Instant::now();
         let (mut feat, _) = tracker.extract_features(
             &bd,
+            &bd.bcp0,
             ev.branch_id,
             &ev.branch_tag,
             ev.rec_level,

@@ -225,7 +225,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "nodus"
 version = "0.1.0"
-source = "git+https://github.com/hipotures/nodus.git?rev=4159c060b206dbca2ba004a3bafbe1236c5ccdff#4159c060b206dbca2ba004a3bafbe1236c5ccdff"
+source = "git+https://github.com/hipotures/nodus.git?rev=0083e8172955755c6ecfdb91df55bc4abb32db24#0083e8172955755c6ecfdb91df55bc4abb32db24"
 
 [[package]]
 name = "once_cell_polyfill"

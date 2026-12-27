@@ -16,7 +16,7 @@ path = "src/bin/frontier_nodus.rs"
 clap = { version = "4.6", features = ["derive"] }
 crossbeam-channel = "0.5"
 libc = "0.2"
-nodus = { git = "https://github.com/hipotures/nodus.git", rev = "4159c060b206dbca2ba004a3bafbe1236c5ccdff" }
+nodus = { git = "https://github.com/hipotures/nodus.git", rev = "0083e8172955755c6ecfdb91df55bc4abb32db24" }
 rand = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

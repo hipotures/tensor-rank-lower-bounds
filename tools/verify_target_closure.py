@@ -169,12 +169,16 @@ def write_cnf_for_node(
         from contraction_tight import (ENCODING as SYMBOLIC_ENCODING,
                                        ENCODING_V2 as SYMBOLIC_V2_ENCODING,
                                        ENCODING_V3 as SYMBOLIC_V3_ENCODING,
+                                       ENCODING_V4 as SYMBOLIC_V4_ENCODING,
                                        ENCODING_F3_V1 as SYMBOLIC_F3_V1_ENCODING,
+                                       ENCODING_F3_V2 as SYMBOLIC_F3_V2_ENCODING,
                                        AUTO_ENCODING,
                                        append_symbolic_clauses,
                                        append_symbolic_v2_clauses,
                                        append_symbolic_v3_clauses,
+                                       append_symbolic_v4_clauses,
                                        append_f3_v1_clauses,
+                                       append_f3_v2_clauses,
                                        append_auto_clauses)
         if is_ref:
             raise ValueError(f"Unsupported refutation encoding {encoding}")
@@ -184,8 +188,12 @@ def write_cnf_for_node(
             append_symbolic_v2_clauses(enc, Tc)
         elif encoding == SYMBOLIC_V3_ENCODING and q == 2:
             append_symbolic_v3_clauses(enc, Tc)
+        elif encoding == SYMBOLIC_V4_ENCODING and q == 2:
+            append_symbolic_v4_clauses(enc, Tc)
         elif encoding == SYMBOLIC_F3_V1_ENCODING and q == 3:
             append_f3_v1_clauses(enc, Tc)
+        elif encoding == SYMBOLIC_F3_V2_ENCODING and q == 3:
+            append_f3_v2_clauses(enc, Tc)
         elif encoding == AUTO_ENCODING and q == 2:
             append_auto_clauses(enc, Tc, sp, assume_minimal)
         else:
@@ -392,20 +400,21 @@ def audit_tree(
 
     def check_record(tag: str) -> None:
         rec = ver[tag]
-        from contraction_tight import (ENCODING, ENCODING_V2, ENCODING_V3,
-                                       ENCODING_F3_V1, AUTO_ENCODING)
+        from contraction_tight import (ENCODING, ENCODING_V2, ENCODING_V3, ENCODING_V4,
+                                       ENCODING_F3_V1, ENCODING_F3_V2, AUTO_ENCODING)
         from experimental_kg3_tight_cnf import ENCODING as KG, TARGET
         bid, _, ref, _, minimal = node_lits[tag]
         encoding = rec.get("cnf_encoding")
         q_val = st.get("q", 2)
-        f2_encodings = (KG, ENCODING, ENCODING_V2, ENCODING_V3, AUTO_ENCODING)
+        f2_encodings = (KG, ENCODING, ENCODING_V2, ENCODING_V3, ENCODING_V4, AUTO_ENCODING)
+        f3_encodings = (ENCODING_F3_V1, ENCODING_F3_V2)
         if (rec.get("lrat_verified", True) is not True
                 or not HEX64_RE.fullmatch(rec.get("raw_lrat_sha256") or "")
                 or rec.get("branch_id", bid) != bid or rec.get("is_refutation", ref) != ref
-                or encoding not in (None, *f2_encodings, ENCODING_F3_V1)
+                or encoding not in (None, *f2_encodings, *f3_encodings)
                 or (encoding and ref)
                 or (encoding in f2_encodings and q_val != 2)
-                or (encoding == ENCODING_F3_V1 and q_val != 3)
+                or (encoding in f3_encodings and q_val != 3)
                 or (encoding == KG and (target_id != TARGET or not minimal))):
             bad_records.append(tag)
         visited.add(tag)

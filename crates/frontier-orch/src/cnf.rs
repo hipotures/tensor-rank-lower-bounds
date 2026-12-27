@@ -32,9 +32,12 @@ pub struct Bcp0Stats {
 /// typically completing in 20–80 microseconds (< 0.1 ms).
 pub struct Bcp0Engine {
     pub n_vars: usize,
+    pub base_n_vars: usize,
     pub base_conflict: bool,
     pub base_assign: Vec<u8>, // 0 = unassigned, 1 = true, 2 = false
+    #[cfg_attr(not(test), allow(dead_code))]
     pub base_unassigned_vars: usize,
+    pub base_unassigned_base_vars: usize,
     pub n_base_clauses: usize,
     pub base_bin_count: i32,
     pub base_tern_count: i32,
@@ -63,15 +66,19 @@ fn lit_to_idx(lit: i32, n_vars: usize) -> usize {
 impl Bcp0Engine {
     pub fn from_dimacs_body(n_vars: usize, body: &[u8]) -> Self {
         let raw_clauses = Self::parse_dimacs_body(body);
-        Self::from_raw_clauses(n_vars, raw_clauses)
+        Self::from_raw_clauses(n_vars, n_vars, raw_clauses)
     }
 
     /// Build a `Bcp0Engine` combining a base DIMACS body with extra clauses (e.g.
-    /// `SymbolicContraction` clauses). Variables above `n_vars` are accommodated automatically.
-    #[allow(dead_code)]
-    pub fn from_base_and_extra(n_vars: usize, body: &[u8], extra_clauses: &[Vec<i32>]) -> Self {
+    /// `SymbolicContraction` clauses). Variables above `base_n_vars` are accommodated
+    /// automatically while keeping `base_n_vars` for scoring and feature scaling.
+    pub fn from_base_and_extra(
+        base_n_vars: usize,
+        body: &[u8],
+        extra_clauses: &[Vec<i32>],
+    ) -> Self {
         let mut raw_clauses = Self::parse_dimacs_body(body);
-        let mut eff_n_vars = n_vars;
+        let mut eff_n_vars = base_n_vars;
         raw_clauses.reserve(extra_clauses.len());
         for cl in extra_clauses {
             for &lit in cl {
@@ -79,7 +86,7 @@ impl Bcp0Engine {
             }
             raw_clauses.push(cl.clone());
         }
-        Self::from_raw_clauses(eff_n_vars, raw_clauses)
+        Self::from_raw_clauses(eff_n_vars, base_n_vars, raw_clauses)
     }
 
     fn parse_dimacs_body(body: &[u8]) -> Vec<Vec<i32>> {
@@ -123,7 +130,12 @@ impl Bcp0Engine {
         raw_clauses
     }
 
-    fn from_raw_clauses(n_vars: usize, raw_clauses: Vec<Vec<i32>>) -> Self {
+    fn from_raw_clauses(
+        n_vars: usize,
+        base_n_vars: usize,
+        raw_clauses: Vec<Vec<i32>>,
+    ) -> Self {
+        let base_n_vars = base_n_vars.min(n_vars);
         // Level-0 base simplification once
         let mut base_assign = vec![0u8; n_vars + 1];
         let mut units: VecDeque<i32> = VecDeque::new();
@@ -184,6 +196,10 @@ impl Bcp0Engine {
         }
 
         let base_unassigned_vars = base_assign[1..].iter().filter(|&&v| v == 0).count();
+        let base_unassigned_base_vars = base_assign[1..=base_n_vars]
+            .iter()
+            .filter(|&&v| v == 0)
+            .count();
         let n_base_clauses = cur_clauses.len();
         let mut clause_lits = Vec::with_capacity(n_base_clauses * 3);
         let mut clause_offsets = Vec::with_capacity(n_base_clauses + 1);
@@ -243,9 +259,11 @@ impl Bcp0Engine {
 
         Self {
             n_vars,
+            base_n_vars,
             base_conflict,
             base_assign,
             base_unassigned_vars,
+            base_unassigned_base_vars,
             n_base_clauses,
             base_bin_count,
             base_tern_count,
@@ -279,7 +297,7 @@ impl Bcp0Engine {
         let mut queue: Vec<i32> = Vec::with_capacity(128);
         let mut q_head = 0usize;
         let mut conflict = false;
-        let mut prop_count = 0usize;
+        let mut base_prop_count = 0usize;
         let mut sat_count = 0usize;
         let mut bin_delta = 0i32;
         let mut tern_delta = 0i32;
@@ -293,7 +311,9 @@ impl Bcp0Engine {
             let cur = assign[v];
             if cur == 0 {
                 assign[v] = val;
-                prop_count += 1;
+                if v <= self.base_n_vars {
+                    base_prop_count += 1;
+                }
                 queue.push(lit);
             } else if cur != val {
                 conflict = true;
@@ -370,7 +390,9 @@ impl Bcp0Engine {
                     }
                     let uv = unit_lit.unsigned_abs() as usize;
                     assign[uv] = if unit_lit > 0 { 1u8 } else { 2u8 };
-                    prop_count += 1;
+                    if uv <= self.base_n_vars {
+                        base_prop_count += 1;
+                    }
                     queue.push(unit_lit);
                 } else if new_ln == 0 {
                     conflict = true;
@@ -379,7 +401,7 @@ impl Bcp0Engine {
             }
         }
 
-        let vars_left = self.base_unassigned_vars.saturating_sub(prop_count) as f64;
+        let vars_left = self.base_unassigned_base_vars.saturating_sub(base_prop_count) as f64;
         let clauses_left = self.n_base_clauses.saturating_sub(sat_count) as f64;
         let bin_left = (self.base_bin_count + bin_delta).max(0) as f64;
         let tern_left = (self.base_tern_count + tern_delta).max(0) as f64;
@@ -388,8 +410,8 @@ impl Bcp0Engine {
 
         Bcp0Stats {
             conflict: if conflict { 1.0 } else { 0.0 },
-            propagated_count: prop_count as f64,
-            prop_ratio: prop_count as f64 / (self.base_unassigned_vars.max(1) as f64),
+            propagated_count: base_prop_count as f64,
+            prop_ratio: base_prop_count as f64 / (self.base_unassigned_base_vars.max(1) as f64),
             vars_left,
             clauses_left,
             bin_clause_ratio: bin_left / cl_denom,
@@ -399,18 +421,19 @@ impl Bcp0Engine {
     }
 
     /// Fast in-place Level-0 unit propagation starting from an existing `(assign, rem_len)` state.
-    /// Returns `(conflict, total_propagated_including_init)`.
+    /// Returns `(conflict, base_propagated, total_propagated)` including `init_lits`.
     fn propagate_inplace(
         &self,
         assign: &mut [u8],
         rem_len: &mut [u16],
         init_lits: &[i32],
         queue: &mut Vec<i32>,
-    ) -> (bool, usize) {
+    ) -> (bool, usize, usize) {
         queue.clear();
         let mut q_head = 0usize;
         let mut conflict = false;
-        let mut prop_count = 0usize;
+        let mut base_prop_count = 0usize;
+        let mut total_prop_count = 0usize;
 
         for &lit in init_lits {
             let v = lit.unsigned_abs() as usize;
@@ -421,7 +444,10 @@ impl Bcp0Engine {
             let cur = assign[v];
             if cur == 0 {
                 assign[v] = val;
-                prop_count += 1;
+                total_prop_count += 1;
+                if v <= self.base_n_vars {
+                    base_prop_count += 1;
+                }
                 queue.push(lit);
             } else if cur != val {
                 conflict = true;
@@ -477,7 +503,10 @@ impl Bcp0Engine {
                     }
                     let uv = unit_lit.unsigned_abs() as usize;
                     assign[uv] = if unit_lit > 0 { 1u8 } else { 2u8 };
-                    prop_count += 1;
+                    total_prop_count += 1;
+                    if uv <= self.base_n_vars {
+                        base_prop_count += 1;
+                    }
                     queue.push(unit_lit);
                 } else if new_ln == 0 {
                     conflict = true;
@@ -486,7 +515,7 @@ impl Bcp0Engine {
             }
         }
 
-        (conflict, prop_count)
+        (conflict, base_prop_count, total_prop_count)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -506,18 +535,18 @@ impl Bcp0Engine {
         let mut best_nontrivial = false;
 
         for &v in factor_vars {
-            if v == 0 || v > self.n_vars || assign[v] != 0 {
+            if v == 0 || v > self.base_n_vars || assign[v] != 0 {
                 continue;
             }
             let vi = v as i32;
 
             tmp_assign.copy_from_slice(assign);
             tmp_rem_len.copy_from_slice(rem_len);
-            let (cp, pp) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue);
+            let (cp, pp, _) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue);
 
             tmp_assign.copy_from_slice(assign);
             tmp_rem_len.copy_from_slice(rem_len);
-            let (cn, pn) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue);
+            let (cn, pn, _) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue);
 
             let nontrivial = cp || cn || pp > 1 || pn > 1;
             let sc = ((pp + 1) as f64) * ((pn + 1) as f64)
@@ -585,7 +614,7 @@ impl Bcp0Engine {
             } else {
                 let mut child_assign = assign.to_vec();
                 let mut child_rem_len = rem_len.to_vec();
-                let (cc, _) = self.propagate_inplace(
+                let (cc, _, _) = self.propagate_inplace(
                     &mut child_assign,
                     &mut child_rem_len,
                     &[branch_lit],
@@ -635,14 +664,15 @@ impl Bcp0Engine {
         let mut rem_len = self.base_lens.clone();
         let mut queue: Vec<i32> = Vec::with_capacity(128);
 
-        let (conf0, _) = self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue);
+        let (conf0, _, _) =
+            self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue);
         if conf0 {
             return None;
         }
 
         let unassigned_factors = factor_vars
             .iter()
-            .filter(|&&v| v > 0 && v <= self.n_vars && assign[v] == 0)
+            .filter(|&&v| v > 0 && v <= self.base_n_vars && assign[v] == 0)
             .count();
         if unassigned_factors < eff_depth.max(2) {
             return None;
@@ -695,16 +725,16 @@ impl Bcp0Engine {
     ) -> Vec<(usize, bool, usize, bool, usize)> {
         let mut out = Vec::with_capacity(cands.len());
         for &v in cands {
-            if v == 0 || v > self.n_vars || assign[v] != 0 {
+            if v == 0 || v > self.base_n_vars || assign[v] != 0 {
                 continue;
             }
             let vi = v as i32;
             tmp_assign.copy_from_slice(assign);
             tmp_rem_len.copy_from_slice(rem_len);
-            let (cp, pp) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue);
+            let (cp, pp, _) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue);
             tmp_assign.copy_from_slice(assign);
             tmp_rem_len.copy_from_slice(rem_len);
-            let (cn, pn) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue);
+            let (cn, pn, _) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue);
             out.push((v, cp, pp, cn, pn));
         }
         out
@@ -746,20 +776,24 @@ impl Bcp0Engine {
         let mut assign = self.base_assign.clone();
         let mut rem_len = self.base_lens.clone();
         let mut queue: Vec<i32> = Vec::with_capacity(128);
-        let (conf0, _) = self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue);
+        let (conf0, _, _) =
+            self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue);
         if conf0 {
             return None;
         }
         let free: Vec<usize> = factor_vars
             .iter()
             .copied()
-            .filter(|&v| v > 0 && v <= self.n_vars && assign[v] == 0)
+            .filter(|&v| v > 0 && v <= self.base_n_vars && assign[v] == 0)
             .collect();
         if free.len() < depth.clamp(1, 4).max(2) {
             return None;
         }
-        // A closed (BCP-refuted) leaf counts as reducing every still-unassigned variable.
-        let closed_reduction = assign[1..].iter().filter(|&&a| a == 0).count() as f64;
+        // A closed (BCP-refuted) leaf counts as reducing every still-unassigned base variable.
+        let closed_reduction = assign[1..=self.base_n_vars]
+            .iter()
+            .filter(|&&a| a == 0)
+            .count() as f64;
 
         let mut tmp_assign = vec![0u8; self.n_vars + 1];
         let mut tmp_rem_len = vec![0u16; self.n_base_clauses];
@@ -1073,7 +1107,9 @@ impl Kg3Templates {
 pub const SYMBOLIC_ENCODING: &str = "f2-contraction-tight-v1";
 pub const SYMBOLIC_V2_ENCODING: &str = "f2-contraction-tight-v2";
 pub const SYMBOLIC_V3_ENCODING: &str = "f2-contraction-tight-v3";
+pub const SYMBOLIC_V4_ENCODING: &str = "f2-contraction-tight-v4";
 pub const F3_SYMBOLIC_ENCODING: &str = "f3-contraction-tight-v1";
+pub const F3_SYMBOLIC_V2_ENCODING: &str = "f3-contraction-tight-v2";
 pub const AUTO_ENCODING: &str = "f2-contraction-auto-v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1083,6 +1119,7 @@ pub enum ContractionMode {
     Auto,
     SymbolicV2,
     SymbolicV3,
+    SymbolicV4,
 }
 
 pub fn leaf_encoding(
@@ -1102,9 +1139,14 @@ pub fn leaf_encoding(
             ContractionMode::Auto => Some(AUTO_ENCODING),
             ContractionMode::SymbolicV2 => Some(SYMBOLIC_V2_ENCODING),
             ContractionMode::SymbolicV3 => Some(SYMBOLIC_V3_ENCODING),
+            ContractionMode::SymbolicV4 => Some(SYMBOLIC_V4_ENCODING),
         }
-    } else if q == 3 && mode == ContractionMode::SymbolicV3 {
-        Some(F3_SYMBOLIC_ENCODING)
+    } else if q == 3 {
+        match mode {
+            ContractionMode::SymbolicV3 => Some(F3_SYMBOLIC_ENCODING),
+            ContractionMode::SymbolicV4 => Some(F3_SYMBOLIC_V2_ENCODING),
+            _ => None,
+        }
     } else {
         None
     }
@@ -1114,6 +1156,10 @@ pub fn leaf_encoding(
 pub struct SymbolicContraction {
     n_vars: usize,
     clauses: Vec<Vec<i32>>,
+    #[serde(skip)]
+    base_n_vars: usize,
+    #[serde(skip)]
+    bcp0: std::sync::OnceLock<Bcp0Engine>,
 }
 
 impl SymbolicContraction {
@@ -1124,6 +1170,17 @@ impl SymbolicContraction {
         units: &[i32],
     ) -> std::io::Result<(usize, usize)> {
         base.write_cnf(path, units, &self.clauses, self.n_vars)
+    }
+
+    pub fn bcp0(&self, base: &BaseBranchData) -> &Bcp0Engine {
+        self.bcp0.get_or_init(|| {
+            let bnv = if self.base_n_vars > 0 {
+                self.base_n_vars
+            } else {
+                base.meta.n_vars
+            };
+            Bcp0Engine::from_base_and_extra(bnv, &base.body_bytes, &self.clauses)
+        })
     }
 }
 
@@ -1172,7 +1229,8 @@ impl BaseCnfCache {
                 .write_leaf(base, path, &spec.cube_lits),
             Some(
                 id @ (SYMBOLIC_ENCODING | AUTO_ENCODING | SYMBOLIC_V2_ENCODING
-                | SYMBOLIC_V3_ENCODING | F3_SYMBOLIC_ENCODING),
+                | SYMBOLIC_V3_ENCODING | SYMBOLIC_V4_ENCODING
+                | F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING),
             ) if !spec.is_refutation => self
                 .symbolic_contraction(base, id)
                 .map_err(std::io::Error::other)?
@@ -1200,7 +1258,7 @@ impl BaseCnfCache {
         encoding: &str,
     ) -> Result<Arc<SymbolicContraction>, String> {
         let m = &base.meta;
-        let expected_q = if encoding == F3_SYMBOLIC_ENCODING {
+        let expected_q = if matches!(encoding, F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING) {
             3
         } else {
             2
@@ -1250,8 +1308,9 @@ impl BaseCnfCache {
                 String::from_utf8_lossy(&out.stderr)
             ));
         }
-        let value: SymbolicContraction =
+        let mut value: SymbolicContraction =
             serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+        value.base_n_vars = m.n_vars;
         if value.n_vars < m.n_vars
             || value.n_vars > i32::MAX as usize
             || value.clauses.iter().any(|c| {
@@ -1500,6 +1559,10 @@ mod cache_tests {
             leaf_encoding(&spec, 2, true, ContractionMode::SymbolicV3),
             Some(KG3_ENCODING)
         );
+        assert_eq!(
+            leaf_encoding(&spec, 2, true, ContractionMode::SymbolicV4),
+            Some(KG3_ENCODING)
+        );
         assert_eq!(leaf_encoding(&spec, 3, false, ContractionMode::Auto), None);
         assert_eq!(
             leaf_encoding(&spec, 3, false, ContractionMode::SymbolicV2),
@@ -1510,7 +1573,15 @@ mod cache_tests {
             Some(F3_SYMBOLIC_ENCODING)
         );
         assert_eq!(
+            leaf_encoding(&spec, 3, false, ContractionMode::SymbolicV4),
+            Some(F3_SYMBOLIC_V2_ENCODING)
+        );
+        assert_eq!(
             leaf_encoding(&spec, 4, false, ContractionMode::SymbolicV3),
+            None
+        );
+        assert_eq!(
+            leaf_encoding(&spec, 4, false, ContractionMode::SymbolicV4),
             None
         );
         spec.assume_minimal = false;
@@ -1527,12 +1598,20 @@ mod cache_tests {
             Some(SYMBOLIC_V3_ENCODING)
         );
         assert_eq!(
+            leaf_encoding(&spec, 2, true, ContractionMode::SymbolicV4),
+            Some(SYMBOLIC_V4_ENCODING)
+        );
+        assert_eq!(
             leaf_encoding(&spec, 2, true, ContractionMode::Auto),
             Some(AUTO_ENCODING)
         );
         assert_eq!(
             leaf_encoding(&spec, 3, true, ContractionMode::SymbolicV3),
             Some(F3_SYMBOLIC_ENCODING)
+        );
+        assert_eq!(
+            leaf_encoding(&spec, 3, true, ContractionMode::SymbolicV4),
+            Some(F3_SYMBOLIC_V2_ENCODING)
         );
         spec.is_refutation = true;
         assert_eq!(leaf_encoding(&spec, 2, true, ContractionMode::Auto), None);
@@ -1545,7 +1624,15 @@ mod cache_tests {
             None
         );
         assert_eq!(
+            leaf_encoding(&spec, 2, true, ContractionMode::SymbolicV4),
+            None
+        );
+        assert_eq!(
             leaf_encoding(&spec, 3, false, ContractionMode::SymbolicV3),
+            None
+        );
+        assert_eq!(
+            leaf_encoding(&spec, 3, false, ContractionMode::SymbolicV4),
             None
         );
     }
@@ -1560,18 +1647,17 @@ mod cache_tests {
         assert_eq!(st_base.propagated_count, 1.0);
 
         // Extra contraction clauses introduce a chain (-1 v 4) and (-4 v -2) and (-2 v 5)
-        // including an auxiliary variable 5 > base n_vars (3).
+        // including auxiliary variables 4, 5 > base n_vars (3).
         let extra = vec![vec![-1, 4], vec![-4, -2], vec![-2, 5]];
         let with_extra = Bcp0Engine::from_base_and_extra(3, base_body, &extra);
         assert_eq!(with_extra.n_vars, 5);
+        assert_eq!(with_extra.base_n_vars, 3);
         // Probing [1] propagates 1 -> 4 -> -2 -> 3 (from base clause 2 3 0)!
+        // base_prop_count counts only vars <= 3 (i.e. {1, 2, 3} -> 3.0), while aux vars 4, 5 are excluded.
         let st_extra = with_extra.probe(&[1]);
         assert_eq!(st_extra.conflict, 0.0);
-        assert!(
-            st_extra.propagated_count >= 4.0,
-            "expected extra contraction cascade, got {}",
-            st_extra.propagated_count
-        );
+        assert_eq!(st_extra.propagated_count, 3.0);
+        assert_eq!(st_extra.vars_left, 0.0);
         // Contradictory extra unit clause (-1 v -3) combined with base cascade causes conflict.
         let with_conflict = Bcp0Engine::from_base_and_extra(
             3,
@@ -1579,5 +1665,71 @@ mod cache_tests {
             &[vec![-1, 4], vec![-4, -2], vec![-1, -3]],
         );
         assert_eq!(with_conflict.probe(&[1]).conflict, 1.0);
+    }
+
+    #[test]
+    fn symbolic_contraction_bcp0_detects_conflict_and_factor_lookahead_stays_in_base_vars() {
+        let base_body = b"1 2 0\n2 3 0\n";
+        let meta: BaseBranchMeta = serde_json::from_value(serde_json::json!({
+            "target_id": "syn",
+            "branch_id": 0,
+            "assume_minimal": true,
+            "q": 2,
+            "core_rank": 1,
+            "peel_cost": 0,
+            "implied_full_lb_if_unsat": 2,
+            "n_vars": 3,
+            "n_base_clauses": 2,
+            "n_total_branches": 1,
+            "layout": {
+                "dims_abc": [2, 1, 1],
+                "a_vars": [[1, 0, 1], [2, 0, 1]],
+                "b_vars": [[3, 0, 1]],
+                "c_vars": [],
+                "p_range": [0, 0],
+                "fallback_cand_vars": [1, 2, 3]
+            }
+        }))
+        .unwrap();
+        let bd = BaseBranchData {
+            meta,
+            body_bytes: base_body.to_vec(),
+            var_info: vec![VarInfo::default(); 4],
+            primary_factor_vars: vec![1, 2, 3],
+            bcp0: Bcp0Engine::from_dimacs_body(3, base_body),
+        };
+        let sym = SymbolicContraction {
+            n_vars: 5,
+            clauses: vec![vec![-1, 4], vec![-4, -2], vec![-1, 5], vec![-5, -3]],
+            base_n_vars: 3,
+            bcp0: std::sync::OnceLock::new(),
+        };
+        let tight_bcp0 = sym.bcp0(&bd);
+        assert_eq!(tight_bcp0.base_n_vars, 3);
+        assert_eq!(tight_bcp0.n_vars, 5);
+        // Base alone sees no conflict on [1]; tight contraction sees 1 -> 4 -> -2 -> 3 & 1 -> 5 -> -3!
+        assert_eq!(bd.bcp0.probe(&[1]).conflict, 0.0);
+        assert_eq!(tight_bcp0.probe(&[1]).conflict, 1.0);
+        // Lookahead cubes on tight engine strictly use primary_factor_vars <= base_n_vars
+        // and form a valid tautological partition (every assignment hits exactly 1 cube).
+        let cubes = tight_bcp0
+            .factor_lookahead_cubes(&[], &bd.primary_factor_vars, 2)
+            .expect("expected contraction-induced lookahead split");
+        assert!(cubes.len() >= 2 && cubes.len() <= 4, "{cubes:?}");
+        for c in &cubes {
+            for &lit in c {
+                let v = lit.unsigned_abs() as usize;
+                assert!(v <= bd.meta.n_vars && bd.primary_factor_vars.contains(&v));
+            }
+        }
+        // Check exact partition over vars 1..=3.
+        for mask in 0u32..8u32 {
+            let val = |v: i32| ((mask >> (v - 1)) & 1) == 1;
+            let hits = cubes
+                .iter()
+                .filter(|c| c.iter().all(|&l| val(l.abs()) == (l > 0)))
+                .count();
+            assert_eq!(hits, 1, "cubes {cubes:?} not a partition for mask {mask:03b}");
+        }
     }
 }

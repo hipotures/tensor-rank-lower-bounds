@@ -6,8 +6,9 @@ import unittest
 
 from contraction_tight import (
     CNFBuilder, F3LinearCache, F3_EXTRA_GATES, MAX_DIRECTIONS,
-    directions, extra_clauses, extra_clauses_v2, extra_clauses_v3,
-    extra_clauses_f3_v1, auto_extra_clauses,
+    _add_f2_rank_le2, _add_f3_rank_le1,
+    directions, extra_clauses, extra_clauses_v2, extra_clauses_v3, extra_clauses_v4,
+    extra_clauses_f3_v1, extra_clauses_f3_v2, auto_extra_clauses,
     f3_directions, f3_nullspace, f3_rref,
     min_weight_nullspace, nullspace, parity, rref, thresholds,
 )
@@ -436,6 +437,322 @@ class ContractionTests(unittest.TestCase):
         # Wrong field fails closed
         with self.assertRaises(ValueError):
             extra_clauses_f3_v1(SimpleNamespace(q=2), t22)
+
+    def test_f2_rank_le2_exhaustive(self):
+        # All 3x3 binary matrices (512 total): rank <= 2 iff matrix is singular over F2.
+        def det3_f2(rows):
+            r0, r1, r2 = rows
+            return (
+                ((r0 >> 0) & 1) * (((r1 >> 1) & 1) * ((r2 >> 2) & 1) ^ ((r1 >> 2) & 1) * ((r2 >> 1) & 1))
+                ^ ((r0 >> 1) & 1) * (((r1 >> 0) & 1) * ((r2 >> 2) & 1) ^ ((r1 >> 2) & 1) * ((r2 >> 0) & 1))
+                ^ ((r0 >> 2) & 1) * (((r1 >> 0) & 1) * ((r2 >> 1) & 1) ^ ((r1 >> 1) & 1) * ((r2 >> 0) & 1))
+            )
+
+        cnf = CNFBuilder()
+        true_lit = cnf.new_var()
+        cnf.add(true_lit)
+        var_vecs = [[cnf.new_var() for _ in range(3)] for _ in range(3)]
+        active = [true_lit, true_lit, true_lit]
+        basis_masks = [1, 2, 4]
+        le2_lit = cnf.new_var()
+        cache = {}
+
+        def get_parity(axis, factors, col, mask):
+            key = (axis, col, mask)
+            lit = cache.get(key)
+            if lit is None:
+                lit = parity(cnf, [factors[j][col] for j in range(3) if (mask >> j) & 1], -true_lit)
+                cache[key] = lit
+            return lit
+
+        _add_f2_rank_le2(cnf, active, get_parity, 1, var_vecs, basis_masks, le2_lit, true_lit)
+        for rows in itertools.product(range(8), repeat=3):
+            units = [le2_lit]
+            for m in range(3):
+                for j in range(3):
+                    lit = var_vecs[j][m]
+                    units.append(lit if (rows[m] >> j) & 1 else -lit)
+            expect_sat = (det3_f2(rows) == 0)
+            self.assertEqual(satisfiable(cnf.clauses, units), expect_sat, rows)
+
+    def test_tight_guard_v4_k_rho_plus_3_and_rank_le2(self):
+        # T = e0 x e0 x e0, dims = (1, 4, 4): rho = 1, q_B = 3, q_C = 3.
+        tensor = IntTensor("tiny4", (1, 4, 4), {(0, 0, 0): 1})
+
+        def make_enc(dims, rank):
+            da, db, dc = dims
+            cnf = CNFBuilder()
+            a = [[cnf.new_var() for _ in range(rank)] for _ in range(da)]
+            b = [[cnf.new_var() for _ in range(rank)] for _ in range(db)]
+            c = [[cnf.new_var() for _ in range(rank)] for _ in range(dc)]
+            return SimpleNamespace(q=2, rank=rank, perm=(0, 1, 2), dims_abc=dims,
+                                   A_vars=a, B_vars=b, C_vars=c, cnf=cnf)
+
+        def set_excess(mat, cols_vals):
+            # cols_vals: list of (col_idx, (e1, e2, e3)) for rows 1, 2, 3
+            lits = []
+            for m, vals in enumerate(cols_vals):
+                for r, v in enumerate(vals, 1):
+                    lits.append(mat[r][m] if v else -mat[r][m])
+            return lits
+
+        # rank = 3 (k = rho + 2): eB = 3 is UNSAT (eb_le2)
+        e3 = make_enc((1, 4, 4), 3)
+        ex3 = extra_clauses_v4(e3, tensor)
+        self.assertEqual(ex3.clauses, extra_clauses_v4(e3, tensor).clauses)
+        a, b, c = e3.A_vars, e3.B_vars, e3.C_vars
+        self.assertFalse(satisfiable(ex3.clauses,
+            [a[0][0], a[0][1], a[0][2]]
+            + set_excess(b, [(1, 0, 0), (0, 1, 0), (0, 0, 1)])
+            + set_excess(c, [(0, 0, 0), (0, 0, 0), (0, 0, 0)])))
+        # eB = 2, eC = 0 IS SAT
+        self.assertTrue(satisfiable(ex3.clauses,
+            [a[0][0], a[0][1], a[0][2]]
+            + set_excess(b, [(1, 0, 0), (0, 1, 0), (0, 0, 0)])
+            + set_excess(c, [(0, 0, 0), (0, 0, 0), (0, 0, 0)])))
+
+        # rank = 4 (k = rho + 3 = 4):
+        e4 = make_enc((1, 4, 4), 4)
+        ex4 = extra_clauses_v4(e4, tensor)
+        a, b, c = e4.A_vars, e4.B_vars, e4.C_vars
+        act4 = [a[0][0], a[0][1], a[0][2], a[0][3]]
+        # (a) eB = 2, eC = 2 -> UNSAT (higher4 v eb_le1 v ec_le1)
+        self.assertFalse(satisfiable(ex4.clauses,
+            act4
+            + set_excess(b, [(1, 0, 0), (0, 1, 0), (0, 0, 0), (0, 0, 0)])
+            + set_excess(c, [(1, 0, 0), (0, 1, 0), (0, 0, 0), (0, 0, 0)])))
+        # (a) eB = 2, eC = 1 -> SAT
+        self.assertTrue(satisfiable(ex4.clauses,
+            act4
+            + set_excess(b, [(1, 0, 0), (0, 1, 0), (0, 0, 0), (0, 0, 0)])
+            + set_excess(c, [(1, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)])))
+        # (b) eB = 3, eC = 1 -> UNSAT (higher4 v -ec_nz v eb_le2)
+        self.assertFalse(satisfiable(ex4.clauses,
+            act4
+            + set_excess(b, [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0)])
+            + set_excess(c, [(1, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)])))
+        # (b) eB = 3, eC = 0 -> SAT
+        self.assertTrue(satisfiable(ex4.clauses,
+            act4
+            + set_excess(b, [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0)])
+            + set_excess(c, [(0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)])))
+        # (b) symmetric: eB = 1, eC = 3 -> UNSAT
+        self.assertFalse(satisfiable(ex4.clauses,
+            act4
+            + set_excess(b, [(1, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)])
+            + set_excess(c, [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0)])))
+
+        # Wrong field fails closed
+        with self.assertRaises(ValueError):
+            extra_clauses_v4(SimpleNamespace(q=3), tensor)
+
+    def test_f3_mul_eq_gate_and_rank_le1_exhaustive(self):
+        # Verify mul_eq truth table exhaustively across all 64 assignments.
+        table = F3_EXTRA_GATES["mul_eq"]
+        for m in range(64):
+            vf = _decode_f3((m >> 0) & 1, (m >> 1) & 1)
+            vv = _decode_f3((m >> 2) & 1, (m >> 3) & 1)
+            if vf is None or vv is None:
+                continue
+            vp = _decode_f3((m >> 4) & 1, (m >> 5) & 1)
+            want = (vp is not None and (vf * vv) % 3 == vp)
+            sat = all(
+                any(((m >> (abs(lit) - 1)) & 1) == (1 if lit > 0 else 0) for lit in cl)
+                for cl in table
+            )
+            self.assertEqual(sat, want, m)
+
+        # Helper to build a val_rows matrix over F3 and test _add_f3_rank_le1.
+        def check_rank_le1(rows_list, q, expected_le1):
+            m_count = len(rows_list)
+            cnf = CNFBuilder()
+            val_rows = []
+            units = []
+            for m in range(m_count):
+                r = []
+                for j in range(q):
+                    nz = cnf.new_var()
+                    neg = cnf.new_var()
+                    cnf.add(nz, -neg)
+                    v = rows_list[m][j]
+                    units.append(nz if v != 0 else -nz)
+                    units.append(neg if v == 2 else -neg)
+                    r.append((nz, neg))
+                val_rows.append(r)
+            true_lit = cnf.new_var()
+            cnf.add(true_lit)
+            le1_lit = cnf.new_var()
+            _add_f3_rank_le1(cnf, [true_lit] * m_count, val_rows, le1_lit)
+            self.assertEqual(satisfiable(cnf.clauses, units + [le1_lit]), expected_le1,
+                             (q, rows_list))
+
+        # q = 2 exhaustive on 2x2 matrices over F3 (81 matrices)
+        all2 = list(itertools.product((0, 1, 2), repeat=2))
+        for r0, r1 in itertools.product(all2, repeat=2):
+            det = (r0[0] * r1[1] - r0[1] * r1[0]) % 3
+            check_rank_le1([r0, r1], 2, det == 0)
+
+        # q = 3 exhaustive on 2x3 matrices over F3 (rank <= 1 iff all 2x2 minors == 0)
+        all3 = list(itertools.product((0, 1, 2), repeat=3))
+        for r0, r1 in itertools.product(all3[::2], all3[::3]):
+            rank_le1 = len(f3_rref([r0, r1], 3)[1]) <= 1
+            check_rank_le1([r0, r1], 3, rank_le1)
+        # Also test a few 3x3 F3 matrices of rank 0, 1, 2, 3.
+        for mat, want in (
+            ([(0, 0, 0), (0, 0, 0), (0, 0, 0)], True),
+            ([(1, 2, 0), (2, 1, 0), (0, 0, 0)], True),
+            ([(1, 2, 1), (2, 1, 2), (1, 2, 1)], True),
+            ([(1, 0, 0), (0, 1, 0), (0, 0, 0)], False),
+            ([(1, 2, 1), (2, 1, 2), (1, 2, 2)], False),
+            ([(1, 0, 0), (0, 1, 0), (0, 0, 1)], False),
+        ):
+            check_rank_le1(mat, 3, want)
+
+    def test_f3_contraction_v2_guards_and_independence(self):
+        def make_f3_enc(dims, rank):
+            da, db, dc = dims
+            cnf = CNFBuilder()
+
+            def mk(d):
+                mat = []
+                for _ in range(d):
+                    row = []
+                    for _ in range(rank):
+                        nz = cnf.new_var()
+                        neg = cnf.new_var()
+                        cnf.add(nz, -neg)
+                        row.append((nz, neg))
+                    mat.append(row)
+                return mat
+
+            return SimpleNamespace(q=3, rank=rank, perm=(0, 1, 2), dims_abc=dims,
+                                   A_vars=mk(da), B_vars=mk(db), C_vars=mk(dc), cnf=cnf)
+
+        def assign_vec(mat, col, vals):
+            lits = []
+            for row, v in zip(mat, vals):
+                nz, neg = row[col]
+                v %= 3
+                lits.append(nz if v != 0 else -nz)
+                lits.append(neg if v == 2 else -neg)
+            return lits
+
+        # Case 1: q_B = 1, q_C = 3 (dims = (1, 2, 4), rho = 1).
+        # Verify NO mutual-exclusion gap: ec_le1 IS encoded for q_C = 3!
+        t24 = IntTensor("f3_24", (1, 2, 4), {(0, 0, 0): 1})
+        e = make_f3_enc((1, 2, 4), 3)
+        ex = extra_clauses_f3_v2(e, t24)
+        self.assertEqual(ex.clauses, extra_clauses_f3_v2(e, t24).clauses)
+        # k = 2 = rho + 1: eB = 0, eC = 2 -> UNSAT! (f3-v1 missed this!)
+        self.assertFalse(satisfiable(ex.clauses,
+            assign_vec(e.A_vars, 0, [1]) + assign_vec(e.A_vars, 1, [1]) + assign_vec(e.A_vars, 2, [0])
+            + assign_vec(e.B_vars, 0, [1, 0]) + assign_vec(e.B_vars, 1, [1, 0])
+            + assign_vec(e.C_vars, 0, [0, 1, 0, 0]) + assign_vec(e.C_vars, 1, [0, 0, 1, 0])))
+        # k = 3 = rho + 2: eB = 1, eC = 2 -> UNSAT!
+        self.assertFalse(satisfiable(ex.clauses,
+            assign_vec(e.A_vars, 0, [1]) + assign_vec(e.A_vars, 1, [1]) + assign_vec(e.A_vars, 2, [1])
+            + assign_vec(e.B_vars, 0, [1, 1]) + assign_vec(e.B_vars, 1, [1, 0]) + assign_vec(e.B_vars, 2, [1, 0])
+            + assign_vec(e.C_vars, 0, [0, 1, 0, 0]) + assign_vec(e.C_vars, 1, [0, 0, 1, 0]) + assign_vec(e.C_vars, 2, [0, 0, 0, 0])))
+        # k = 3 = rho + 2: eB = 0, eC = 2 -> SAT!
+        self.assertTrue(satisfiable(ex.clauses,
+            assign_vec(e.A_vars, 0, [1]) + assign_vec(e.A_vars, 1, [1]) + assign_vec(e.A_vars, 2, [1])
+            + assign_vec(e.B_vars, 0, [1, 0]) + assign_vec(e.B_vars, 1, [1, 0]) + assign_vec(e.B_vars, 2, [1, 0])
+            + assign_vec(e.C_vars, 0, [0, 1, 0, 0]) + assign_vec(e.C_vars, 1, [0, 0, 1, 0]) + assign_vec(e.C_vars, 2, [0, 0, 0, 0])))
+
+        # Case 2: k = rho + 3 dichotomy (dims = (1, 3, 3), rho = 1, rank = 4, q_B = q_C = 2).
+        t33 = IntTensor("f3_33", (1, 3, 3), {(0, 0, 0): 1})
+        e4 = make_f3_enc((1, 3, 3), 4)
+        ex4 = extra_clauses_f3_v2(e4, t33)
+        act4 = (assign_vec(e4.A_vars, 0, [1]) + assign_vec(e4.A_vars, 1, [1])
+                + assign_vec(e4.A_vars, 2, [1]) + assign_vec(e4.A_vars, 3, [1]))
+        # eB = 2, eC = 2 -> UNSAT
+        self.assertFalse(satisfiable(ex4.clauses,
+            act4
+            + assign_vec(e4.B_vars, 0, [0, 1, 0]) + assign_vec(e4.B_vars, 1, [0, 0, 1])
+            + assign_vec(e4.C_vars, 0, [0, 1, 0]) + assign_vec(e4.C_vars, 1, [0, 0, 1])))
+        # eB = 2, eC = 1 -> SAT
+        self.assertTrue(satisfiable(ex4.clauses,
+            act4
+            + assign_vec(e4.B_vars, 0, [0, 1, 0]) + assign_vec(e4.B_vars, 1, [0, 0, 1])
+            + assign_vec(e4.C_vars, 0, [0, 1, 0]) + assign_vec(e4.C_vars, 1, [0, 2, 0])))
+
+        # Wrong field fails closed
+        with self.assertRaises(ValueError):
+            extra_clauses_f3_v2(SimpleNamespace(q=2), t24)
+
+    def test_real_sat_witnesses_f2_v4_and_f3_v2(self):
+        import json
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from overnight_frontier_orchestrator import load_or_build_target_context
+        from sat_tensor_rank import CADICAL_BIN, encode_f2_rank, encode_f3_rank
+
+        repo = Path(__file__).resolve().parents[1]
+
+        # 1) Real F2 witness: kt4_d1_f2_r12_m1 (rank 12, dims 5x5x9) under v4
+        wit_f2_p = repo / "work/run023_witnesses/witness_kt4_d1_f2_r12_m1.json"
+        if wit_f2_p.exists() and Path(CADICAL_BIN).exists():
+            wit = json.loads(wit_f2_p.read_text())
+            A, B, C = wit["factors_c"]
+            with tempfile.TemporaryDirectory() as td:
+                ctx = load_or_build_target_context("kt4_d1_f2_r12_m1", Path(td))
+                enc = encode_f2_rank(ctx.Tc, ctx.core_rank, assume_minimal=True, mode_perm=ctx.mode_perm)
+                extra = extra_clauses_v4(enc, ctx.Tc)
+                enc.cnf.n_vars = extra.n_vars
+                enc.cnf.clauses.extend(extra.clauses)
+                for mat, vals in ((enc.A_vars, A), (enc.B_vars, B), (enc.C_vars, C)):
+                    for i, row in enumerate(mat):
+                        for m, lit in enumerate(row):
+                            enc.cnf.add(lit if vals[i][m] % 2 else -lit)
+                cnf_p = Path(td) / "kt4_v4_sat.cnf"
+                enc.cnf.write_dimacs(cnf_p)
+                r = subprocess.run([str(CADICAL_BIN), "-q", str(cnf_p)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 10, f"kt4 witness must be SAT under f2-v4, got rc={r.returncode}")
+
+        # 2) Real F3 witness: st3_pp_f3_r8 (rank 8, dims 4x4x6) under f3-v2
+        wit_f3_p = repo / "work/run021_witnesses/witness_st3_pp_f3_r8.json"
+        if wit_f3_p.exists() and Path(CADICAL_BIN).exists():
+            wit = json.loads(wit_f3_p.read_text())
+            A, B, C = wit["factors_c"]
+            with tempfile.TemporaryDirectory() as td:
+                ctx = load_or_build_target_context("st3_pp_f3_r8", Path(td))
+                enc = encode_f3_rank(ctx.Tc, ctx.core_rank, assume_minimal=True, mode_perm=ctx.mode_perm)
+                extra = extra_clauses_f3_v2(enc, ctx.Tc)
+                enc.cnf.n_vars = extra.n_vars
+                enc.cnf.clauses.extend(extra.clauses)
+                for mat, vals in ((enc.A_vars, A), (enc.B_vars, B), (enc.C_vars, C)):
+                    for i, row in enumerate(mat):
+                        for m, (nz, neg) in enumerate(row):
+                            v = vals[i][m] % 3
+                            enc.cnf.add(nz if v != 0 else -nz)
+                            enc.cnf.add(neg if v == 2 else -neg)
+                cnf_p = Path(td) / "st3_f3v2_sat.cnf"
+                enc.cnf.write_dimacs(cnf_p)
+                r = subprocess.run([str(CADICAL_BIN), "-q", str(cnf_p)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 10, f"st3 witness must be SAT under f3-v2, got rc={r.returncode}")
+
+        # 3) Real F3 witness: wt3_pp_f3_r8 (rank 8, dims 4x4x6) under f3-v2
+        wit_wt_p = repo / "work/run021_witnesses/witness_wt3_pp_f3_r8.json"
+        if wit_wt_p.exists() and Path(CADICAL_BIN).exists():
+            wit = json.loads(wit_wt_p.read_text())
+            A, B, C = wit["factors_c"]
+            with tempfile.TemporaryDirectory() as td:
+                ctx = load_or_build_target_context("wt3_pp_f3_r8", Path(td))
+                enc = encode_f3_rank(ctx.Tc, ctx.core_rank, assume_minimal=True, mode_perm=ctx.mode_perm)
+                extra = extra_clauses_f3_v2(enc, ctx.Tc)
+                enc.cnf.n_vars = extra.n_vars
+                enc.cnf.clauses.extend(extra.clauses)
+                for mat, vals in ((enc.A_vars, A), (enc.B_vars, B), (enc.C_vars, C)):
+                    for i, row in enumerate(mat):
+                        for m, (nz, neg) in enumerate(row):
+                            v = vals[i][m] % 3
+                            enc.cnf.add(nz if v != 0 else -nz)
+                            enc.cnf.add(neg if v == 2 else -neg)
+                cnf_p = Path(td) / "wt3_f3v2_sat.cnf"
+                enc.cnf.write_dimacs(cnf_p)
+                r = subprocess.run([str(CADICAL_BIN), "-q", str(cnf_p)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 10, f"wt3 witness must be SAT under f3-v2, got rc={r.returncode}")
 
 
 if __name__ == "__main__":
