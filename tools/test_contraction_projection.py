@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import unittest
 
-from contraction_tight import auto_extra_clauses, extra_clauses, parity
+from contraction_tight import (
+    append_symbolic_v2_clauses, auto_extra_clauses, extra_clauses, extra_clauses_v2, parity,
+)
 from sat_tensor_rank import CNFBuilder, encode_f2_rank, verify_decomposition, decode_factors
 from structured_tensors import IntTensor, build_structured_tensor, concise_reduction
 from test_contraction_tight import satisfiable
@@ -58,19 +60,27 @@ class ProjectionTests(unittest.TestCase):
             ((2, 1, 2), {(1, 0, 0): 1, (0, 0, 1): 1}, 2, (2, 0, 1), True, {}),
             ((1, 2, 2), {(0, 0, 0): 1, (0, 1, 1): 1}, 1, (0, 1, 2), False, {}),
             ((1, 2, 2), {(0, 1, 1): 1}, 2, (0, 1, 2), False, {}),
+            ((1, 2, 2), {(0, 0, 0): 1}, 2, (0, 1, 2), True, {}),
+            ((1, 2, 2), {(0, 0, 0): 1}, 2, (0, 1, 2), False, {}),
         ]
         for dims, entries, rank, perm, minimal, branch in cases:
             tensor = IntTensor("projection", dims, entries)
             enc = encode_f2_rank(tensor, rank, minimal, mode_perm=perm, **branch,
                                  lex_start_col=int('fixed_A0' in branch or 'fixed_B0' in branch))
             symbolic = extra_clauses(enc, tensor)
+            symbolic_v2 = extra_clauses_v2(enc, tensor)
             auto = auto_extra_clauses(enc, tensor, branch, minimal)
+            enc_v2 = encode_f2_rank(tensor, rank, minimal, mode_perm=perm, **branch,
+                                    lex_start_col=int('fixed_A0' in branch or 'fixed_B0' in branch))
+            append_symbolic_v2_clauses(enc_v2, tensor)
             if rank == 1:
-                for extra in (symbolic, auto):
+                for extra in (symbolic, symbolic_v2, auto):
                     self.assertFalse(satisfiable(extra.clauses))
             else:
                 self.assertNotEqual(auto.clauses, symbolic.clauses)
             count = 0
+            one_sided_b = 0
+            one_sided_c = 0
             for bits in it.product([0, 1], repeat=rank * sum(dims)):
                 assignment = {i if b else -i for i, b in enumerate(bits, 1)}
                 columns = [[tuple(bits[row[i]-1] for row in matrix) for i in range(rank)]
@@ -78,12 +88,30 @@ class ProjectionTests(unittest.TestCase):
                 valid = direct(tensor, rank, perm, minimal, branch, columns)
                 count += valid
                 self.assertEqual(extends(enc.cnf.clauses, assignment), valid)
+                self.assertEqual(extends(enc_v2.cnf.clauses, assignment), valid)
                 # Additional clauses are conjoined with the baseline. Its
                 # auxiliary variables and the new ones are disjoint.
                 if valid:
-                    for extra in (symbolic, auto):
+                    for extra in (symbolic, symbolic_v2, auto):
                         self.assertTrue(extends(extra.clauses, assignment), (dims, bits, branch))
+                    if entries == {(0, 0, 0): 1} and dims == (1, 2, 2) and rank == 2:
+                        b_out = any(col[1] for col in columns[1])
+                        c_out = any(col[1] for col in columns[2])
+                        if all(col[0] for col in columns[0]):
+                            if b_out and not c_out:
+                                one_sided_b += 1
+                            elif c_out and not b_out:
+                                one_sided_c += 1
+                            self.assertFalse(b_out and c_out)
             self.assertEqual(count == 0, rank == 1)
+            if entries == {(0, 0, 0): 1} and dims == (1, 2, 2) and rank == 2:
+                if minimal:
+                    # Strict lex order on A+B forces distinct B cols, so B must leave col(M).
+                    self.assertGreater(one_sided_b, 0)
+                else:
+                    # Confirm the exhaustive test actually exercised both sides of k = rho + 1.
+                    self.assertGreater(one_sided_b, 0)
+                    self.assertGreater(one_sided_c, 0)
 
     def test_fallbacks(self):
         for dims, rank, lex in [((4, 1, 1), 10, 0), ((5, 1, 1), 1, 0),
@@ -134,8 +162,25 @@ class ProjectionTests(unittest.TestCase):
         model = {i: bool(bit) for i, bit in enumerate(bits, 1)}
         self.assertTrue(verify_decomposition(tensor, decode_factors(enc, model), 2))
         units = {i if bit else -i for i, bit in model.items()}
-        for extra in (extra_clauses(enc, tensor), auto_extra_clauses(enc, tensor, {}, False)):
+        for extra in (extra_clauses(enc, tensor), extra_clauses_v2(enc, tensor),
+                      auto_extra_clauses(enc, tensor, {}, False)):
             self.assertTrue(extends(extra.clauses, units))
+
+    def test_published_kt4_witness(self):
+        from verify_target_closure import rebuild_target_context
+        path = ROOT / 'runs/2026-12-12-frontier-validation/witnesses/witness_kt4_d1_f2_r12_m1.json'
+        data = json.loads(path.read_text())
+        ctx = rebuild_target_context('kt4_d1_f2_r12_m1')
+        self.assertTrue(verify_decomposition(ctx.Tc, data['factors_c'], 2))
+        enc = encode_f2_rank(ctx.Tc, ctx.core_rank, True, mode_perm=ctx.mode_perm)
+        factors = [data['factors_c'][k] for k in enc.perm]
+        order = sorted(range(ctx.core_rank),
+                       key=lambda i: [row[i] for mat in factors[:2] for row in mat])
+        bits = [row[i] for mat in factors for row in mat for i in order]
+        model = {i: bool(bit) for i, bit in enumerate(bits, 1)}
+        self.assertTrue(verify_decomposition(ctx.Tc, decode_factors(enc, model), 2))
+        units = {i if bit else -i for i, bit in model.items()}
+        self.assertTrue(extends(extra_clauses_v2(enc, ctx.Tc).clauses, units))
 
 
 if __name__ == '__main__':

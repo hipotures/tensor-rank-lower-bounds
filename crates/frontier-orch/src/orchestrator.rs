@@ -1,6 +1,6 @@
 use crate::cnf::{
-    leaf_encoding, BaseCnfCache, Kg3Templates, AUTO_ENCODING, KG3_ENCODING, KG3_TARGET,
-    SYMBOLIC_ENCODING,
+    leaf_encoding, BaseCnfCache, ContractionMode, Kg3Templates, AUTO_ENCODING, KG3_ENCODING,
+    KG3_TARGET, SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING,
 };
 use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
@@ -96,7 +96,11 @@ impl Drop for CpuTokenGuard {
 impl CpuTokenPool {
     #[allow(dead_code)]
     pub fn new(max_cpu_slots: usize, max_verify_concurrent: usize) -> Arc<Self> {
-        Self::new_with_pin(max_cpu_slots, max_verify_concurrent, crate::pin::PinMode::Off)
+        Self::new_with_pin(
+            max_cpu_slots,
+            max_verify_concurrent,
+            crate::pin::PinMode::Off,
+        )
     }
 
     pub fn new_with_pin(
@@ -512,9 +516,8 @@ pub struct RunConfig {
     pub status_interval: f64,
     pub state_interval: f64,
     pub kg3_tight: bool,
-    pub contraction_tight: bool,
+    pub contraction_mode: ContractionMode,
     pub fresh_controller: bool,
-    pub contraction_profile_auto: bool,
     pub actual_recube_cost: bool,
     pub sibling_aware_queue: bool,
     pub horizon_ml: bool,
@@ -795,15 +798,7 @@ fn execute_recube_inline(
     };
     // A selector belongs only to its leaf. March and the split proof must use
     // the original variable space so children remain valid across restarts.
-    if leaf_encoding(
-        &job.spec,
-        job.q,
-        cfg.kg3_tight,
-        cfg.contraction_tight,
-        cfg.contraction_profile_auto,
-    )
-    .is_some()
-    {
+    if leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_mode).is_some() {
         if let Err(e) = bd.write_leaf_cnf(cnf_path, &job.spec.cube_lits, &[]) {
             errln!("[WRITE_ERR] {}: {}", job.spec.branch_tag, e);
             return failed("WRITE_ERR", solve_cpu);
@@ -1142,13 +1137,7 @@ fn solve_worker_loop(
         let mut proof_path = job.proof_stem.with_extension(proof_ext);
         let lrat_path = job.proof_stem.with_extension("lrat");
 
-        let encoding = leaf_encoding(
-            &job.spec,
-            job.q,
-            cfg.kg3_tight,
-            cfg.contraction_tight,
-            cfg.contraction_profile_auto,
-        );
+        let encoding = leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_mode);
         let write_start = thread_cpu();
         let written = cache.write_job(&bd, &job.spec, encoding, templates.as_deref(), &cnf_path);
         let (n_vars, _) = match written {
@@ -2037,15 +2026,13 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
         None
     };
 
-    if cfg.contraction_tight {
-        outln!(
-            "[ENCODING] ordinary F2 leaves: {} (experimental)",
-            if cfg.contraction_profile_auto {
-                AUTO_ENCODING
-            } else {
-                SYMBOLIC_ENCODING
-            }
-        );
+    if let Some(enc_name) = match cfg.contraction_mode {
+        ContractionMode::Off => None,
+        ContractionMode::Symbolic => Some(SYMBOLIC_ENCODING),
+        ContractionMode::Auto => Some(AUTO_ENCODING),
+        ContractionMode::SymbolicV2 => Some(SYMBOLIC_V2_ENCODING),
+    } {
+        outln!("[ENCODING] ordinary F2 leaves: {} (experimental)", enc_name);
     }
 
     // Automatic JSONL crash-recovery sync + deduplicate pending vs verified
@@ -2433,7 +2420,10 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
             global_stop.store(true, Ordering::SeqCst);
         }
         if !a2_stopped && crate::visualis::a2_stop_requested() {
-            outln!("[{}] Detected .a2/stop — draining workers for clean checkpoint (exit 75)", utc_now_iso());
+            outln!(
+                "[{}] Detected .a2/stop — draining workers for clean checkpoint (exit 75)",
+                utc_now_iso()
+            );
             a2_stopped = true;
             global_stop.store(true, Ordering::SeqCst);
         }
@@ -2886,8 +2876,7 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                                     &spec,
                                     q,
                                     cfg.kg3_tight,
-                                    cfg.contraction_tight,
-                                    cfg.contraction_profile_auto,
+                                    cfg.contraction_mode,
                                 )
                                 .map(str::to_string),
                                 branch_tag: spec.branch_tag.clone(),

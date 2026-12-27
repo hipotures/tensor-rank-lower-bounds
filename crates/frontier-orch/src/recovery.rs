@@ -65,14 +65,16 @@ fn no_empty_or_auxiliary_split() {
 }
 
 fn valid_record(tm: &TargetState, rec: &VerifiedRecord) -> bool {
-    use crate::cnf::{AUTO_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING};
+    use crate::cnf::{
+        AUTO_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING,
+    };
     let eligible = !rec.is_refutation && tm.q == 2;
     let encoding_ok = match rec.cnf_encoding.as_deref() {
         None => true,
         Some(KG3_ENCODING) => {
             eligible && tm.target_id == KG3_TARGET && rec.assume_minimal != Some(false)
         }
-        Some(SYMBOLIC_ENCODING | AUTO_ENCODING) => eligible,
+        Some(SYMBOLIC_ENCODING | SYMBOLIC_V2_ENCODING | AUTO_ENCODING) => eligible,
         _ => false,
     };
     encoding_ok

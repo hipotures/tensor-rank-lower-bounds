@@ -24,7 +24,6 @@ mod features;
 mod fixtures;
 mod horizon;
 mod ml;
-mod visualis;
 mod offline;
 mod orchestrator;
 mod pin;
@@ -33,6 +32,7 @@ mod replay;
 mod solver;
 mod storage;
 mod types;
+mod visualis;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use controller::RecubeDepthPolicy;
@@ -197,6 +197,43 @@ enum Commands {
         #[arg(long, default_value_t = 42)]
         seed: u64,
     },
+    /// Deterministic benchmark suite (Suite A / Suite B) with strict LRAT & SAT verification
+    BenchSuite {
+        #[arg(long, default_value = "work/opt_swarm/suite_v1.json")]
+        manifest: PathBuf,
+        #[arg(long, default_value = "work/opt_swarm/specs_cache")]
+        specs_cache_dir: PathBuf,
+        #[arg(long, default_value = "work/opt_swarm/base_cache")]
+        base_cache_dir: PathBuf,
+        #[arg(long, default_value = "work/opt_swarm/bench_tmp")]
+        tmp_dir: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value = "baseline")]
+        run_tag: String,
+        #[arg(long, default_value = "all", value_parser = ["all", "a", "b"])]
+        suite: String,
+        #[arg(long, default_value = "kissat-smallproof", value_parser = ["kissat-smallproof", "kissat-unsat", "kissat-noelim", "cadical-unsat", "cadical-default", "nodus-xor", "nodus-noxor"])]
+        solver: String,
+        #[arg(long = "extra-flag", allow_hyphen_values = true)]
+        extra_flag: Vec<String>,
+        #[arg(long, default_value = "kg3-tight-v1", value_parser = ["base", "kg3-tight-v1", "symbolic", "symbolic-v2", "auto"])]
+        kg3_encoding: String,
+        #[arg(long, default_value = "symbolic", value_parser = ["base", "symbolic", "symbolic-v2", "auto"])]
+        ss3_encoding: String,
+        #[arg(long, default_value = "base", value_parser = ["base", "symbolic", "symbolic-v2", "auto"])]
+        kt4_encoding: String,
+        #[arg(long, default_value_t = 16, value_parser = positive_count)]
+        workers: usize,
+        #[arg(long, value_enum, default_value_t = CliPinMode::Physical)]
+        pin_mode: CliPinMode,
+        #[arg(long, default_value_t = 25.0, value_parser = seconds)]
+        timeout_a: f64,
+        #[arg(long, default_value_t = 30.0, value_parser = seconds)]
+        timeout_b: f64,
+        #[arg(long, default_value_t = 5.0, value_parser = seconds)]
+        status_interval: f64,
+    },
     /// Run decoupled two-stage SAT/LRAT frontier orchestrator with shared CPU token pool
     Run {
         /// Campaign state/log directory (holds state.json, status.json, verified_*.jsonl, controller_events.jsonl, controller_refits.jsonl)
@@ -267,7 +304,7 @@ enum Commands {
         kg3_tight: bool,
         /// Experimental generic symbolic contraction encoding for ordinary F2 leaves.
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
-        #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic"])]
+        #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic", "symbolic-v2"])]
         contraction_tight: String,
         /// Start with fresh controller performance history, without changing proof state.
         #[arg(long, conflicts_with = "controller_warm_start")]
@@ -514,6 +551,45 @@ fn main() {
             seed,
         )
         .map(|()| 0),
+        Commands::BenchSuite {
+            manifest,
+            specs_cache_dir,
+            base_cache_dir,
+            tmp_dir,
+            out,
+            run_tag,
+            suite,
+            solver,
+            extra_flag,
+            kg3_encoding,
+            ss3_encoding,
+            kt4_encoding,
+            workers,
+            pin_mode,
+            timeout_a,
+            timeout_b,
+            status_interval,
+        } => bench::run_bench_suite(bench::BenchSuiteConfig {
+            repo_root: repo_root.clone(),
+            manifest_path: resolve_path(&repo_root, manifest),
+            specs_cache_dir: resolve_path(&repo_root, specs_cache_dir),
+            base_cache_dir: resolve_path(&repo_root, base_cache_dir),
+            tmp_dir: resolve_path(&repo_root, tmp_dir),
+            out_path: resolve_path(&repo_root, out),
+            run_tag,
+            suite,
+            solver,
+            extra_flags: extra_flag,
+            kg3_encoding,
+            ss3_encoding,
+            kt4_encoding,
+            workers,
+            pin_mode: pin_mode.into(),
+            timeout_a,
+            timeout_b,
+            status_interval,
+        })
+        .map(|()| 0),
         Commands::Run {
             run_dir,
             lrat_dir,
@@ -564,9 +640,18 @@ fn main() {
             controller_warm_start,
             controller_arms,
             controller_log_decisions,
-        } => match RecubeDepthPolicy::parse(&recube_depth) {
-            Err(e) => Err(e),
-            Ok(depth_policy) => {
+        } => match (
+            RecubeDepthPolicy::parse(&recube_depth),
+            match contraction_tight.as_str() {
+                "off" => Ok(cnf::ContractionMode::Off),
+                "symbolic" => Ok(cnf::ContractionMode::Symbolic),
+                "auto" => Ok(cnf::ContractionMode::Auto),
+                "symbolic-v2" => Ok(cnf::ContractionMode::SymbolicV2),
+                other => Err(format!("Unsupported --contraction-tight '{other}'")),
+            },
+        ) {
+            (Err(e), _) | (_, Err(e)) => Err(e),
+            (Ok(depth_policy), Ok(contraction_mode)) => {
                 let ctrl_mode: ControllerMode = controller.into();
                 let eff_cpu_slots = max_cpu_slots.unwrap_or(workers).max(1);
                 let eff_verify_conc = max_verify_concurrent
@@ -623,9 +708,8 @@ fn main() {
                     status_interval,
                     state_interval,
                     kg3_tight,
-                    contraction_tight: contraction_tight != "off",
+                    contraction_mode,
                     fresh_controller,
-                    contraction_profile_auto: contraction_tight == "auto",
                     actual_recube_cost,
                     sibling_aware_queue,
                     horizon_ml,
@@ -1303,9 +1387,8 @@ mod tests {
             status_interval: 5.0,
             state_interval: 10.0,
             kg3_tight: false,
-            contraction_tight: false,
+            contraction_mode: cnf::ContractionMode::Off,
             fresh_controller: false,
-            contraction_profile_auto: false,
             actual_recube_cost: false,
             sibling_aware_queue: false,
             horizon_ml: false,
@@ -2745,7 +2828,10 @@ fn cli_rejects_bad_budgets_before_opening_campaign() {
         "ccd0",
     ])
     .unwrap();
-    assert!(matches!(valid_replay.command, Commands::VerifyLratBatch { workers: 4, .. }));
+    assert!(matches!(
+        valid_replay.command,
+        Commands::VerifyLratBatch { workers: 4, .. }
+    ));
 }
 
 #[test]
@@ -2799,9 +2885,17 @@ fn nodus_native_lrat_verifies_with_strict_checker() {
         &no,
         0,
     );
-    assert_eq!(raw.status, SolveStatus::Unsat, "nodus must prove PHP(3,2) UNSAT");
+    assert_eq!(
+        raw.status,
+        SolveStatus::Unsat,
+        "nodus must prove PHP(3,2) UNSAT"
+    );
     let ver = verify_and_compress_lrat(&tools, &cnf, &proof, None, false, 30.0, dl, &no, &no);
-    assert!(ver.ok, "lrat-check-frontier must verify nodus native LRAT: {}", ver.detail);
+    assert!(
+        ver.ok,
+        "lrat-check-frontier must verify nodus native LRAT: {}",
+        ver.detail
+    );
 }
 
 #[test]

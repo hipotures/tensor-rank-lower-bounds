@@ -1045,27 +1045,36 @@ impl Kg3Templates {
     }
 }
 
-/// Versioned, deterministic symbolic F2 contraction encoding.
+/// Versioned, deterministic symbolic F2 contraction encodings.
 pub const SYMBOLIC_ENCODING: &str = "f2-contraction-tight-v1";
+pub const SYMBOLIC_V2_ENCODING: &str = "f2-contraction-tight-v2";
 pub const AUTO_ENCODING: &str = "f2-contraction-auto-v1";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContractionMode {
+    Off,
+    Symbolic,
+    Auto,
+    SymbolicV2,
+}
 
 pub fn leaf_encoding(
     spec: &LeafSpec,
     q: u32,
     legacy_kg3: bool,
-    symbolic: bool,
-    auto: bool,
+    mode: ContractionMode,
 ) -> Option<&'static str> {
     if spec.is_refutation {
         None
     } else if q == 2 && legacy_kg3 && tight_leaf(spec) {
         Some(KG3_ENCODING)
-    } else if symbolic && q == 2 {
-        Some(if auto {
-            AUTO_ENCODING
-        } else {
-            SYMBOLIC_ENCODING
-        })
+    } else if q == 2 {
+        match mode {
+            ContractionMode::Off => None,
+            ContractionMode::Symbolic => Some(SYMBOLIC_ENCODING),
+            ContractionMode::Auto => Some(AUTO_ENCODING),
+            ContractionMode::SymbolicV2 => Some(SYMBOLIC_V2_ENCODING),
+        }
     } else {
         None
     }
@@ -1131,10 +1140,13 @@ impl BaseCnfCache {
             Some(KG3_ENCODING) if tight_leaf(spec) => templates
                 .ok_or_else(|| std::io::Error::other("Missing KG3 templates"))?
                 .write_leaf(base, path, &spec.cube_lits),
-            Some(id @ (SYMBOLIC_ENCODING | AUTO_ENCODING)) if !spec.is_refutation => self
-                .symbolic_contraction(base, id)
-                .map_err(std::io::Error::other)?
-                .write_leaf(base, path, &spec.cube_lits),
+            Some(id @ (SYMBOLIC_ENCODING | AUTO_ENCODING | SYMBOLIC_V2_ENCODING))
+                if !spec.is_refutation =>
+            {
+                self.symbolic_contraction(base, id)
+                    .map_err(std::io::Error::other)?
+                    .write_leaf(base, path, &spec.cube_lits)
+            }
             Some(_) => Err(std::io::Error::other("Unsupported leaf encoding")),
             None => {
                 let extra: Vec<Vec<i32>> = if spec.is_refutation {
@@ -1389,8 +1401,14 @@ mod cache_tests {
             }
             let nonminimal = cache.get(tid, 0, false).unwrap();
             let other = cache.get(tid, 1, true).unwrap();
+            let v2 = cache
+                .symbolic_contraction(base, SYMBOLIC_V2_ENCODING)
+                .unwrap();
+            let auto = cache.symbolic_contraction(base, AUTO_ENCODING).unwrap();
+            assert!(!Arc::ptr_eq(&v2, &auto));
             for alternative in [
-                cache.symbolic_contraction(base, AUTO_ENCODING).unwrap(),
+                auto,
+                v2,
                 cache
                     .symbolic_contraction(&nonminimal, SYMBOLIC_ENCODING)
                     .unwrap(),
@@ -1409,18 +1427,38 @@ mod cache_tests {
             "target_id":KG3_TARGET,"branch_id":0,"branch_tag":"a"
         }))
         .unwrap();
-        assert_eq!(leaf_encoding(&spec, 2, false, false, false), None);
+        assert_eq!(leaf_encoding(&spec, 2, false, ContractionMode::Off), None);
         assert_eq!(
-            leaf_encoding(&spec, 2, true, true, true),
+            leaf_encoding(&spec, 2, true, ContractionMode::Auto),
             Some(KG3_ENCODING)
         );
-        assert_eq!(leaf_encoding(&spec, 3, false, true, true), None);
+        assert_eq!(
+            leaf_encoding(&spec, 2, true, ContractionMode::SymbolicV2),
+            Some(KG3_ENCODING)
+        );
+        assert_eq!(leaf_encoding(&spec, 3, false, ContractionMode::Auto), None);
+        assert_eq!(
+            leaf_encoding(&spec, 3, false, ContractionMode::SymbolicV2),
+            None
+        );
         spec.assume_minimal = false;
         assert_eq!(
-            leaf_encoding(&spec, 2, true, true, false),
+            leaf_encoding(&spec, 2, true, ContractionMode::Symbolic),
             Some(SYMBOLIC_ENCODING)
         );
+        assert_eq!(
+            leaf_encoding(&spec, 2, true, ContractionMode::SymbolicV2),
+            Some(SYMBOLIC_V2_ENCODING)
+        );
+        assert_eq!(
+            leaf_encoding(&spec, 2, true, ContractionMode::Auto),
+            Some(AUTO_ENCODING)
+        );
         spec.is_refutation = true;
-        assert_eq!(leaf_encoding(&spec, 2, true, true, true), None);
+        assert_eq!(leaf_encoding(&spec, 2, true, ContractionMode::Auto), None);
+        assert_eq!(
+            leaf_encoding(&spec, 2, true, ContractionMode::SymbolicV2),
+            None
+        );
     }
 }

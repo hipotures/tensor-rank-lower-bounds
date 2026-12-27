@@ -23,6 +23,7 @@ from sat_tensor_rank import CNFBuilder
 from structured_tensors import permute_tensor
 
 ENCODING = "f2-contraction-tight-v1"
+ENCODING_V2 = "f2-contraction-tight-v2"
 AUTO_ENCODING = "f2-contraction-auto-v1"
 MAX_ENUM_PROFILES = 20000
 MAX_ENUM_CLAUSES = 100000
@@ -73,6 +74,25 @@ def nullspace(rows, width):
             if row & (1 << j):
                 mask |= 1 << p
         basis.append(mask)
+    return basis
+
+
+def min_weight_nullspace(rows, width):
+    """Return a deterministic minimum-weight basis orthogonal to every row."""
+    if width > 12:
+        return nullspace(rows, width)
+    _, pivots = rref(rows, width)
+    target_dim = width - len(pivots)
+    if target_dim == 0:
+        return []
+    basis = []
+    span = {0}
+    for mask in sorted(range(1, 1 << width), key=lambda m: (m.bit_count(), m)):
+        if mask not in span and all((mask & row).bit_count() % 2 == 0 for row in rows):
+            basis.append(mask)
+            if len(basis) == target_dim:
+                break
+            span.update([mask ^ v for v in span])
     return basis
 
 
@@ -266,6 +286,94 @@ def append_symbolic_clauses(enc, tensor):
     enc.cnf.clauses.extend(extra.clauses)
 
 
+def extra_clauses_v2(enc, tensor):
+    """Build v2 contraction clauses with Sylvester rank-(rho+1) dichotomy over F2.
+
+    For each direction u with contraction rank rho:
+      - At least rho terms must be active.
+      - If count == rho, all active B lie in col(M_u) and all active C lie in row(M_u).
+      - If count == rho + 1 (when rho + 1 <= rank and both nullspaces are non-empty),
+        by Sylvester's rank inequality at least one of B in col(M_u) or C in row(M_u)
+        must hold for all active terms, encoded with a single boolean dichotomy variable.
+    Identical parity checks share Tseitin XOR variables via parity_cache.
+    """
+    if enc.q != 2:
+        raise ValueError("Symbolic contraction encoding requires F2")
+    tp = permute_tensor(tensor, enc.perm)
+    da, db, dc = tp.dims
+    rank = enc.rank
+    if tuple(enc.dims_abc) != (da, db, dc):
+        raise ValueError("Tensor geometry and factor layout differ")
+    cnf = CNFBuilder()
+    cnf.n_vars = enc.cnf.n_vars
+    true_lit = cnf.new_var()
+    cnf.add(true_lit)
+    parity_cache = {}
+
+    def get_parity(axis, factors, col, mask):
+        key = (axis, col, mask)
+        lit = parity_cache.get(key)
+        if lit is None:
+            lit = parity(
+                cnf,
+                [factors[j][col] for j in range(len(factors)) if (mask >> j) & 1],
+                -true_lit,
+            )
+            parity_cache[key] = lit
+        return lit
+
+    for u in directions(da):
+        rows = [0] * db
+        cols = [0] * dc
+        for (a, b, c), value in tp.entries.items():
+            if (u >> a) & 1 and value % 2:
+                rows[b] ^= 1 << c
+                cols[c] ^= 1 << b
+        _, pivots = rref(rows, dc)
+        rho = len(pivots)
+        if rho == 0:
+            continue
+        if rho > rank:
+            cnf.add(-true_lit)
+            break
+        active = [get_parity(0, enc.A_vars, i, u) for i in range(rank)]
+        limit = min(rank + 1, rho + 2)
+        counts = thresholds(cnf, active, limit, true_lit)
+        cnf.add(counts[rho])
+        higher1 = counts[rho + 1] if rho + 1 <= limit else -true_lit
+        higher2 = counts[rho + 2] if rho + 2 <= limit else -true_lit
+        b_checks = min_weight_nullspace(cols, db)
+        c_checks = min_weight_nullspace(rows, dc)
+        b_terms = [
+            (z, get_parity(1, enc.B_vars, i, mask))
+            for i, z in enumerate(active)
+            for mask in b_checks
+        ]
+        c_terms = [
+            (z, get_parity(2, enc.C_vars, i, mask))
+            for i, z in enumerate(active)
+            for mask in c_checks
+        ]
+        for z, p in b_terms:
+            cnf.add(higher1, -z, -p)
+        for z, p in c_terms:
+            cnf.add(higher1, -z, -p)
+        if rho + 1 <= rank and b_checks and c_checks:
+            dich = cnf.new_var()
+            for z, p in b_terms:
+                cnf.add(higher2, dich, -z, -p)
+            for z, p in c_terms:
+                cnf.add(higher2, -dich, -z, -p)
+    return cnf
+
+
+def append_symbolic_v2_clauses(enc, tensor):
+    """Replay the versioned v2 encoding after adding the cube units."""
+    extra = extra_clauses_v2(enc, tensor)
+    enc.cnf.n_vars = extra.n_vars
+    enc.cnf.clauses.extend(extra.clauses)
+
+
 def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, encoding=ENCODING):
     """Fail closed if the cached production base differs from reconstruction."""
     from export_target_base_cnf import _build_enc_for_branch, _extract_var_layout
@@ -289,6 +397,8 @@ def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, enco
         extra = auto_extra_clauses(enc, ctx.Tc, ctx.branch_specs[branch], assume_minimal)
     elif encoding == ENCODING:
         extra = extra_clauses(enc, ctx.Tc)
+    elif encoding == ENCODING_V2:
+        extra = extra_clauses_v2(enc, ctx.Tc)
     else:
         raise ValueError(f"Unknown encoding {encoding}")
     return {"n_vars": extra.n_vars, "clauses": extra.clauses}
@@ -296,7 +406,7 @@ def export_branch(target_id, branch, assume_minimal, cache_dir, base_cache, enco
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--encoding", choices=(ENCODING, AUTO_ENCODING), default=ENCODING)
+    parser.add_argument("--encoding", choices=(ENCODING, ENCODING_V2, AUTO_ENCODING), default=ENCODING)
     parser.add_argument("--target-id", required=True)
     parser.add_argument("--branch", type=int, required=True)
     parser.add_argument("--assume-minimal", type=int, choices=(0, 1), required=True)

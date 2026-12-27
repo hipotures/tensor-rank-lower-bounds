@@ -173,7 +173,8 @@ fn run_metadata_object(meta: RunMeta) -> Option<Value> {
 }
 
 /// Register `(A2_RUN_ID, experiment_id)` for Agent Angel rejection alerts.
-/// Note: `agent-angel` (`angel-node/src/runtime/telemetry.rs`) reads `.a2/mv-experiment`.
+/// Writes both `.a2/visualis-experiment` (modern) and `.a2/mv-experiment` (legacy)
+/// atomically so both `a2` check paths find it.
 pub fn register_a2_experiment(experiment_id: &str) {
     let Ok(run_id) = std::env::var("A2_RUN_ID") else {
         return;
@@ -186,14 +187,17 @@ pub fn register_a2_experiment(experiment_id: &str) {
     if !a2_dir.is_dir() {
         return;
     }
-    let dest = a2_dir.join("mv-experiment");
-    let tmp = a2_dir.join(format!(".mv-experiment.{}.tmp", std::process::id()));
     let line = format!("{run_id} {experiment_id}\n");
-    if let Ok(mut f) = File::create(&tmp) {
-        if f.write_all(line.as_bytes()).is_ok() && f.sync_all().is_ok() {
-            let _ = fs::rename(&tmp, &dest);
-        } else {
-            let _ = fs::remove_file(&tmp);
+    let pid = std::process::id();
+    for name in ["visualis-experiment", "mv-experiment"] {
+        let dest = a2_dir.join(name);
+        let tmp = a2_dir.join(format!(".{name}.{pid}.tmp"));
+        if let Ok(mut f) = File::create(&tmp) {
+            if f.write_all(line.as_bytes()).is_ok() && f.sync_all().is_ok() {
+                let _ = fs::rename(&tmp, &dest);
+            } else {
+                let _ = fs::remove_file(&tmp);
+            }
         }
     }
 }
@@ -222,7 +226,8 @@ pub fn acknowledge_a2_stop() {
 
 #[test]
 fn reads_only_spool_from_source_config() {
-    let config = b"# Source settings\nVISUALIS_SPOOL=/tmp/test spool\nVISUALIS_SOURCE_TOKEN=ignored\n";
+    let config =
+        b"# Source settings\nVISUALIS_SPOOL=/tmp/test spool\nVISUALIS_SOURCE_TOKEN=ignored\n";
     assert_eq!(
         read_spool(&config[..]).unwrap(),
         Some(PathBuf::from("/tmp/test spool"))
@@ -622,6 +627,293 @@ impl ReplayPublisher {
     }
 }
 
+/// Progress sample for `BenchPublisher` (`progress` append dataset).
+#[derive(Debug, Clone)]
+pub struct BenchProgress {
+    pub solved: usize,
+    pub verified_lrat: usize,
+    pub timeouts: usize,
+    pub total: usize,
+    pub leaves_per_min: Option<f64>,
+    pub weight_per_cpuh: Option<f64>,
+    pub p50_lat_s: Option<f64>,
+    pub p95_lat_s: Option<f64>,
+    pub lrat_kib_leaf: Option<f64>,
+    pub eff_par: Option<f64>,
+    pub conflicts_kps: Option<f64>,
+    pub timeout_pct: Option<f64>,
+}
+
+/// Snapshot metadata for `BenchPublisher` (`summary` snapshot dataset).
+#[derive(Debug, Clone)]
+pub struct BenchSummary {
+    pub run_tag: String,
+    pub suite: String,
+    pub solver: String,
+    pub encoding: String,
+    pub pin_mode: String,
+    pub lrat_status: String,
+    pub solve_cpu_s: f64,
+    pub trim_cpu_s: f64,
+    pub check_cpu_s: f64,
+    pub wall_s: f64,
+}
+
+/// Visualis v1 producer for `frontier-orch bench-suite` runs.
+pub struct BenchPublisher {
+    dir: PathBuf,
+    def: Value,
+}
+
+fn bench_definition(id: &str, run_tag: &str, group_id: &str, meta: RunMeta) -> Value {
+    let mut progress_dims = vec![json!({"id":"time","type":"time","domain":"temporal"})];
+    for field in ["solved", "verified_lrat", "timeouts", "total"] {
+        progress_dims.push(json!({
+            "id": field,
+            "type": "integer",
+            "domain": "discrete",
+            "unit": "leaves",
+            "min": 0,
+        }));
+    }
+    for (field, unit, precision, sci) in [
+        ("leaves_per_min", "leaves/min", 2, false),
+        ("weight_per_cpuh", "roots/CPU-h", 4, true),
+        ("p50_lat_s", "s", 3, false),
+        ("p95_lat_s", "s", 3, false),
+        ("lrat_kib_leaf", "KiB/leaf", 1, false),
+        ("eff_par", "cores", 2, false),
+        ("conflicts_kps", "k/s", 2, false),
+        ("timeout_pct", "%", 1, false),
+    ] {
+        let mut d = json!({
+            "id": field,
+            "type": "number",
+            "domain": "continuous",
+            "unit": unit,
+            "precision": precision,
+            "nullable": true,
+            "min": 0,
+        });
+        if sci {
+            d["notation"] = json!("scientific");
+        }
+        progress_dims.push(d);
+    }
+
+    let mut summary_dims = Vec::new();
+    for field in [
+        "run_tag",
+        "suite",
+        "solver",
+        "encoding",
+        "pin_mode",
+        "lrat_status",
+    ] {
+        summary_dims.push(json!({"id": field, "type": "string"}));
+    }
+    for (field, unit, precision) in [
+        ("solve_cpu_s", "CPU-s", 2),
+        ("trim_cpu_s", "CPU-s", 2),
+        ("check_cpu_s", "CPU-s", 2),
+        ("wall_s", "s", 2),
+    ] {
+        summary_dims.push(json!({
+            "id": field,
+            "type": "number",
+            "domain": "continuous",
+            "unit": unit,
+            "precision": precision,
+            "min": 0,
+        }));
+    }
+
+    let widgets = vec![
+        json!({"id":"solved","title":"Solved leaves","kind":"kpi","datasets":["progress"],"field":"solved","reduce":"last"}),
+        json!({"id":"verified_lrat","title":"LRAT verified","kind":"kpi","datasets":["progress"],"field":"verified_lrat","reduce":"last"}),
+        json!({"id":"leaves_per_min","title":"Solved leaves/min","kind":"kpi","datasets":["progress"],"field":"leaves_per_min","reduce":"last"}),
+        json!({"id":"weight_per_cpuh","title":"Closed weight/CPU-h","kind":"kpi","datasets":["progress"],"field":"weight_per_cpuh","reduce":"last"}),
+        json!({"id":"summary_tbl","title":"Configuration & timing","kind":"table","datasets":["summary"]}),
+        json!({
+            "id": "throughput",
+            "title": "Throughput & Closure",
+            "kind": "chart",
+            "datasets": ["progress"],
+            "option": {
+                "xAxis": {"type": "time"},
+                "yAxis": [
+                    {"name": "Leaves/min", "type": "value", "scale": true},
+                    {"name": "Roots/CPU-h", "type": "value", "position": "right", "scale": true}
+                ],
+                "series": [
+                    {"name": "Leaves/min", "type": "line", "datasetIndex": 0, "yAxisIndex": 0, "showSymbol": false, "encode": {"x": "time", "y": "leaves_per_min"}},
+                    {"name": "Roots/CPU-h", "type": "line", "datasetIndex": 0, "yAxisIndex": 1, "showSymbol": false, "encode": {"x": "time", "y": "weight_per_cpuh"}}
+                ]
+            }
+        }),
+        json!({
+            "id": "parallelism",
+            "title": "Effective Parallelism & Timeout Rate",
+            "kind": "chart",
+            "datasets": ["progress"],
+            "option": {
+                "xAxis": {"type": "time"},
+                "yAxis": [
+                    {"name": "Cores", "type": "value", "scale": true},
+                    {"name": "%", "type": "value", "position": "right", "scale": true}
+                ],
+                "series": [
+                    {"name": "Effective parallelism", "type": "line", "datasetIndex": 0, "yAxisIndex": 0, "showSymbol": false, "encode": {"x": "time", "y": "eff_par"}},
+                    {"name": "Timeout rate", "type": "line", "datasetIndex": 0, "yAxisIndex": 1, "showSymbol": false, "encode": {"x": "time", "y": "timeout_pct"}}
+                ]
+            }
+        }),
+        json!({
+            "id": "latency",
+            "title": "Solve + LRAT-check Latency",
+            "kind": "chart",
+            "datasets": ["progress"],
+            "option": {
+                "xAxis": {"type": "time"},
+                "yAxis": [
+                    {"name": "Seconds", "type": "value", "scale": true}
+                ],
+                "series": [
+                    {"name": "Median p50", "type": "line", "datasetIndex": 0, "yAxisIndex": 0, "showSymbol": false, "encode": {"x": "time", "y": "p50_lat_s"}},
+                    {"name": "Tail p95", "type": "line", "datasetIndex": 0, "yAxisIndex": 0, "showSymbol": false, "encode": {"x": "time", "y": "p95_lat_s"}}
+                ]
+            }
+        }),
+        json!({
+            "id": "proof_cost",
+            "title": "LRAT Proof Size & Conflict Rate",
+            "kind": "chart",
+            "datasets": ["progress"],
+            "option": {
+                "xAxis": {"type": "time"},
+                "yAxis": [
+                    {"name": "KiB/leaf", "type": "value", "scale": true},
+                    {"name": "k conflicts/s", "type": "value", "position": "right", "scale": true}
+                ],
+                "series": [
+                    {"name": "LRAT size", "type": "line", "datasetIndex": 0, "yAxisIndex": 0, "showSymbol": false, "encode": {"x": "time", "y": "lrat_kib_leaf"}},
+                    {"name": "Conflict rate", "type": "line", "datasetIndex": 0, "yAxisIndex": 1, "showSymbol": false, "encode": {"x": "time", "y": "conflicts_kps"}}
+                ]
+            }
+        }),
+    ];
+
+    let mut doc = json!({
+        "protocol_version": 1,
+        "experiment_id": id,
+        "version": 1,
+        "title": format!("OptBench · {run_tag}"),
+        "description": "Deterministic SAT/LRAT benchmark suite telemetry.",
+        "datasets": [
+            {"id": "progress", "mode": "append", "dimensions": progress_dims},
+            {"id": "summary", "mode": "snapshot", "dimensions": summary_dims}
+        ],
+        "widgets": widgets,
+        "layout": [{
+            "title": "Bench metrics",
+            "panels": [
+                {"title": "Outcome", "columns": 4, "widgets": ["solved", "verified_lrat", "leaves_per_min", "weight_per_cpuh"]},
+                {"title": "Configuration & Timing", "columns": 1, "widgets": ["summary_tbl"]},
+                {"title": "Throughput & Parallelism", "columns": 2, "widgets": ["throughput", "parallelism"]},
+                {"title": "Latency & Proof Cost", "columns": 2, "widgets": ["latency", "proof_cost"]}
+            ]
+        }]
+    });
+    if let Some(sess) = a2_session_object(group_id, &format!("Suite · {group_id}")) {
+        doc["session"] = sess;
+    }
+    if let Some(run_obj) = run_metadata_object(meta) {
+        doc["run"] = run_obj;
+    }
+    doc
+}
+
+impl BenchPublisher {
+    pub fn open_from_env(run_tag: &str, group_id: &str, meta: RunMeta) -> Option<Self> {
+        let root = resolve_spool_dir()?;
+        match Self::open(&root, run_tag, group_id, meta) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                errln!("[VISUALIS] bench telemetry disabled: {e}");
+                None
+            }
+        }
+    }
+
+    pub fn open(root: &Path, run_tag: &str, group_id: &str, meta: RunMeta) -> io::Result<Self> {
+        if !root.is_absolute() || !root.is_dir() {
+            return Err(io::Error::other(
+                "VISUALIS_SPOOL must be an existing absolute directory",
+            ));
+        }
+        let exp_id = uuid()?;
+        let dir = root.join(&exp_id);
+        fs::create_dir_all(dir.join("definitions"))?;
+        fs::create_dir_all(dir.join("pending"))?;
+        let def = bench_definition(&exp_id, run_tag, group_id, meta);
+        publish(&dir.join("definitions/00000001.json"), &def)?;
+        register_a2_experiment(&exp_id);
+        Ok(Self { dir, def })
+    }
+
+    pub fn emit(&self, p: &BenchProgress, s: &BenchSummary, status: &str) -> io::Result<()> {
+        let ts = crate::types::utc_iso(true);
+        let progress_row = json!({
+            "time": ts,
+            "solved": p.solved,
+            "verified_lrat": p.verified_lrat,
+            "timeouts": p.timeouts,
+            "total": p.total,
+            "leaves_per_min": p.leaves_per_min,
+            "weight_per_cpuh": p.weight_per_cpuh,
+            "p50_lat_s": p.p50_lat_s,
+            "p95_lat_s": p.p95_lat_s,
+            "lrat_kib_leaf": p.lrat_kib_leaf,
+            "eff_par": p.eff_par,
+            "conflicts_kps": p.conflicts_kps,
+            "timeout_pct": p.timeout_pct,
+        });
+        let summary_row = json!({
+            "run_tag": s.run_tag,
+            "suite": s.suite,
+            "solver": s.solver,
+            "encoding": s.encoding,
+            "pin_mode": s.pin_mode,
+            "lrat_status": s.lrat_status,
+            "solve_cpu_s": s.solve_cpu_s,
+            "trim_cpu_s": s.trim_cpu_s,
+            "check_cpu_s": s.check_cpu_s,
+            "wall_s": s.wall_s,
+        });
+        validate_row(&self.def["datasets"][0], &progress_row)?;
+        validate_row(&self.def["datasets"][1], &summary_row)?;
+        let mid = uuid()?;
+        let doc = json!({
+            "protocol_version": 1,
+            "experiment_id": self.def["experiment_id"],
+            "measurement_id": mid,
+            "definition_version": 1,
+            "observed_at": ts,
+            "status": status,
+            "datasets": {
+                "progress": [progress_row],
+                "summary": [summary_row],
+            },
+        });
+        publish(&self.dir.join("pending").join(format!("{mid}.json")), &doc)
+    }
+
+    #[allow(dead_code)]
+    pub fn experiment_dir(&self) -> &Path {
+        &self.dir
+    }
+}
+
 fn validate_row(dataset: &Value, row: &Value) -> io::Result<()> {
     let dims = dataset["dimensions"].as_array().unwrap();
     if dims.len() != row.as_object().unwrap().len() {
@@ -745,7 +1037,10 @@ mod tests {
         let rp = ReplayPublisher::open(&root, "ss3_f2_r11", 100).unwrap();
         rp.emit(50, 0, 2, 100, 12.34, 150.5, "running").unwrap();
         rp.emit(98, 0, 2, 100, 24.68, 301.0, "completed").unwrap();
-        assert!(rp.experiment_dir().join("definitions/00000001.json").exists());
+        assert!(rp
+            .experiment_dir()
+            .join("definitions/00000001.json")
+            .exists());
         assert_eq!(
             fs::read_dir(rp.experiment_dir().join("pending"))
                 .unwrap()
@@ -753,5 +1048,132 @@ mod tests {
             2
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bench_publisher_emits_valid_v1_spool() {
+        let env_root = resolve_spool_dir();
+        let root = env_root.clone().unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("visualis_bench_{}", uuid().unwrap()))
+        });
+        fs::create_dir_all(&root).unwrap();
+        let meta = RunMeta {
+            budget_s: Some(600.0),
+            cadence_s: Some(5.0),
+        };
+        let bp = BenchPublisher::open(&root, "baseline", "suite_v1", meta).unwrap();
+        let s1 = BenchSummary {
+            run_tag: "baseline".to_string(),
+            suite: "suite_a".to_string(),
+            solver: "kissat-smallproof".to_string(),
+            encoding: "kg3-tight-v1".to_string(),
+            pin_mode: "physical".to_string(),
+            lrat_status: "OK".to_string(),
+            solve_cpu_s: 120.5,
+            trim_cpu_s: 18.25,
+            check_cpu_s: 4.75,
+            wall_s: 10.0,
+        };
+        bp.emit(
+            &BenchProgress {
+                solved: 12,
+                verified_lrat: 12,
+                timeouts: 2,
+                total: 77,
+                leaves_per_min: Some(72.0),
+                weight_per_cpuh: Some(1.23e-4),
+                p50_lat_s: Some(2.345),
+                p95_lat_s: Some(12.345),
+                lrat_kib_leaf: Some(456.7),
+                eff_par: Some(14.35),
+                conflicts_kps: Some(38.92),
+                timeout_pct: Some(14.3),
+            },
+            &s1,
+            "running",
+        )
+        .unwrap();
+        let s2 = BenchSummary {
+            suite: "all".to_string(),
+            solve_cpu_s: 450.25,
+            trim_cpu_s: 60.5,
+            check_cpu_s: 15.25,
+            wall_s: 35.0,
+            ..s1
+        };
+        bp.emit(
+            &BenchProgress {
+                solved: 70,
+                verified_lrat: 69,
+                timeouts: 7,
+                total: 77,
+                leaves_per_min: Some(120.0),
+                weight_per_cpuh: Some(4.56e-3),
+                p50_lat_s: Some(1.5),
+                p95_lat_s: Some(18.75),
+                lrat_kib_leaf: Some(312.4),
+                eff_par: Some(15.03),
+                conflicts_kps: Some(41.15),
+                timeout_pct: Some(9.1),
+            },
+            &s2,
+            "completed",
+        )
+        .unwrap();
+        let def_path = bp.experiment_dir().join("definitions/00000001.json");
+        assert!(def_path.exists());
+        let def: Value = serde_json::from_slice(&fs::read(&def_path).unwrap()).unwrap();
+        assert_eq!(def["title"], "OptBench · baseline");
+        assert_eq!(def["layout"][0]["title"], "Bench metrics");
+        assert_eq!(
+            fs::read_dir(bp.experiment_dir().join("pending"))
+                .unwrap()
+                .count(),
+            2
+        );
+        if env_root.is_none() {
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn publisher_emits_valid_v1_spool() {
+        let Some(root) = resolve_spool_dir() else {
+            return;
+        };
+        fs::create_dir_all(&root).unwrap();
+        let run = root.join(format!(".pub_run_{}", uuid().unwrap()));
+        fs::create_dir_all(&run).unwrap();
+        let meta = RunMeta {
+            budget_s: Some(3600.0),
+            cadence_s: Some(30.0),
+        };
+        let mut s = Stream::open(&run, &root, "demo_pub", meta).unwrap();
+        let p = json!({
+            "ts": "2026-01-01T10:00:00Z",
+            "state": "RUNNING",
+            "controller_mode": "active",
+            "active_solve_tokens": 13,
+            "active_verify_tokens": 3,
+            "max_cpu_slots": 16,
+            "free_disk_gb": 70.0,
+            "free_tmp_gb": 18.0,
+            "lrat_archive_gb": 9.0
+        });
+        let t = json!({
+            "status": "ACTIVE",
+            "total_verified": 10,
+            "pending": 24,
+            "in_flight": 13,
+            "cpu_sec": 3600.0,
+            "certified_closure": {
+                "available": true,
+                "closed_roots": 0,
+                "roots": 5,
+                "closed_weight": 4.9999
+            }
+        });
+        s.emit(&p, "demo_pub", &t).unwrap();
+        let _ = fs::remove_dir_all(&run);
     }
 }
