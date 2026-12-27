@@ -24,7 +24,7 @@ mod features;
 mod fixtures;
 mod horizon;
 mod ml;
-mod mv;
+mod visualis;
 mod offline;
 mod orchestrator;
 mod pin;

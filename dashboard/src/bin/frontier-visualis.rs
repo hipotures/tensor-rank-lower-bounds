@@ -1,4 +1,4 @@
-//! Translate the existing frontier-dash read model into Machina Visualis protocol v1.
+//! Translate the existing frontier-dash read model into Visualis protocol v1.
 //! No second ingestion pipeline, HTTP endpoint, solver hook or campaign writes.
 use anyhow::{Context, Result, ensure};
 use app::{
@@ -31,10 +31,10 @@ struct Args {
     baseline: Option<String>,
     #[arg(long)]
     baseline_target: Option<String>,
-    /// Visualis spool root (accepts VISUALIS_SPOOL or legacy MV_SPOOL).
+    /// Visualis spool root (defaults to VISUALIS_SPOOL).
     #[arg(long)]
     spool: Option<PathBuf>,
-    /// Protocol validator binary (defaults to `visualis` or `visualis-protocol` or `mv-protocol`).
+    /// Protocol validator binary (defaults to `visualis` or `visualis-protocol`).
     #[arg(long)]
     validator: Option<PathBuf>,
     /// Repeat while the read model changes. Zero publishes once.
@@ -365,10 +365,7 @@ fn resolve_spool(cli: Option<&PathBuf>) -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("VISUALIS_SPOOL").filter(|s| !s.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    if let Some(p) = std::env::var_os("MV_SPOOL").filter(|s| !s.is_empty()) {
-        return Ok(PathBuf::from(p));
-    }
-    anyhow::bail!("missing --spool, VISUALIS_SPOOL, or MV_SPOOL");
+    anyhow::bail!("missing --spool or VISUALIS_SPOOL");
 }
 
 fn validator_command(cli: Option<&PathBuf>) -> (PathBuf, Vec<&'static str>) {
@@ -389,7 +386,6 @@ fn validator_command(cli: Option<&PathBuf>) -> (PathBuf, Vec<&'static str>) {
     for (bin, args) in [
         ("visualis", vec!["validate"]),
         ("visualis-protocol", vec![]),
-        ("mv-protocol", vec![]),
     ] {
         if Command::new("which")
             .arg(bin)
@@ -399,7 +395,7 @@ fn validator_command(cli: Option<&PathBuf>) -> (PathBuf, Vec<&'static str>) {
             return (PathBuf::from(bin), args);
         }
     }
-    (PathBuf::from("mv-protocol"), Vec::new())
+    (PathBuf::from("visualis"), vec!["validate"])
 }
 
 fn send(args: &Args, dir: &Path, def: &Value, changes: Vec<Value>, status: &str) -> Result<()> {
@@ -433,7 +429,7 @@ fn send(args: &Args, dir: &Path, def: &Value, changes: Vec<Value>, status: &str)
         cmd.arg(&f.0);
         files.push(f);
     }
-    ensure!(cmd.status()?.success(), "visualis/mv-protocol rejected export");
+    ensure!(cmd.status()?.success(), "visualis protocol validator rejected export");
     if let Some(f) = first {
         f.publish()?;
     }
@@ -468,9 +464,10 @@ async fn main() -> Result<()> {
         .bind(&a.run)
         .fetch_one(&pool)
         .await?;
-    let experiment: String = serde_json::from_slice(&fs::read(
-        Path::new(&path).join(format!(".mv-{}.json", a.target)),
-    )?)?;
+    let id_new = Path::new(&path).join(format!(".visualis-{}.json", a.target));
+    let id_legacy = Path::new(&path).join(format!(".mv-{}.json", a.target));
+    let id_path = if id_new.try_exists()? { id_new } else { id_legacy };
+    let experiment: String = serde_json::from_slice(&fs::read(id_path)?)?;
     ensure!(
         experiment.len() == 32 && experiment.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid experiment"
@@ -517,7 +514,7 @@ async fn main() -> Result<()> {
                 .context("invalid time")?;
             let status = match (st["targets"][&a.target]["status"].as_str(), st["state"].as_str()) {
                 (Some("SAT" | "UNSAT_LRAT"), _) => "completed",
-                (_, Some("COMPLETED")) => "completed",
+                (_, Some("COMPLETED" | "BUDGET_EXPIRED")) => "completed",
                 (_, Some("UNRESOLVED")) => "failed",
                 (Some("ACTIVE"), Some("RUNNING" | "DISK_LOW")) => "running",
                 _ => "interrupted",

@@ -8,7 +8,7 @@
 //! JSON audit report (including missing cube specs ready for `--symbolic` regeneration).
 
 use crate::cnf::{BaseCnfCache, Kg3Templates, KG3_ENCODING};
-use crate::mv::{a2_stop_requested, acknowledge_a2_stop, ReplayPublisher};
+use crate::visualis::{a2_stop_requested, acknowledge_a2_stop, ReplayPublisher};
 use crate::pin::{discover_cpus, pin_current_thread, set_worker_pin_cpu, PinMode};
 use crate::solver::{
     checker_success, monitor_child_rusage, sha256_file, spawn_in_new_session, ToolPaths,

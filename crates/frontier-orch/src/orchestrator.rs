@@ -2425,9 +2425,9 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
             .map_err(|e| format!("Cannot save campaign checkpoint: {e}"))
     };
 
-    let telemetry = crate::mv::Publisher::from_env_with_meta(
+    let telemetry = crate::visualis::Publisher::from_env_with_meta(
         &cfg.run_dir,
-        crate::mv::RunMeta {
+        crate::visualis::RunMeta {
             budget_s: Some(cfg.wall_budget_sec),
             cadence_s: Some(cfg.status_interval),
         },
@@ -2583,7 +2583,7 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
         if GLOBAL_STOP_SIG.load(Ordering::Relaxed) {
             global_stop.store(true, Ordering::SeqCst);
         }
-        if !a2_stopped && crate::mv::a2_stop_requested() {
+        if !a2_stopped && crate::visualis::a2_stop_requested() {
             outln!("[{}] Detected .a2/stop — draining workers for clean checkpoint (exit 75)", utc_now_iso());
             a2_stopped = true;
             global_stop.store(true, Ordering::SeqCst);
@@ -3505,7 +3505,7 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
         controller.total_explore_cpu_sec,
     );
     if a2_stopped {
-        crate::mv::acknowledge_a2_stop();
+        crate::visualis::acknowledge_a2_stop();
         return Ok(75);
     }
     Ok(0)

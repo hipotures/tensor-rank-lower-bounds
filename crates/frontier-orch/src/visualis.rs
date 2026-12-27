@@ -1,9 +1,9 @@
-//! Optional Visualis / Machina Visualis protocol v1 producer.
+//! Optional Visualis protocol v1 producer.
 //! Only checkpoint data leaves the scheduler.
 //!
-//! Aligned with Visualis v1 (`VISUALIS_SPOOL` + legacy `MV_SPOOL`, optional
-//! immutable `session` and `run` metadata) and Agent Angel (`A2_SESSION`,
-//! `A2_RUN_ID` -> `.a2/mv-experiment` registration, `.a2/stop` check).
+//! Aligned with Visualis v1 (`VISUALIS_SPOOL`, optional immutable `session` and
+//! `run` metadata) and Agent Angel (`A2_SESSION`, `A2_RUN_ID` registration,
+//! `.a2/stop` check).
 
 use rand::RngCore;
 use serde_json::{json, Value};
@@ -35,7 +35,7 @@ impl Publisher {
         match Self::start(run.to_owned(), root, meta) {
             Ok(p) => Some(p),
             Err(e) => {
-                errln!("[MV] disabled: {e}");
+                errln!("[VISUALIS] disabled: {e}");
                 None
             }
         }
@@ -44,12 +44,12 @@ impl Publisher {
     fn start(run: PathBuf, root: PathBuf, meta: RunMeta) -> io::Result<Self> {
         if !root.is_absolute() || !root.is_dir() {
             return Err(io::Error::other(
-                "VISUALIS_SPOOL / MV_SPOOL must be an existing absolute directory",
+                "VISUALIS_SPOOL must be an existing absolute directory",
             ));
         }
         let (tx, rx) = crossbeam_channel::bounded::<Value>(4);
         let handle = thread::Builder::new()
-            .name("mv-spool".into())
+            .name("visualis-spool".into())
             .spawn(move || {
                 let mut streams = HashMap::new();
                 for p in rx {
@@ -64,7 +64,7 @@ impl Publisher {
                             streams.get_mut(target).unwrap().emit(&p, target, t)
                         })();
                         if let Err(e) = result {
-                            errln!("[MV] {target}: {e}");
+                            errln!("[VISUALIS] {target}: {e}");
                         }
                     }
                 }
@@ -79,7 +79,7 @@ impl Publisher {
         let mut sample = p.clone();
         sample["ts"] = json!(crate::types::utc_iso(true));
         if let Err(e) = self.tx.as_ref().unwrap().try_send(sample) {
-            errln!("[MV] dropped checkpoint: {e}");
+            errln!("[VISUALIS] dropped checkpoint: {e}");
         }
     }
 }
@@ -87,12 +87,12 @@ impl Publisher {
 pub fn resolve_spool_dir() -> Option<PathBuf> {
     // A test harness must never send synthetic experiments to a live spool.
     let root = if cfg!(test) {
-        std::env::var_os("MV_TEST_SPOOL").map(PathBuf::from)
+        std::env::var_os("VISUALIS_TEST_SPOOL").map(PathBuf::from)
     } else {
         match configured_spool() {
             Ok(root) => root,
             Err(e) => {
-                errln!("[MV] disabled: cannot read source spool configuration: {e}");
+                errln!("[VISUALIS] disabled: cannot read source spool configuration: {e}");
                 return None;
             }
         }
@@ -104,44 +104,25 @@ pub fn resolve_spool_dir() -> Option<PathBuf> {
 }
 
 fn configured_spool() -> io::Result<Option<PathBuf>> {
-    // Prefer modern VISUALIS_SPOOL (set by a2 / visualis), fall back to legacy MV_SPOOL.
     if let Some(spool) = std::env::var_os("VISUALIS_SPOOL") {
-        return Ok(Some(PathBuf::from(spool)));
-    }
-    if let Some(spool) = std::env::var_os("MV_SPOOL") {
         return Ok(Some(PathBuf::from(spool)));
     }
     let Some(home) = std::env::var_os("HOME").filter(|p| !p.is_empty()) else {
         return Ok(None);
     };
-    let home = PathBuf::from(home);
-    for rel in [
-        ".config/visualis/source.env",
-        ".config/machina-visualis/source.env",
-    ] {
-        let path = home.join(rel);
-        match File::open(&path) {
-            Ok(file) => {
-                if let Some(sp) = read_spool(BufReader::new(file))? {
-                    return Ok(Some(sp));
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-        }
+    let path = PathBuf::from(home).join(".config/visualis/source.env");
+    match File::open(&path) {
+        Ok(file) => read_spool(BufReader::new(file)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
-    Ok(None)
 }
 
 fn read_spool(config: impl BufRead) -> io::Result<Option<PathBuf>> {
     let mut spool = None;
     for line in config.lines() {
         let line = line?;
-        let trimmed = line.trim();
-        let val = trimmed
-            .strip_prefix("VISUALIS_SPOOL=")
-            .or_else(|| trimmed.strip_prefix("MV_SPOOL="));
-        if let Some(path) = val {
+        if let Some(path) = line.trim().strip_prefix("VISUALIS_SPOOL=") {
             if spool.is_some() {
                 return Err(io::Error::other("duplicate spool setting"));
             }
@@ -191,8 +172,8 @@ fn run_metadata_object(meta: RunMeta) -> Option<Value> {
     }
 }
 
-/// Register `(A2_RUN_ID, experiment_id)` in `.a2/mv-experiment` when running inside
-/// an Agent Angel session directory so rejection alerts reach the active run.
+/// Register `(A2_RUN_ID, experiment_id)` for Agent Angel rejection alerts.
+/// Note: `agent-angel` (`angel-node/src/runtime/telemetry.rs`) reads `.a2/mv-experiment`.
 pub fn register_a2_experiment(experiment_id: &str) {
     let Ok(run_id) = std::env::var("A2_RUN_ID") else {
         return;
@@ -241,26 +222,23 @@ pub fn acknowledge_a2_stop() {
 
 #[test]
 fn reads_only_spool_from_source_config() {
-    let config = b"# Source settings\nMV_SPOOL=/tmp/test spool\nMV_SOURCE_TOKEN=ignored\n";
+    let config = b"# Source settings\nVISUALIS_SPOOL=/tmp/test spool\nVISUALIS_SOURCE_TOKEN=ignored\n";
     assert_eq!(
         read_spool(&config[..]).unwrap(),
         Some(PathBuf::from("/tmp/test spool"))
     );
-    let modern = b"# Visualis settings\nVISUALIS_SPOOL=/var/spool/visualis\nVISUALIS_SOURCE_TOKEN=secret\n";
+    assert!(read_spool(&b"VISUALIS_SPOOL=/one\nVISUALIS_SPOOL=/two\n"[..]).is_err());
     assert_eq!(
-        read_spool(&modern[..]).unwrap(),
-        Some(PathBuf::from("/var/spool/visualis"))
+        read_spool(&b"VISUALIS_SOURCE_TOKEN=ignored\n"[..]).unwrap(),
+        None
     );
-    assert!(read_spool(&b"MV_SPOOL=/one\nMV_SPOOL=/two\n"[..]).is_err());
-    assert!(read_spool(&b"VISUALIS_SPOOL=/one\nMV_SPOOL=/two\n"[..]).is_err());
-    assert_eq!(read_spool(&b"MV_SOURCE_TOKEN=ignored\n"[..]).unwrap(), None);
 }
 
 impl Drop for Publisher {
     fn drop(&mut self) {
         self.tx.take();
         if self.handle.take().unwrap().join().is_err() {
-            errln!("[MV] writer failed");
+            errln!("[VISUALIS] writer failed");
         }
     }
 }
@@ -427,7 +405,7 @@ struct Stream {
 fn target_measurement_status(campaign: &Value, target: &Value) -> &'static str {
     match (target.as_str(), campaign.as_str()) {
         (Some("SAT" | "UNSAT_LRAT"), _) => "completed",
-        (_, Some("COMPLETED")) => "completed",
+        (_, Some("COMPLETED" | "BUDGET_EXPIRED")) => "completed",
         (_, Some("UNRESOLVED")) => "failed",
         (Some("ACTIVE"), Some("RUNNING" | "DISK_LOW")) => "running",
         _ => "interrupted",
@@ -443,11 +421,17 @@ impl Stream {
         {
             return Err(io::Error::other("invalid target ID"));
         }
-        let identity = run.join(format!(".mv-{target}.json"));
-        if !identity.try_exists()? {
+        let identity = run.join(format!(".visualis-{target}.json"));
+        let legacy_identity = run.join(format!(".mv-{target}.json"));
+        let id_path = if identity.try_exists()? {
+            identity
+        } else if legacy_identity.try_exists()? {
+            legacy_identity
+        } else {
             publish(&identity, &json!(uuid()?))?;
-        }
-        let id: String = serde_json::from_slice(&fs::read(identity)?)?;
+            identity
+        };
+        let id: String = serde_json::from_slice(&fs::read(id_path)?)?;
         if id.len() != 32 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err(io::Error::other("invalid experiment ID"));
         }
@@ -523,7 +507,7 @@ impl ReplayPublisher {
         match Self::open(&root, target, total_records) {
             Ok(p) => Some(p),
             Err(e) => {
-                errln!("[MV] replay telemetry disabled: {e}");
+                errln!("[VISUALIS] replay telemetry disabled: {e}");
                 None
             }
         }
@@ -532,7 +516,7 @@ impl ReplayPublisher {
     pub fn open(root: &Path, target: &str, total_records: usize) -> io::Result<Self> {
         if !root.is_absolute() || !root.is_dir() {
             return Err(io::Error::other(
-                "VISUALIS_SPOOL / MV_SPOOL must be an existing absolute directory",
+                "VISUALIS_SPOOL must be an existing absolute directory",
             ));
         }
         let exp_id = uuid()?;
@@ -686,8 +670,16 @@ mod tests {
             "running"
         );
         assert_eq!(
+            target_measurement_status(&json!("BUDGET_EXPIRED"), &json!("ACTIVE")),
+            "completed"
+        );
+        assert_eq!(
             target_measurement_status(&json!("STOPPED"), &json!("ACTIVE")),
             "interrupted"
+        );
+        assert_eq!(
+            target_measurement_status(&json!("UNRESOLVED"), &json!("ACTIVE")),
+            "failed"
         );
     }
 
@@ -736,7 +728,7 @@ mod tests {
         );
         assert!(docs[2]["datasets"]["progress"][0]["gain"].is_null());
         assert_eq!(docs[2]["status"], "interrupted");
-        if let Some(path) = std::env::var_os("MV_TEST_ARCHIVE") {
+        if let Some(path) = std::env::var_os("VISUALIS_TEST_ARCHIVE") {
             publish(Path::new(&path),&json!({"protocol_version":1,"experiment_id":s.def["experiment_id"],"definitions":[s.def],"measurements":docs})).unwrap();
         }
         let other = Stream::open(&run, &root, "another", RunMeta::default()).unwrap();
@@ -748,7 +740,7 @@ mod tests {
 
     #[test]
     fn replay_publisher_emits_valid_v1_spool() {
-        let root = std::env::temp_dir().join(format!("mv_replay_{}", uuid().unwrap()));
+        let root = std::env::temp_dir().join(format!("visualis_replay_{}", uuid().unwrap()));
         fs::create_dir_all(&root).unwrap();
         let rp = ReplayPublisher::open(&root, "ss3_f2_r11", 100).unwrap();
         rp.emit(50, 0, 2, 100, 12.34, 150.5, "running").unwrap();
