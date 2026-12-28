@@ -8,6 +8,7 @@
 use crate::types::atomic_write_json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
@@ -99,9 +100,19 @@ fn skew_pack(i: usize, j: usize, n: usize) -> usize {
 
 fn struct_dim(s: &str, n: usize) -> Result<usize, String> {
     match s {
-        "g" => Ok(n * n),
-        "u" | "l" | "s" | "w" => Ok(n * (n + 1) / 2),
-        "k" => Ok(n * (n - 1) / 2),
+        "g" => n
+            .checked_mul(n)
+            .ok_or_else(|| format!("Structured dimension overflow for g({n})")),
+        "u" | "l" | "s" | "w" => n
+            .checked_add(1)
+            .and_then(|n1| n.checked_mul(n1))
+            .map(|p| p / 2)
+            .ok_or_else(|| format!("Structured dimension overflow for {s}({n})")),
+        "k" => n
+            .checked_sub(1)
+            .and_then(|nm1| n.checked_mul(nm1))
+            .map(|p| p / 2)
+            .ok_or_else(|| format!("Structured dimension overflow for k({n})")),
         _ => Err(format!("Unknown structure '{s}'")),
     }
 }
@@ -157,9 +168,9 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
         let d_u = struct_dim(a_s, n)?;
         let d_v = struct_dim(b_s, n)?;
         let d_w = if packed_upper {
-            n * (n + 1) / 2
+            struct_dim("s", n)?
         } else {
-            n * n
+            struct_dim("g", n)?
         };
         for i in 0..n {
             for k in 0..n {
@@ -169,7 +180,9 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
                 let c_idx = if packed_upper {
                     sym_pack(i, k, n)
                 } else {
-                    i * n + k
+                    i.checked_mul(n)
+                        .and_then(|v| v.checked_add(k))
+                        .ok_or_else(|| format!("Structured output index overflow for {op}{n}"))?
                 };
                 for j in 0..n {
                     let Some((a_idx, s_a)) = entry_policy(a_s, i, j, n) else {
@@ -178,7 +191,13 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
                     let Some((b_idx, s_b)) = entry_policy(b_s, j, k, n) else {
                         continue;
                     };
-                    *entries.entry((a_idx, b_idx, c_idx)).or_insert(0) += s_a * s_b;
+                    let prod = s_a
+                        .checked_mul(s_b)
+                        .ok_or_else(|| format!("Tensor coefficient overflow for {op}{n}"))?;
+                    let slot = entries.entry((a_idx, b_idx, c_idx)).or_insert(0);
+                    *slot = slot
+                        .checked_add(prod)
+                        .ok_or_else(|| format!("Tensor entry accumulation overflow for {op}{n}"))?;
                 }
             }
         }
@@ -192,7 +211,7 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
     if let Some(s) = t_op_spec(op) {
         let d_u = struct_dim(s, n)?;
         let d_v = d_u;
-        let d_w = n * (n + 1) / 2;
+        let d_w = struct_dim("s", n)?;
         for i in 0..n {
             for k in i..n {
                 let c_idx = sym_pack(i, k, n);
@@ -203,7 +222,13 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
                     let Some((b_idx, s_b)) = entry_policy(s, k, j, n) else {
                         continue;
                     };
-                    *entries.entry((a_idx, b_idx, c_idx)).or_insert(0) += s_a * s_b;
+                    let prod = s_a
+                        .checked_mul(s_b)
+                        .ok_or_else(|| format!("Tensor coefficient overflow for {op}{n}"))?;
+                    let slot = entries.entry((a_idx, b_idx, c_idx)).or_insert(0);
+                    *slot = slot
+                        .checked_add(prod)
+                        .ok_or_else(|| format!("Tensor entry accumulation overflow for {op}{n}"))?;
                 }
             }
         }
@@ -217,7 +242,24 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
     Err(format!("Unknown structured tensor op '{op}'"))
 }
 
-pub fn build_rect_matmul_tensor(n1: usize, n2: usize, n3: usize) -> IntTensor {
+pub fn try_build_rect_matmul_tensor(n1: usize, n2: usize, n3: usize) -> Result<IntTensor, String> {
+    let d0 = n1
+        .checked_mul(n2)
+        .ok_or_else(|| format!("Rect tensor dim overflow: {n1}*{n2}"))?;
+    let d1 = n2
+        .checked_mul(n3)
+        .ok_or_else(|| format!("Rect tensor dim overflow: {n2}*{n3}"))?;
+    let d2 = n1
+        .checked_mul(n3)
+        .ok_or_else(|| format!("Rect tensor dim overflow: {n1}*{n3}"))?;
+    let nnz = d0
+        .checked_mul(n3)
+        .ok_or_else(|| format!("Rect tensor entry count overflow: {n1}*{n2}*{n3}"))?;
+    if nnz > 1_000_000 {
+        return Err(format!(
+            "Rect tensor mm_{n1}_{n2}_{n3} exceeds entry preflight limit ({nnz} > 1000000)"
+        ));
+    }
     let mut entries = BTreeMap::new();
     for i in 0..n1 {
         for j in 0..n2 {
@@ -226,11 +268,16 @@ pub fn build_rect_matmul_tensor(n1: usize, n2: usize, n3: usize) -> IntTensor {
             }
         }
     }
-    IntTensor {
+    Ok(IntTensor {
         name: format!("mm_{n1}_{n2}_{n3}"),
-        dims: [n1 * n2, n2 * n3, n1 * n3],
+        dims: [d0, d1, d2],
         entries,
-    }
+    })
+}
+
+#[allow(dead_code)]
+pub fn build_rect_matmul_tensor(n1: usize, n2: usize, n3: usize) -> IntTensor {
+    try_build_rect_matmul_tensor(n1, n2, n3).expect("Rectangular tensor dimension overflow")
 }
 
 // ---------------------------------------------------------------------------
@@ -817,16 +864,19 @@ pub fn verify_mode_swap_01(tp: &IntTensor, q: u8) -> bool {
     if mat_inv_mod(&m2, q).is_none() {
         return false;
     }
+    let qu = q as u32;
     for a in 0..d0 {
         for b in 0..d1 {
             for c in 0..d2 {
                 let mut lhs = 0u32;
                 for c2 in 0..d2 {
-                    lhs += (m2[c][c2] as u32)
-                        * (tm.entries.get(&(b, a, c2)).copied().unwrap_or(0) as u32);
+                    let prod = ((m2[c][c2] as u32)
+                        * (tm.entries.get(&(b, a, c2)).copied().unwrap_or(0) as u32))
+                        % qu;
+                    lhs = (lhs + prod) % qu;
                 }
                 let want = tm.entries.get(&(a, b, c)).copied().unwrap_or(0) as u32;
-                if (lhs % (q as u32)) != want {
+                if lhs != want {
                     return false;
                 }
             }
@@ -1434,11 +1484,23 @@ fn apply_mat_vec(m: &[Vec<u8>], v: &[u8], q: u8) -> Vec<u8> {
     for i in 0..d {
         let mut s = 0u32;
         for j in 0..d {
-            s += (m[i][j] as u32) * (v[j] as u32);
+            let prod = ((m[i][j] as u32) * (v[j] as u32)) % qu;
+            s = (s + prod) % qu;
         }
-        out[i] = (s % qu) as u8;
+        out[i] = s as u8;
     }
     out
+}
+
+/// Checked projective space cardinality `(q^d - 1) / (q - 1)`.
+/// Returns `None` on overflow so callers safely skip exhaustive enumeration.
+pub fn proj_count_checked(q: u8, d: usize) -> Option<u128> {
+    if q < 2 {
+        return None;
+    }
+    let exp = u32::try_from(d).ok()?;
+    let pow = (q as u128).checked_pow(exp)?;
+    pow.checked_sub(1)?.checked_div((q - 1) as u128)
 }
 
 pub fn proj_norm_vec(v: &[u8], q: u8) -> Vec<u8> {
@@ -1596,8 +1658,7 @@ pub fn build_orbit_branch_specs_from_gens(
     };
 
     let b_vecs = if !split_set.is_empty() {
-        let n_proj_b = ((q as u128).pow(d_b as u32) - 1) / ((q as u128) - 1);
-        if n_proj_b <= 512 {
+        if proj_count_checked(q, d_b).is_some_and(|n_proj_b| n_proj_b <= 512) {
             Some(enum_proj_vecs(d_b, q))
         } else {
             None
@@ -1742,6 +1803,100 @@ pub struct TargetContext {
     pub orig_op: Option<String>,
     pub orig_n: Option<Value>,
     pub default_assume_minimal: bool,
+    /// Authoritative minimality suffix extracted from `target_id` (`_m0` => `Some(false)`,
+    /// `_m1` => `Some(true)`, suffixless legacy target => `None`).
+    pub explicit_assume_minimal: Option<bool>,
+}
+
+/// Parse an explicit trailing `_m0` / `_m1` minimality suffix from a target ID.
+pub fn explicit_target_minimality(target_id: &str) -> Option<bool> {
+    if target_id.ends_with("_m0") {
+        Some(false)
+    } else if target_id.ends_with("_m1") {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Resolve the authoritative `assume_minimal` obligation for `ctx`, treating any explicit
+/// `_m0` / `_m1` suffix as authoritative and `expected` strictly as an assertion.
+///
+/// For suffixless legacy targets (`ctx.explicit_assume_minimal == None`), strict verification
+/// MUST pass an explicit `expected: Some(bool)` — silent defaulting is forbidden (Audit C1).
+/// Returns `(effective_assume_minimal, source_tag)`.
+pub fn resolve_obligation_minimality(
+    ctx: &TargetContext,
+    expected: Option<bool>,
+) -> Result<(bool, &'static str), String> {
+    match ctx.explicit_assume_minimal {
+        Some(explicit_am) => {
+            if let Some(exp) = expected {
+                if exp != explicit_am {
+                    return Err(format!(
+                        "Minimality override rejected: target '{}' has authoritative explicit suffix _m{}, \
+                         which conflicts with expected assume_minimal={}",
+                        ctx.target_id,
+                        u8::from(explicit_am),
+                        exp
+                    ));
+                }
+            }
+            let src = if explicit_am {
+                "explicit_suffix_m1"
+            } else {
+                "explicit_suffix_m0"
+            };
+            Ok((explicit_am, src))
+        }
+        None => match expected {
+            Some(exp) => Ok((exp, "legacy_explicit_bound")),
+            None => Err(format!(
+                "Suffixless legacy target '{}' requires explicit --assume-minimal (0 or 1); silent default is forbidden",
+                ctx.target_id
+            )),
+        },
+    }
+}
+
+/// Deterministic SHA-256 digest binding the exact reconstructed concise core tensor
+/// (`q`, `peel_cost`, `core_dims`, `mode_perm`, and canonical mod-`q` entries).
+pub fn core_tensor_sha256(ctx: &TargetContext) -> String {
+    let tm = ctx.tc.mod_q(ctx.q);
+    let mut h = Sha256::new();
+    h.update(b"frontier-core-v1\n");
+    h.update(ctx.q.to_le_bytes());
+    h.update((ctx.peel_cost as u64).to_le_bytes());
+    for d in tm.dims {
+        h.update((d as u64).to_le_bytes());
+    }
+    for p in ctx.mode_perm {
+        h.update((p as u64).to_le_bytes());
+    }
+    h.update((tm.entries.len() as u64).to_le_bytes());
+    for (&(a, b, c), &v) in &tm.entries {
+        h.update((a as u64).to_le_bytes());
+        h.update((b as u64).to_le_bytes());
+        h.update((c as u64).to_le_bytes());
+        h.update(v.to_le_bytes());
+    }
+    let dig = h.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in dig {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{:02x}", b);
+    }
+    hex
+}
+
+/// Return true iff two freshly reconstructed `TargetContext`s share the exact same
+/// finite field `q`, `peel_cost`, core dimensions, mode permutation, and mod-`q` tensor entries.
+pub fn same_reconstructed_core(a: &TargetContext, b: &TargetContext) -> bool {
+    a.q == b.q
+        && a.peel_cost == b.peel_cost
+        && a.mode_perm == b.mode_perm
+        && a.tc.dims == b.tc.dims
+        && a.tc.mod_q(a.q).entries == b.tc.mod_q(b.q).entries
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1949,9 +2104,9 @@ fn build_generic_branch_specs(
     let q = parsed.q as u8;
     let tp = permute_tensor(tc, mp);
     let [d_a, d_b, d_c] = tp.dims;
-    let n_proj_a = ((q as u128).pow(d_a as u32) - 1) / ((q as u128) - 1);
-    let n_proj_b = ((q as u128).pow(d_b as u32) - 1) / ((q as u128) - 1);
-    if n_proj_a > 1024 {
+    let n_proj_a_ok = proj_count_checked(q, d_a).is_some_and(|n| n <= 1024);
+    let n_proj_b_ok = proj_count_checked(q, d_b).is_some_and(|n| n <= 512);
+    if !n_proj_a_ok {
         return (
             vec![BranchSpec {
                 a_orbit_idx: None,
@@ -1980,11 +2135,11 @@ fn build_generic_branch_specs(
         (ParsedTargetKind::Structured { op, n }, None, Some(l)) if *n <= 5 => {
             build_verified_aut_generators(op, *n, q, tc, l, mp)
         }
-        _ if d_a + d_b + d_c <= 24 => discover_small_tensor_auts(&tp, q),
+        _ if d_a.saturating_add(d_b).saturating_add(d_c) <= 24 => discover_small_tensor_auts(&tp, q),
         _ => Vec::new(),
     };
     let orbits_a = compute_mode_a_orbits(d_a, q, &gens);
-    let split_b: Vec<usize> = if orbits_a.len() <= 8 && n_proj_b <= 512 {
+    let split_b: Vec<usize> = if orbits_a.len() <= 8 && n_proj_b_ok {
         (0..orbits_a.len().min(4)).collect()
     } else {
         Vec::new()
@@ -2005,6 +2160,8 @@ pub fn load_or_build_target_context(
         let c: CachedTargetSpec = serde_json::from_str(&raw)
             .map_err(|e| format!("Failed parsing {}: {e}", cache_file.display()))?;
         let tc = IntTensor::from_entries_list(c.tc_name, c.tc_dims, &c.tc_entries_list);
+        let explicit_assume_minimal = explicit_target_minimality(&c.target_id);
+        let default_assume_minimal = explicit_assume_minimal.unwrap_or(c.default_assume_minimal);
         return Ok(TargetContext {
             target_id: c.target_id,
             q: c.q,
@@ -2018,7 +2175,8 @@ pub fn load_or_build_target_context(
             lifts: c.lifts,
             orig_op: c.orig_op,
             orig_n: c.orig_n,
-            default_assume_minimal: c.default_assume_minimal,
+            default_assume_minimal,
+            explicit_assume_minimal,
         });
     }
 
@@ -2074,6 +2232,7 @@ pub fn build_target_context_fresh(target_id: &str) -> Result<TargetContext, Stri
             orig_op: Some("ss".to_string()),
             orig_n: Some(json!(2)),
             default_assume_minimal: false,
+            explicit_assume_minimal: None,
         });
     }
 
@@ -2098,6 +2257,7 @@ pub fn build_target_context_fresh(target_id: &str) -> Result<TargetContext, Stri
             orig_op: Some("ss".to_string()),
             orig_n: Some(json!(3)),
             default_assume_minimal: true,
+            explicit_assume_minimal: None,
         });
     }
 
@@ -2122,6 +2282,7 @@ pub fn build_target_context_fresh(target_id: &str) -> Result<TargetContext, Stri
             orig_op: Some("kg".to_string()),
             orig_n: Some(json!(3)),
             default_assume_minimal: true,
+            explicit_assume_minimal: None,
         });
     }
 
@@ -2146,6 +2307,7 @@ pub fn build_target_context_fresh(target_id: &str) -> Result<TargetContext, Stri
             orig_op: Some("kt".to_string()),
             orig_n: Some(json!(4)),
             default_assume_minimal: true,
+            explicit_assume_minimal: None,
         });
     }
 
@@ -2158,7 +2320,7 @@ pub fn build_target_context_fresh(target_id: &str) -> Result<TargetContext, Stri
             Some(json!(*n)),
         ),
         ParsedTargetKind::Rect { dims } => (
-            build_rect_matmul_tensor(dims[0], dims[1], dims[2]),
+            try_build_rect_matmul_tensor(dims[0], dims[1], dims[2])?,
             Some("rect".to_string()),
             Some(json!([dims[0], dims[1], dims[2]])),
         ),
@@ -2178,13 +2340,17 @@ pub fn build_target_context_fresh(target_id: &str) -> Result<TargetContext, Stri
     //   Never silently infer m1 from unverified historical state files!
     let max_dim = tc.dims[0].max(tc.dims[1]).max(tc.dims[2]);
     let default_assume_minimal = parsed.am.unwrap_or(parsed.rank <= max_dim);
+    let implied_full_lb_if_unsat = peel_cost
+        .checked_add(parsed.rank)
+        .and_then(|v| v.checked_add(1))
+        .ok_or_else(|| format!("Rank lower-bound arithmetic overflow for '{target_id}'"))?;
 
     Ok(TargetContext {
         target_id: target_id.to_string(),
         q: parsed.q,
         core_rank: parsed.rank,
         peel_cost,
-        implied_full_lb_if_unsat: peel_cost + parsed.rank + 1,
+        implied_full_lb_if_unsat,
         tc,
         mode_perm: mp,
         branch_specs: specs,
@@ -2193,6 +2359,7 @@ pub fn build_target_context_fresh(target_id: &str) -> Result<TargetContext, Stri
         orig_op,
         orig_n,
         default_assume_minimal,
+        explicit_assume_minimal: parsed.am,
     })
 }
 

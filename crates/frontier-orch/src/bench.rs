@@ -6,7 +6,7 @@ use crate::cnf::{
 use crate::pin::{discover_cpus, pin_current_thread, set_worker_pin_cpu, PinMode};
 use crate::solver::{
     generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored,
-    verify_and_compress_lrat_opts, verify_sat_via_python, SolveStatus, ToolPaths,
+    verify_and_compress_lrat_opts, verify_sat_model_rust, SolveStatus, ToolPaths,
 };
 use crate::types::{
     atomic_write_json, utc_now_iso, ArmConfig, CampaignState, LeafSpec, RecubeTreeEdge, SolverKind,
@@ -1565,7 +1565,7 @@ fn eval_bench_suite_leaf(
         }
         SolveStatus::Sat => {
             if let Some(ref model_text) = raw.model_text {
-                match verify_sat_via_python(
+                match verify_sat_model_rust(
                     tools,
                     &leaf.target_id,
                     leaf.branch_id,

@@ -10,13 +10,26 @@ use std::collections::{HashMap, HashSet};
 pub const MAX_ENUM_PROFILES: usize = 20_000;
 pub const MAX_ENUM_CLAUSES: usize = 100_000;
 pub const MAX_DIRECTIONS: usize = 63;
+/// Maximum supported mode width for u64 bit-packed F2 contraction encoders.
+/// Widths > 63 would alias bit positions modulo 64 on release builds and are strictly rejected.
+pub const MAX_F2_CONTRACTION_WIDTH: usize = 63;
+
+fn validate_f2_dims(dims: [usize; 3]) -> Result<(), String> {
+    if dims.iter().any(|&d| d == 0 || d > MAX_F2_CONTRACTION_WIDTH) {
+        return Err(format!(
+            "Unsupported F2 contraction dimensions {:?}: all three modes must be in 1..={} (u64 bit-packing rejects width > 63 to prevent shift aliasing)",
+            dims, MAX_F2_CONTRACTION_WIDTH
+        ));
+    }
+    Ok(())
+}
 
 // ---------------------------------------------------------------------------
-// F_2 Helpers (bit-packed up to 64 dims)
+// F_2 Helpers (bit-packed strictly up to 63 dims)
 // ---------------------------------------------------------------------------
 
 fn f2_directions(dimension: usize) -> Vec<u64> {
-    assert!(dimension <= 63);
+    assert!(dimension >= 1 && dimension <= MAX_F2_CONTRACTION_WIDTH);
     if dimension <= 6 {
         return (1u64..(1u64 << dimension)).collect();
     }
@@ -39,6 +52,7 @@ fn f2_directions(dimension: usize) -> Vec<u64> {
 }
 
 fn f2_rref(rows: &[u64], width: usize) -> (Vec<u64>, Vec<usize>) {
+    assert!(width <= MAX_F2_CONTRACTION_WIDTH);
     let mut mat = rows.to_vec();
     let mut pivots = Vec::new();
     for j in 0..width {
@@ -59,6 +73,7 @@ fn f2_rref(rows: &[u64], width: usize) -> (Vec<u64>, Vec<usize>) {
 }
 
 fn f2_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
+    assert!(width <= MAX_F2_CONTRACTION_WIDTH);
     let (reduced, pivots) = f2_rref(rows, width);
     let piv_set: HashSet<usize> = pivots.iter().copied().collect();
     let mut basis = Vec::new();
@@ -78,6 +93,7 @@ fn f2_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
 }
 
 fn f2_min_weight_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
+    assert!(width <= MAX_F2_CONTRACTION_WIDTH);
     if width > 12 {
         return f2_nullspace(rows, width);
     }
@@ -106,23 +122,28 @@ fn f2_min_weight_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
     basis
 }
 
-fn parity(cnf: &mut CnfBuilder, literals: &[i32], false_lit: i32) -> i32 {
+fn parity(cnf: &mut CnfBuilder, literals: &[i32], false_lit: i32) -> Result<i32, String> {
     if literals.is_empty() {
-        return false_lit;
+        return Ok(false_lit);
     }
     let mut x = literals[0];
     for &y in &literals[1..] {
-        let z = cnf.new_var();
+        let z = cnf.try_new_var()?;
         cnf.add(vec![-x, -y, -z]);
         cnf.add(vec![x, y, -z]);
         cnf.add(vec![x, -y, z]);
         cnf.add(vec![-x, y, z]);
         x = z;
     }
-    x
+    Ok(x)
 }
 
-fn thresholds(cnf: &mut CnfBuilder, literals: &[i32], limit: usize, true_lit: i32) -> Vec<i32> {
+fn thresholds(
+    cnf: &mut CnfBuilder,
+    literals: &[i32],
+    limit: usize,
+    true_lit: i32,
+) -> Result<Vec<i32>, String> {
     let mut prev = vec![-true_lit; limit + 1];
     prev[0] = true_lit;
     for (idx, &x) in literals.iter().enumerate() {
@@ -133,7 +154,7 @@ fn thresholds(cnf: &mut CnfBuilder, literals: &[i32], limit: usize, true_lit: i3
         for k in 1..=hi {
             let a = prev[k];
             let b = prev[k - 1];
-            let y = cnf.new_var();
+            let y = cnf.try_new_var()?;
             cnf.add(vec![-a, y]);
             cnf.add(vec![-x, -b, y]);
             cnf.add(vec![-y, a, x]);
@@ -142,7 +163,7 @@ fn thresholds(cnf: &mut CnfBuilder, literals: &[i32], limit: usize, true_lit: i3
         }
         prev = curr;
     }
-    prev
+    Ok(prev)
 }
 
 fn f2_vars(enc: &EncodedInstance) -> Result<(&[Vec<i32>], &[Vec<i32>], &[Vec<i32>]), String> {
@@ -176,8 +197,9 @@ pub fn extra_clauses_f2_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
-    let true_lit = cnf.new_var();
+    let true_lit = cnf.try_new_var()?;
     cnf.add(vec![true_lit]);
     for u in f2_directions(da) {
         let mut rows = vec![0u64; db];
@@ -197,16 +219,15 @@ pub fn extra_clauses_f2_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             cnf.add(vec![-true_lit]);
             break;
         }
-        let active: Vec<i32> = (0..rank)
-            .map(|i| {
-                let lits: Vec<i32> = (0..da)
-                    .filter(|&a| ((u >> a) & 1) != 0)
-                    .map(|a| a_vars[a][i])
-                    .collect();
-                parity(&mut cnf, &lits, -true_lit)
-            })
-            .collect();
-        let counts = thresholds(&mut cnf, &active, rho + 1, true_lit);
+        let mut active = Vec::with_capacity(rank);
+        for i in 0..rank {
+            let lits: Vec<i32> = (0..da)
+                .filter(|&a| ((u >> a) & 1) != 0)
+                .map(|a| a_vars[a][i])
+                .collect();
+            active.push(parity(&mut cnf, &lits, -true_lit)?);
+        }
+        let counts = thresholds(&mut cnf, &active, rho + 1, true_lit)?;
         cnf.add(vec![counts[rho]]);
         let higher = counts[rho + 1];
         for (factors, checks) in [(b_vars, f2_nullspace(&cols, db)), (c_vars, f2_nullspace(&rows, dc))] {
@@ -216,7 +237,7 @@ pub fn extra_clauses_f2_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
                         .filter(|&j| ((mask >> j) & 1) != 0)
                         .map(|j| factors[j][i])
                         .collect();
-                    let p = parity(&mut cnf, &lits, -true_lit);
+                    let p = parity(&mut cnf, &lits, -true_lit)?;
                     cnf.add(vec![higher, -z, -p]);
                 }
             }
@@ -271,6 +292,7 @@ pub fn extra_clauses_f2_auto(
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     if !(1..=4).contains(&da) || !(1..=32).contains(&rank) {
         return extra_clauses_f2_v1(enc, tensor);
     }
@@ -329,7 +351,7 @@ pub fn extra_clauses_f2_auto(
     }
 
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
-    let one = cnf.new_var();
+    let one = cnf.try_new_var()?;
     cnf.add(vec![one]);
     let mut selectors = Vec::new();
     let mut parity_cache: HashMap<(u8, usize, u64), i32> = HashMap::new();
@@ -361,7 +383,7 @@ pub fn extra_clauses_f2_auto(
             {
                 continue;
             }
-            let sel = cnf.new_var();
+            let sel = cnf.try_new_var()?;
             selectors.push(sel);
             for a in 0..da {
                 for (i, &v) in profile.iter().enumerate() {
@@ -384,7 +406,7 @@ pub fn extra_clauses_f2_auto(
                                     .filter(|&j| ((mask >> j) & 1) != 0)
                                     .map(|j| factors[j][i])
                                     .collect();
-                                let l = parity(&mut cnf, &lits, -one);
+                                let l = parity(&mut cnf, &lits, -one)?;
                                 parity_cache.insert(key, l);
                                 l
                             };
@@ -414,18 +436,19 @@ fn get_parity_cached(
     factors: &[Vec<i32>],
     col: usize,
     mask: u64,
-) -> i32 {
+) -> Result<i32, String> {
+    assert!(factors.len() <= MAX_F2_CONTRACTION_WIDTH);
     let key = (axis, col, mask);
     if let Some(&lit) = cache.get(&key) {
-        return lit;
+        return Ok(lit);
     }
     let lits: Vec<i32> = (0..factors.len())
         .filter(|&j| ((mask >> j) & 1) != 0)
         .map(|j| factors[j][col])
         .collect();
-    let lit = parity(cnf, &lits, -true_lit);
+    let lit = parity(cnf, &lits, -true_lit)?;
     cache.insert(key, lit);
-    lit
+    Ok(lit)
 }
 
 pub fn extra_clauses_f2_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
@@ -439,8 +462,9 @@ pub fn extra_clauses_f2_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
-    let true_lit = cnf.new_var();
+    let true_lit = cnf.try_new_var()?;
     cnf.add(vec![true_lit]);
     let mut parity_cache = HashMap::new();
 
@@ -461,11 +485,20 @@ pub fn extra_clauses_f2_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             cnf.add(vec![-true_lit]);
             break;
         }
-        let active: Vec<i32> = (0..rank)
-            .map(|i| get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 0, a_vars, i, u))
-            .collect();
+        let mut active = Vec::with_capacity(rank);
+        for i in 0..rank {
+            active.push(get_parity_cached(
+                &mut cnf,
+                &mut parity_cache,
+                true_lit,
+                0,
+                a_vars,
+                i,
+                u,
+            )?);
+        }
         let limit = (rank + 1).min(rho + 2);
-        let counts = thresholds(&mut cnf, &active, limit, true_lit);
+        let counts = thresholds(&mut cnf, &active, limit, true_lit)?;
         cnf.add(vec![counts[rho]]);
         let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
         let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
@@ -474,14 +507,16 @@ pub fn extra_clauses_f2_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
         let mut b_terms = Vec::with_capacity(rank * b_checks.len());
         for (i, &z) in active.iter().enumerate() {
             for &mask in &b_checks {
-                let p = get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 1, b_vars, i, mask);
+                let p =
+                    get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 1, b_vars, i, mask)?;
                 b_terms.push((z, p));
             }
         }
         let mut c_terms = Vec::with_capacity(rank * c_checks.len());
         for (i, &z) in active.iter().enumerate() {
             for &mask in &c_checks {
-                let p = get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 2, c_vars, i, mask);
+                let p =
+                    get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 2, c_vars, i, mask)?;
                 c_terms.push((z, p));
             }
         }
@@ -492,7 +527,7 @@ pub fn extra_clauses_f2_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             cnf.add(vec![higher1, -z, -p]);
         }
         if rho + 1 <= rank && !b_checks.is_empty() && !c_checks.is_empty() {
-            let dich = cnf.new_var();
+            let dich = cnf.try_new_var()?;
             for &(z, p) in &b_terms {
                 cnf.add(vec![higher2, dich, -z, -p]);
             }
@@ -504,10 +539,21 @@ pub fn extra_clauses_f2_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     Ok(cnf)
 }
 
-fn add_f2_rank_le1(cnf: &mut CnfBuilder, active: &[i32], checks_lits: &[Vec<i32>], le1_lit: i32) {
+fn add_f2_rank_le1(
+    cnf: &mut CnfBuilder,
+    active: &[i32],
+    checks_lits: &[Vec<i32>],
+    le1_lit: i32,
+) -> Result<(), String> {
     let q = checks_lits[0].len();
-    let v: Vec<i32> = (0..q).map(|_| cnf.new_var()).collect();
-    let f: Vec<i32> = (0..active.len()).map(|_| cnf.new_var()).collect();
+    let mut v = Vec::with_capacity(q);
+    for _ in 0..q {
+        v.push(cnf.try_new_var()?);
+    }
+    let mut f = Vec::with_capacity(active.len());
+    for _ in 0..active.len() {
+        f.push(cnf.try_new_var()?);
+    }
     for (m, &z_m) in active.iter().enumerate() {
         let row = &checks_lits[m];
         let f_m = f[m];
@@ -519,6 +565,7 @@ fn add_f2_rank_le1(cnf: &mut CnfBuilder, active: &[i32], checks_lits: &[Vec<i32>
             cnf.add(vec![-le1_lit, -z_m, -f_m, -v_j, p]);
         }
     }
+    Ok(())
 }
 
 pub fn extra_clauses_f2_v3(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
@@ -532,8 +579,9 @@ pub fn extra_clauses_f2_v3(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
-    let true_lit = cnf.new_var();
+    let true_lit = cnf.try_new_var()?;
     cnf.add(vec![true_lit]);
     let mut parity_cache = HashMap::new();
 
@@ -554,45 +602,64 @@ pub fn extra_clauses_f2_v3(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             cnf.add(vec![-true_lit]);
             break;
         }
-        let active: Vec<i32> = (0..rank)
-            .map(|i| get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 0, a_vars, i, u))
-            .collect();
+        let mut active = Vec::with_capacity(rank);
+        for i in 0..rank {
+            active.push(get_parity_cached(
+                &mut cnf,
+                &mut parity_cache,
+                true_lit,
+                0,
+                a_vars,
+                i,
+                u,
+            )?);
+        }
         let limit = (rank + 1).min(rho + 3);
-        let counts = thresholds(&mut cnf, &active, limit, true_lit);
+        let counts = thresholds(&mut cnf, &active, limit, true_lit)?;
         cnf.add(vec![counts[rho]]);
         let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
         let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
         let higher3 = if rho + 3 <= limit { counts[rho + 3] } else { -true_lit };
         let b_checks = f2_min_weight_nullspace(&cols, db);
         let c_checks = f2_min_weight_nullspace(&rows, dc);
-        let b_rows: Vec<Vec<i32>> = if !b_checks.is_empty() {
-            (0..rank)
-                .map(|i| {
-                    b_checks
-                        .iter()
-                        .map(|&mask| {
-                            get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 1, b_vars, i, mask)
-                        })
-                        .collect()
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let c_rows: Vec<Vec<i32>> = if !c_checks.is_empty() {
-            (0..rank)
-                .map(|i| {
-                    c_checks
-                        .iter()
-                        .map(|&mask| {
-                            get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 2, c_vars, i, mask)
-                        })
-                        .collect()
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let mut b_rows: Vec<Vec<i32>> = Vec::new();
+        if !b_checks.is_empty() {
+            b_rows.reserve(rank);
+            for i in 0..rank {
+                let mut row = Vec::with_capacity(b_checks.len());
+                for &mask in &b_checks {
+                    row.push(get_parity_cached(
+                        &mut cnf,
+                        &mut parity_cache,
+                        true_lit,
+                        1,
+                        b_vars,
+                        i,
+                        mask,
+                    )?);
+                }
+                b_rows.push(row);
+            }
+        }
+        let mut c_rows: Vec<Vec<i32>> = Vec::new();
+        if !c_checks.is_empty() {
+            c_rows.reserve(rank);
+            for i in 0..rank {
+                let mut row = Vec::with_capacity(c_checks.len());
+                for &mask in &c_checks {
+                    row.push(get_parity_cached(
+                        &mut cnf,
+                        &mut parity_cache,
+                        true_lit,
+                        2,
+                        c_vars,
+                        i,
+                        mask,
+                    )?);
+                }
+                c_rows.push(row);
+            }
+        }
 
         for (i, &z) in active.iter().enumerate() {
             if !b_rows.is_empty() {
@@ -611,8 +678,8 @@ pub fn extra_clauses_f2_v3(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             let mut eb_nz = None;
             let mut ec_nz = None;
             if !b_checks.is_empty() && !c_checks.is_empty() {
-                let eb = cnf.new_var();
-                let ec = cnf.new_var();
+                let eb = cnf.try_new_var()?;
+                let ec = cnf.try_new_var()?;
                 for (i, &z) in active.iter().enumerate() {
                     for &p in &b_rows[i] {
                         cnf.add(vec![-z, -p, eb]);
@@ -629,14 +696,14 @@ pub fn extra_clauses_f2_v3(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             let mut eb_le1 = None;
             let mut ec_le1 = None;
             if b_checks.len() >= 2 {
-                let le1 = cnf.new_var();
-                add_f2_rank_le1(&mut cnf, &active, &b_rows, le1);
+                let le1 = cnf.try_new_var()?;
+                add_f2_rank_le1(&mut cnf, &active, &b_rows, le1)?;
                 cnf.add(vec![higher2, le1]);
                 eb_le1 = Some(le1);
             }
             if c_checks.len() >= 2 {
-                let le1 = cnf.new_var();
-                add_f2_rank_le1(&mut cnf, &active, &c_rows, le1);
+                let le1 = cnf.try_new_var()?;
+                add_f2_rank_le1(&mut cnf, &active, &c_rows, le1)?;
                 cnf.add(vec![higher2, le1]);
                 ec_le1 = Some(le1);
             }
@@ -664,7 +731,7 @@ fn add_f2_rank_le2(
     var_vecs: &[Vec<i32>],
     basis_masks: &[u64],
     le2_lit: i32,
-) {
+) -> Result<(), String> {
     assert_eq!(basis_masks.len(), 3);
     let mut sel_vars = Vec::with_capacity(7);
     for w in 1u8..8 {
@@ -674,10 +741,10 @@ fn add_f2_rank_le2(
                 comb_mask ^= basis_masks[j];
             }
         }
-        let sel_w = cnf.new_var();
+        let sel_w = cnf.try_new_var()?;
         sel_vars.push(sel_w);
         for (m, &z_m) in active.iter().enumerate() {
-            let p = get_parity_cached(cnf, cache, true_lit, axis, var_vecs, m, comb_mask);
+            let p = get_parity_cached(cnf, cache, true_lit, axis, var_vecs, m, comb_mask)?;
             if p == true_lit {
                 cnf.add(vec![-sel_w, -z_m]);
             } else if p == -true_lit {
@@ -691,6 +758,7 @@ fn add_f2_rank_le2(
     cl.push(-le2_lit);
     cl.extend(sel_vars);
     cnf.add(cl);
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -711,12 +779,13 @@ fn emit_f2_direction_v4(
     d2: usize,
     rows: &[u64],
     rho: usize,
-) {
-    let active: Vec<i32> = (0..rank)
-        .map(|i| get_parity_cached(cnf, cache, true_lit, m_axis, m_vars, i, u))
-        .collect();
+) -> Result<(), String> {
+    let mut active = Vec::with_capacity(rank);
+    for i in 0..rank {
+        active.push(get_parity_cached(cnf, cache, true_lit, m_axis, m_vars, i, u)?);
+    }
     let limit = (rank + 1).min(rho + 4);
-    let counts = thresholds(cnf, &active, limit, true_lit);
+    let counts = thresholds(cnf, &active, limit, true_lit)?;
     cnf.add(vec![counts[rho]]);
     let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
     let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
@@ -725,34 +794,32 @@ fn emit_f2_direction_v4(
 
     let s1_checks = f2_min_weight_nullspace(cols, d1);
     let s2_checks = f2_min_weight_nullspace(rows, d2);
-    let s1_rows: Vec<Vec<i32>> = if !s1_checks.is_empty() {
-        (0..rank)
-            .map(|i| {
-                s1_checks
-                    .iter()
-                    .map(|&mask| {
-                        get_parity_cached(cnf, cache, true_lit, s1_axis, s1_vars, i, mask)
-                    })
-                    .collect()
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let s2_rows: Vec<Vec<i32>> = if !s2_checks.is_empty() {
-        (0..rank)
-            .map(|i| {
-                s2_checks
-                    .iter()
-                    .map(|&mask| {
-                        get_parity_cached(cnf, cache, true_lit, s2_axis, s2_vars, i, mask)
-                    })
-                    .collect()
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let mut s1_rows: Vec<Vec<i32>> = Vec::new();
+    if !s1_checks.is_empty() {
+        s1_rows.reserve(rank);
+        for i in 0..rank {
+            let mut row = Vec::with_capacity(s1_checks.len());
+            for &mask in &s1_checks {
+                row.push(get_parity_cached(
+                    cnf, cache, true_lit, s1_axis, s1_vars, i, mask,
+                )?);
+            }
+            s1_rows.push(row);
+        }
+    }
+    let mut s2_rows: Vec<Vec<i32>> = Vec::new();
+    if !s2_checks.is_empty() {
+        s2_rows.reserve(rank);
+        for i in 0..rank {
+            let mut row = Vec::with_capacity(s2_checks.len());
+            for &mask in &s2_checks {
+                row.push(get_parity_cached(
+                    cnf, cache, true_lit, s2_axis, s2_vars, i, mask,
+                )?);
+            }
+            s2_rows.push(row);
+        }
+    }
 
     for (i, &z) in active.iter().enumerate() {
         if !s1_rows.is_empty() {
@@ -771,8 +838,8 @@ fn emit_f2_direction_v4(
         let mut e1_nz = None;
         let mut e2_nz = None;
         if !s1_checks.is_empty() && !s2_checks.is_empty() {
-            let e1 = cnf.new_var();
-            let e2 = cnf.new_var();
+            let e1 = cnf.try_new_var()?;
+            let e2 = cnf.try_new_var()?;
             for (i, &z) in active.iter().enumerate() {
                 for &p in &s1_rows[i] {
                     cnf.add(vec![-z, -p, e1]);
@@ -789,14 +856,14 @@ fn emit_f2_direction_v4(
         let mut e1_le1 = None;
         let mut e2_le1 = None;
         if s1_checks.len() >= 2 {
-            let le1 = cnf.new_var();
-            add_f2_rank_le1(cnf, &active, &s1_rows, le1);
+            let le1 = cnf.try_new_var()?;
+            add_f2_rank_le1(cnf, &active, &s1_rows, le1)?;
             cnf.add(vec![higher2, le1]);
             e1_le1 = Some(le1);
         }
         if s2_checks.len() >= 2 {
-            let le1 = cnf.new_var();
-            add_f2_rank_le1(cnf, &active, &s2_rows, le1);
+            let le1 = cnf.try_new_var()?;
+            add_f2_rank_le1(cnf, &active, &s2_rows, le1)?;
             cnf.add(vec![higher2, le1]);
             e2_le1 = Some(le1);
         }
@@ -813,8 +880,8 @@ fn emit_f2_direction_v4(
 
         if rho + 2 <= rank {
             if s1_checks.len() == 3 {
-                let le2 = cnf.new_var();
-                add_f2_rank_le2(cnf, cache, true_lit, &active, s1_axis, s1_vars, &s1_checks, le2);
+                let le2 = cnf.try_new_var()?;
+                add_f2_rank_le2(cnf, cache, true_lit, &active, s1_axis, s1_vars, &s1_checks, le2)?;
                 cnf.add(vec![higher3, le2]);
                 if rho + 3 <= rank {
                     if let Some(e2) = e2_nz {
@@ -823,8 +890,8 @@ fn emit_f2_direction_v4(
                 }
             }
             if s2_checks.len() == 3 {
-                let le2 = cnf.new_var();
-                add_f2_rank_le2(cnf, cache, true_lit, &active, s2_axis, s2_vars, &s2_checks, le2);
+                let le2 = cnf.try_new_var()?;
+                add_f2_rank_le2(cnf, cache, true_lit, &active, s2_axis, s2_vars, &s2_checks, le2)?;
                 cnf.add(vec![higher3, le2]);
                 if rho + 3 <= rank {
                     if let Some(e1) = e1_nz {
@@ -840,6 +907,7 @@ fn emit_f2_direction_v4(
             }
         }
     }
+    Ok(())
 }
 
 pub fn extra_clauses_f2_v4(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
@@ -853,8 +921,9 @@ pub fn extra_clauses_f2_v4(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
-    let true_lit = cnf.new_var();
+    let true_lit = cnf.try_new_var()?;
     cnf.add(vec![true_lit]);
     let mut parity_cache = HashMap::new();
 
@@ -892,7 +961,7 @@ pub fn extra_clauses_f2_v4(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             dc,
             &rows,
             rho,
-        );
+        )?;
     }
     Ok(cnf)
 }
@@ -1062,18 +1131,18 @@ impl F3LinearCache {
         factors: &[Vec<(i32, i32)>],
         col: usize,
         proj_vec: &[u8],
-    ) -> (i32, i32) {
+    ) -> Result<(i32, i32), String> {
         let key = (axis, col, proj_vec.to_vec());
         if let Some(&cached) = self.val_cache.get(&key) {
-            return cached;
+            return Ok(cached);
         }
         let res = match Self::split(proj_vec) {
             (Some(single_j), None) => factors[single_j][col],
             (None, Some((left, right, sign))) => {
-                let x = self.get_value(cnf, axis, factors, col, &left);
-                let y = self.get_value(cnf, axis, factors, col, &right);
-                let s_nz = cnf.new_var();
-                let s_neg = cnf.new_var();
+                let x = self.get_value(cnf, axis, factors, col, &left)?;
+                let y = self.get_value(cnf, axis, factors, col, &right)?;
+                let s_nz = cnf.try_new_var()?;
+                let s_neg = cnf.try_new_var()?;
                 let gates = f3_gate_tables();
                 let tbl = if sign == 1 { &gates.add2 } else { &gates.sub2 };
                 cnf.add_table(&[x.0, x.1, y.0, y.1, s_nz, s_neg], tbl);
@@ -1082,7 +1151,7 @@ impl F3LinearCache {
             _ => unreachable!(),
         };
         self.val_cache.insert(key, res);
-        res
+        Ok(res)
     }
 
     fn get_nz(
@@ -1092,17 +1161,17 @@ impl F3LinearCache {
         factors: &[Vec<(i32, i32)>],
         col: usize,
         proj_vec: &[u8],
-    ) -> i32 {
+    ) -> Result<i32, String> {
         let key = (axis, col, proj_vec.to_vec());
         if let Some(&cached) = self.nz_cache.get(&key) {
-            return cached;
+            return Ok(cached);
         }
         let res = match Self::split(proj_vec) {
             (Some(single_j), None) => factors[single_j][col].0,
             (None, Some((left, right, sign))) => {
-                let x = self.get_value(cnf, axis, factors, col, &left);
-                let y = self.get_value(cnf, axis, factors, col, &right);
-                let z = cnf.new_var();
+                let x = self.get_value(cnf, axis, factors, col, &left)?;
+                let y = self.get_value(cnf, axis, factors, col, &right)?;
+                let z = cnf.try_new_var()?;
                 let gates = f3_gate_tables();
                 let tbl = if sign == 1 {
                     &gates.nz2_add
@@ -1115,7 +1184,7 @@ impl F3LinearCache {
             _ => unreachable!(),
         };
         self.nz_cache.insert(key, res);
-        res
+        Ok(res)
     }
 }
 
@@ -1131,7 +1200,7 @@ pub fn extra_clauses_f3_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
         return Err("Tensor geometry and factor layout differ".into());
     }
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
-    let true_lit = cnf.new_var();
+    let true_lit = cnf.try_new_var()?;
     cnf.add(vec![true_lit]);
     let mut cache = F3LinearCache::new();
 
@@ -1156,11 +1225,12 @@ pub fn extra_clauses_f3_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             cnf.add(vec![-true_lit]);
             break;
         }
-        let active: Vec<i32> = (0..rank)
-            .map(|i| cache.get_nz(&mut cnf, 0, a_vars, i, &u))
-            .collect();
+        let mut active = Vec::with_capacity(rank);
+        for i in 0..rank {
+            active.push(cache.get_nz(&mut cnf, 0, a_vars, i, &u)?);
+        }
         let limit = (rank + 1).min(rho + 2);
-        let counts = thresholds(&mut cnf, &active, limit, true_lit);
+        let counts = thresholds(&mut cnf, &active, limit, true_lit)?;
         cnf.add(vec![counts[rho]]);
         let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
         let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
@@ -1172,14 +1242,14 @@ pub fn extra_clauses_f3_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
         let mut b_terms = Vec::with_capacity(rank * q_b);
         for (i, &z) in active.iter().enumerate() {
             for vec in &ns_b {
-                let p = cache.get_nz(&mut cnf, 1, b_vars, i, vec);
+                let p = cache.get_nz(&mut cnf, 1, b_vars, i, vec)?;
                 b_terms.push((z, p));
             }
         }
         let mut c_terms = Vec::with_capacity(rank * q_c);
         for (i, &z) in active.iter().enumerate() {
             for vec in &ns_c {
-                let p = cache.get_nz(&mut cnf, 2, c_vars, i, vec);
+                let p = cache.get_nz(&mut cnf, 2, c_vars, i, vec)?;
                 c_terms.push((z, p));
             }
         }
@@ -1192,8 +1262,8 @@ pub fn extra_clauses_f3_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
 
         if rho + 1 <= rank {
             if q_b > 0 && q_c > 0 {
-                let eb_nz = cnf.new_var();
-                let ec_nz = cnf.new_var();
+                let eb_nz = cnf.try_new_var()?;
+                let ec_nz = cnf.try_new_var()?;
                 for &(z, p) in &b_terms {
                     cnf.add(vec![-z, -p, eb_nz]);
                 }
@@ -1211,11 +1281,14 @@ pub fn extra_clauses_f3_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
                     f3_proj_normalize(&sum),
                     f3_proj_normalize(&dif),
                 ];
-                let line_ok: Vec<i32> = (0..4).map(|_| cnf.new_var()).collect();
+                let mut line_ok = Vec::with_capacity(4);
+                for _ in 0..4 {
+                    line_ok.push(cnf.try_new_var()?);
+                }
                 for (j, vec) in lines.iter().enumerate() {
                     let ok = line_ok[j];
                     for (i, &z) in active.iter().enumerate() {
-                        let p = cache.get_nz(&mut cnf, 2, c_vars, i, vec);
+                        let p = cache.get_nz(&mut cnf, 2, c_vars, i, vec)?;
                         cnf.add(vec![-ok, -z, -p]);
                     }
                 }
@@ -1232,11 +1305,14 @@ pub fn extra_clauses_f3_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
                     f3_proj_normalize(&sum),
                     f3_proj_normalize(&dif),
                 ];
-                let line_ok: Vec<i32> = (0..4).map(|_| cnf.new_var()).collect();
+                let mut line_ok = Vec::with_capacity(4);
+                for _ in 0..4 {
+                    line_ok.push(cnf.try_new_var()?);
+                }
                 for (j, vec) in lines.iter().enumerate() {
                     let ok = line_ok[j];
                     for (i, &z) in active.iter().enumerate() {
-                        let p = cache.get_nz(&mut cnf, 1, b_vars, i, vec);
+                        let p = cache.get_nz(&mut cnf, 1, b_vars, i, vec)?;
                         cnf.add(vec![-ok, -z, -p]);
                     }
                 }
@@ -1259,11 +1335,14 @@ fn add_f3_rank_le1(
     axis: u8,
     side_vars: &[Vec<(i32, i32)>],
     ns_vecs: &[Vec<u8>],
-) {
+) -> Result<(), String> {
     let q = ns_vecs.len();
     assert!(q >= 2);
     if q == 2 {
-        let line_ok: Vec<i32> = (0..4).map(|_| cnf.new_var()).collect();
+        let mut line_ok = Vec::with_capacity(4);
+        for _ in 0..4 {
+            line_ok.push(cnf.try_new_var()?);
+        }
         let (w0, w1) = (&ns_vecs[0], &ns_vecs[1]);
         let sum: Vec<u8> = w0.iter().zip(w1).map(|(&x, &y)| (x + y) % 3).collect();
         let dif: Vec<u8> = w0.iter().zip(w1).map(|(&x, &y)| (x + 3 - y) % 3).collect();
@@ -1276,28 +1355,28 @@ fn add_f3_rank_le1(
         for (j, vec) in lines.iter().enumerate() {
             let ok = line_ok[j];
             for (i, &z) in active.iter().enumerate() {
-                let p = cache.get_nz(cnf, axis, side_vars, i, vec);
+                let p = cache.get_nz(cnf, axis, side_vars, i, vec)?;
                 cnf.add(vec![-ok, -z, -p]);
             }
         }
         let mut cl = vec![-le1_lit];
         cl.extend(line_ok);
         cnf.add(cl);
-        return;
+        return Ok(());
     }
 
     let val_rows = val_rows.expect("val_rows required for q >= 3");
     let mul_gate = &f3_gate_tables().mul_eq;
     let mut v = Vec::with_capacity(q);
     for _ in 0..q {
-        let vnz = cnf.new_var();
-        let vneg = cnf.new_var();
+        let vnz = cnf.try_new_var()?;
+        let vneg = cnf.try_new_var()?;
         cnf.add(vec![vnz, -vneg]);
         v.push((vnz, vneg));
     }
     for (m, &z_m) in active.iter().enumerate() {
-        let fnz = cnf.new_var();
-        let fneg = cnf.new_var();
+        let fnz = cnf.try_new_var()?;
+        let fneg = cnf.try_new_var()?;
         cnf.add(vec![fnz, -fneg]);
         let row = &val_rows[m];
         for j in 0..q {
@@ -1319,6 +1398,7 @@ fn add_f3_rank_le1(
             }
         }
     }
+    Ok(())
 }
 
 pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
@@ -1333,7 +1413,7 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
         return Err("Tensor geometry and factor layout differ".into());
     }
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
-    let true_lit = cnf.new_var();
+    let true_lit = cnf.try_new_var()?;
     cnf.add(vec![true_lit]);
     let mut cache = F3LinearCache::new();
 
@@ -1358,11 +1438,12 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             cnf.add(vec![-true_lit]);
             break;
         }
-        let active: Vec<i32> = (0..rank)
-            .map(|i| cache.get_nz(&mut cnf, 0, a_vars, i, &u))
-            .collect();
+        let mut active = Vec::with_capacity(rank);
+        for i in 0..rank {
+            active.push(cache.get_nz(&mut cnf, 0, a_vars, i, &u)?);
+        }
         let limit = (rank + 1).min(rho + 4);
-        let counts = thresholds(&mut cnf, &active, limit, true_lit);
+        let counts = thresholds(&mut cnf, &active, limit, true_lit)?;
         cnf.add(vec![counts[rho]]);
         let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
         let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
@@ -1375,13 +1456,14 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
         let q2 = ns2.len();
 
         let (s1_vals, s1_terms) = if q1 >= 3 {
-            let vals: Vec<Vec<(i32, i32)>> = (0..rank)
-                .map(|i| {
-                    ns1.iter()
-                        .map(|vec| cache.get_value(&mut cnf, 1, b_vars, i, vec))
-                        .collect()
-                })
-                .collect();
+            let mut vals = Vec::with_capacity(rank);
+            for i in 0..rank {
+                let mut row = Vec::with_capacity(q1);
+                for vec in &ns1 {
+                    row.push(cache.get_value(&mut cnf, 1, b_vars, i, vec)?);
+                }
+                vals.push(row);
+            }
             let mut terms = Vec::with_capacity(rank * q1);
             for i in 0..rank {
                 for j in 0..q1 {
@@ -1393,20 +1475,21 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             let mut terms = Vec::with_capacity(rank * q1);
             for (i, &z) in active.iter().enumerate() {
                 for vec in &ns1 {
-                    terms.push((z, cache.get_nz(&mut cnf, 1, b_vars, i, vec)));
+                    terms.push((z, cache.get_nz(&mut cnf, 1, b_vars, i, vec)?));
                 }
             }
             (None, terms)
         };
 
         let (s2_vals, s2_terms) = if q2 >= 3 {
-            let vals: Vec<Vec<(i32, i32)>> = (0..rank)
-                .map(|i| {
-                    ns2.iter()
-                        .map(|vec| cache.get_value(&mut cnf, 2, c_vars, i, vec))
-                        .collect()
-                })
-                .collect();
+            let mut vals = Vec::with_capacity(rank);
+            for i in 0..rank {
+                let mut row = Vec::with_capacity(q2);
+                for vec in &ns2 {
+                    row.push(cache.get_value(&mut cnf, 2, c_vars, i, vec)?);
+                }
+                vals.push(row);
+            }
             let mut terms = Vec::with_capacity(rank * q2);
             for i in 0..rank {
                 for j in 0..q2 {
@@ -1418,7 +1501,7 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             let mut terms = Vec::with_capacity(rank * q2);
             for (i, &z) in active.iter().enumerate() {
                 for vec in &ns2 {
-                    terms.push((z, cache.get_nz(&mut cnf, 2, c_vars, i, vec)));
+                    terms.push((z, cache.get_nz(&mut cnf, 2, c_vars, i, vec)?));
                 }
             }
             (None, terms)
@@ -1435,8 +1518,8 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             let mut e1_nz = None;
             let mut e2_nz = None;
             if q1 > 0 && q2 > 0 {
-                let e1 = cnf.new_var();
-                let e2 = cnf.new_var();
+                let e1 = cnf.try_new_var()?;
+                let e2 = cnf.try_new_var()?;
                 for &(z, p) in &s1_terms {
                     cnf.add(vec![-z, -p, e1]);
                 }
@@ -1451,7 +1534,7 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
             let mut e1_le1 = None;
             let mut e2_le1 = None;
             if q1 >= 2 {
-                let le1 = cnf.new_var();
+                let le1 = cnf.try_new_var()?;
                 add_f3_rank_le1(
                     &mut cnf,
                     &mut cache,
@@ -1461,12 +1544,12 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
                     1,
                     b_vars,
                     &ns1,
-                );
+                )?;
                 cnf.add(vec![higher2, le1]);
                 e1_le1 = Some(le1);
             }
             if q2 >= 2 {
-                let le1 = cnf.new_var();
+                let le1 = cnf.try_new_var()?;
                 add_f3_rank_le1(
                     &mut cnf,
                     &mut cache,
@@ -1476,7 +1559,7 @@ pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
                     2,
                     c_vars,
                     &ns2,
-                );
+                )?;
                 cnf.add(vec![higher2, le1]);
                 e2_le1 = Some(le1);
             }
@@ -1520,4 +1603,167 @@ pub fn build_contraction_clauses(
         other => return Err(format!("Unsupported contraction encoding '{other}'")),
     };
     Ok((extra.n_vars, extra.clauses))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoder::{build_encoded_branch, FactorVars};
+    use crate::tensor::build_target_context_fresh;
+    use nodus::{Lit, SolveBudget, SolveStatus, Solver, SolverConfig};
+
+    fn solve_clauses(n_vars: usize, base: &[Vec<i32>], extra: &[Vec<i32>], assumptions: &[i32]) -> SolveStatus {
+        let mut s = Solver::new(n_vars, SolverConfig::default());
+        for cl in base.iter().chain(extra.iter()) {
+            let lits: Vec<Lit> = cl
+                .iter()
+                .map(|&x| {
+                    let v = x.unsigned_abs() - 1;
+                    if x > 0 { Lit::pos(v) } else { Lit::neg(v) }
+                })
+                .collect();
+            s.add_clause(&lits);
+        }
+        for &a in assumptions {
+            let v = a.unsigned_abs() - 1;
+            let lit = if a > 0 { Lit::pos(v) } else { Lit::neg(v) };
+            s.add_clause(&[lit]);
+        }
+        s.solve(SolveBudget::default())
+    }
+
+    /// Build exact SAT assignment for the canonical 1 ⊗ I_k witness on rect1x1xk_f2_rk_m0.
+    /// Term 0 uses (1, e_0, e_0); tail terms 1..k use (1, e_{k-1}, e_{k-1}) .. (1, e_1, e_1)
+    /// so tail columns are weakly lex-increasing as required by encode_f2_rank (MSB at row 0).
+    fn identity_witness_units(enc: &EncodedInstance, k: usize) -> Vec<i32> {
+        let FactorVars::F2 { a, b, c } = &enc.vars else {
+            panic!("Expected F2 vars");
+        };
+        // Wait: tail columns 1..k must satisfy col[m] <=_lex col[m+1] on (a, b) with MSB at index 0.
+        // Vector e_{k-1} has bit 1 at LSB (row k-1), e_{k-2} at row k-2, ..., e_1 at row 1.
+        // So e_{k-1} < e_{k-2} < ... < e_1 in MSB-first lex order!
+        let mut units = Vec::with_capacity(k + 2 * k * k);
+        for col in 0..k {
+            units.push(a[0][col]); // A[0][col] = 1
+            let basis_idx = if col == 0 { 0 } else { k - col };
+            for row in 0..k {
+                let b_var = b[row][col];
+                let c_var = c[row][col];
+                if row == basis_idx {
+                    units.push(b_var);
+                    units.push(c_var);
+                } else {
+                    units.push(-b_var);
+                    units.push(-c_var);
+                }
+            }
+        }
+        units
+    }
+
+    /// Regression test for Audit C2 (u64 shift aliasing for width >= 64):
+    /// - Width 63 (`rect1x1x63_f2_r63_m0`): all F2 contraction modes succeed and preserve SAT
+    ///   for the `1 ⊗ I_63` witness.
+    /// - Width 64 (`rect1x1x64_f2_r64_m0`) and Width 65 (`rect1x1x65_f2_r65_m0`, Astra's exact
+    ///   counterexample `1 ⊗ I_65`): ALL F2 contraction modes (`v1`, `v2`, `v3`, `v4`, `auto`)
+    ///   return an explicit unsupported-width error instead of emitting aliased clauses, and
+    ///   the base formula for `rect1x1x65_f2_r65_m0` is SAT (NOT falsely refuted).
+    #[test]
+    fn c2_f2_contraction_width_boundary_63_64_65() {
+        let modes = [
+            "f2-contraction-tight-v1",
+            "f2-contraction-tight-v2",
+            "f2-contraction-tight-v3",
+            "f2-contraction-tight-v4",
+            "f2-contraction-auto-v1",
+        ];
+
+        // 1. Width 63: accepted across all F2 modes and preserves the 1 ⊗ I_63 witness
+        let ctx63 = build_target_context_fresh("rect1x1x63_f2_r63_m0").unwrap();
+        assert_eq!(ctx63.tc.dims, [1, 63, 63]);
+        let enc63 = build_encoded_branch(&ctx63, 0, false).unwrap();
+        let witness63 = identity_witness_units(&enc63, 63);
+        for mode in modes {
+            let (nv, extra) = build_contraction_clauses(
+                mode,
+                &enc63,
+                &ctx63.tc,
+                &ctx63.branch_specs[0],
+                false,
+            )
+            .unwrap_or_else(|e| panic!("Width 63 must succeed for {mode}: {e}"));
+            assert_eq!(
+                solve_clauses(nv, &enc63.cnf.clauses, &extra, &witness63),
+                SolveStatus::Sat,
+                "Width 63 with {mode} must remain SAT under 1 ⊗ I_63 witness"
+            );
+        }
+
+        // 2. Width 64 and Width 65 (Astra's exact rect1x1x65_f2_r65_m0): MUST return Err on all F2 modes
+        for (tid, k) in [("rect1x1x64_f2_r64_m0", 64usize), ("rect1x1x65_f2_r65_m0", 65usize)] {
+            let ctx = build_target_context_fresh(tid).unwrap();
+            assert_eq!(ctx.tc.dims, [1, k, k]);
+            let enc = build_encoded_branch(&ctx, 0, false).unwrap();
+            for mode in modes {
+                let err = build_contraction_clauses(
+                    mode,
+                    &enc,
+                    &ctx.tc,
+                    &ctx.branch_specs[0],
+                    false,
+                )
+                .expect_err(&format!("{tid} (width {k}) MUST be rejected by {mode}"));
+                assert!(
+                    err.contains("Unsupported F2 contraction dimensions"),
+                    "Unexpected error for {tid}/{mode}: {err}"
+                );
+            }
+            // Confirm Astra's 1 ⊗ I_65 witness satisfies the base CNF (NOT falsely refuted)
+            let witness = identity_witness_units(&enc, k);
+            assert_eq!(
+                solve_clauses(enc.cnf.n_vars, &enc.cnf.clauses, &[], &witness),
+                SolveStatus::Sat,
+                "{tid} base CNF MUST be SAT under 1 ⊗ I_{k} witness"
+            );
+        }
+    }
+
+    #[test]
+    fn h6_contraction_var_id_overflow_returns_err() {
+        let ctx2 = build_target_context_fresh("rect1x1x2_f2_r2_m0").unwrap();
+        let mut enc2 = build_encoded_branch(&ctx2, 0, false).unwrap();
+        enc2.cnf.n_vars = i32::MAX as usize;
+        for mode in [
+            "f2-contraction-tight-v1",
+            "f2-contraction-tight-v2",
+            "f2-contraction-tight-v3",
+            "f2-contraction-tight-v4",
+            "f2-contraction-auto-v1",
+        ] {
+            let err = build_contraction_clauses(
+                mode,
+                &enc2,
+                &ctx2.tc,
+                &ctx2.branch_specs[0],
+                false,
+            )
+            .expect_err(&format!("{mode} MUST return Err at i32::MAX"));
+            assert!(err.contains("i32::MAX"), "{mode}: {err}");
+        }
+
+        let ctx3 = build_target_context_fresh("rect1x1x2_f3_r2_m0").unwrap();
+        let mut enc3 = build_encoded_branch(&ctx3, 0, false).unwrap();
+        enc3.cnf.n_vars = i32::MAX as usize;
+        for mode in ["f3-contraction-tight-v1", "f3-contraction-tight-v2"] {
+            let err = build_contraction_clauses(
+                mode,
+                &enc3,
+                &ctx3.tc,
+                &ctx3.branch_specs[0],
+                false,
+            )
+            .expect_err(&format!("{mode} MUST return Err at i32::MAX"));
+            assert!(err.contains("i32::MAX"), "{mode}: {err}");
+        }
+    }
 }

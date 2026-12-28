@@ -404,7 +404,7 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         controller_log_decisions: bool,
     },
-    /// Replay and verify archived .lrat.zst proofs in parallel across pinned cores
+    /// Diagnostic-only batch LRAT archive replay (NOT a publication closure gate; use verify-closure)
     VerifyLratBatch {
         /// Campaign run directory containing state.json, verified_<target>.jsonl, and recube_trees_<target>.jsonl
         #[arg(long)]
@@ -440,7 +440,7 @@ enum Commands {
         #[arg(long)]
         limit: Option<usize>,
     },
-    /// Strict pure-Rust proof-obligation & full LRAT tree-closure audit (replaces verify_target_closure.py).
+    /// Strict Rust proof-obligation & LRAT tree-closure audit (spawns pinned external zstd & lrat-check-frontier).
     VerifyClosure {
         /// Campaign run directory containing state.json, verified_<target>.jsonl, and recube_trees_<target>.jsonl
         #[arg(long)]
@@ -460,7 +460,7 @@ enum Commands {
         /// Temporary scratch directory for fresh CNF regeneration and LRAT decompression
         #[arg(long, default_value = "work/verify_closure_tmp")]
         tmp_dir: PathBuf,
-        /// Output JSON strict closure audit report path
+        /// Output JSON strict closure audit report path (must not already exist)
         #[arg(long)]
         out: PathBuf,
         /// Number of parallel checker worker threads
@@ -472,9 +472,27 @@ enum Commands {
         /// Per-leaf checker timeout in seconds
         #[arg(long, default_value_t = 300.0, value_parser = seconds)]
         timeout_sec: f64,
-        /// Optional explicit frozen minimality mode (0 or 1); defaults to target's canonical definition
+        /// Minimality assertion (0 or 1); must match explicit _m0/_m1 suffix (never overrides it); required for suffixless legacy targets
         #[arg(long)]
         assume_minimal: Option<u8>,
+        /// Required explicit root stabilizer policy binding (0 or 1); state.json may not self-declare stabilizer_c0
+        #[arg(long)]
+        stabilizer_c0: Option<u8>,
+        /// Required lowercase 64-hex SHA-256 pinning the external LRAT checker binary
+        #[arg(long)]
+        expected_checker_sha256: Option<String>,
+        /// Required lowercase 64-hex SHA-256 pinning the external zstd binary
+        #[arg(long)]
+        expected_zstd_sha256: Option<String>,
+        /// Require an established lower bound (default enforced; conflicts with --allow-conditional)
+        #[arg(long, default_value_t = false, conflicts_with = "allow_conditional")]
+        require_established: bool,
+        /// Allow a diagnostic-only conditional m1 tree closure to exit 0 (never claims an established lower bound)
+        #[arg(long, default_value_t = false, conflicts_with = "require_established")]
+        allow_conditional: bool,
+        /// Repeatable predecessor link `TARGET::RUN_DIR::LRAT_DIR::stab=0|1[::am=0|1]` (strictly ordered m0 base -> +1 m1 steps -> target_rank-1)
+        #[arg(long = "predecessor")]
+        predecessors: Vec<String>,
     },
     /// Emit an offline matrix of production leaf CNFs with per-row resource measurements.
     EmitFixtures {
@@ -488,14 +506,15 @@ enum Commands {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Write a leaf CNF (optionally with symbolic contraction / stabilizer encoding)
+    /// Write a leaf CNF via the canonical pure-Rust `write_job` pipeline (aligned with strict verify-closure)
     WriteLeafCnf {
         #[arg(long)]
         target_id: String,
         #[arg(long)]
         branch_id: usize,
-        #[arg(long, default_value_t = true, action=clap::ArgAction::Set, num_args=0..=1, default_missing_value="true")]
-        assume_minimal: bool,
+        /// Optional minimality mode assertion (must agree with explicit _m0/_m1 suffix; defaults to target's canonical mode)
+        #[arg(long, action=clap::ArgAction::Set, num_args=0..=1, default_missing_value="true")]
+        assume_minimal: Option<bool>,
         #[arg(long, default_value = "work/tmp_write_leaf/specs_cache")]
         specs_cache_dir: PathBuf,
         #[arg(long, default_value = "work/tmp_write_leaf/base_cache")]
@@ -848,6 +867,12 @@ fn main() {
             pin_mode,
             timeout_sec,
             assume_minimal,
+            stabilizer_c0,
+            expected_checker_sha256,
+            expected_zstd_sha256,
+            require_established: _require_established,
+            allow_conditional,
+            predecessors,
         } => {
             let run_dir_p = resolve_path(&repo_root, run_dir);
             let tmp_dir_p = resolve_path(&repo_root, tmp_dir);
@@ -857,40 +882,112 @@ fn main() {
             let base_p = base_cache_dir
                 .map(|p| resolve_path(&repo_root, p))
                 .unwrap_or_else(|| tmp_dir_p.join("base_cnf_cache"));
-            let exp_am = match assume_minimal {
-                None => None,
-                Some(0) => Some(false),
-                Some(1) => Some(true),
-                Some(v) => return Err(format!("Invalid --assume-minimal {v} (expected 0 or 1)")).unwrap_or_else(|e| {
-                    errln!("ERROR: {e}");
-                    std::process::exit(1);
-                }),
-            };
-            strict_closure::run_strict_closure_audit(strict_closure::StrictClosureConfig {
-                repo_root: repo_root.clone(),
-                run_dir: run_dir_p,
-                target_id: target.clone(),
-                lrat_dir: resolve_path(&repo_root, lrat_dir),
-                specs_cache_dir: specs_p,
-                base_cache_dir: base_p,
-                tmp_dir: tmp_dir_p,
-                out_path: resolve_path(&repo_root, out),
-                workers,
-                pin_mode: pin_mode.into(),
-                timeout_sec,
-                expected_assume_minimal: exp_am,
-            })
-            .and_then(|rep| {
-                if rep.passed {
-                    Ok(0)
-                } else {
-                    Err(format!(
-                        "Strict closure audit FAILED for {} ({} failures)",
-                        target,
-                        rep.failures.len()
-                    ))
+            let parse_opt_bit = |name: &str, v: Option<u8>| -> Result<Option<bool>, String> {
+                match v {
+                    None => Ok(None),
+                    Some(0) => Ok(Some(false)),
+                    Some(1) => Ok(Some(true)),
+                    Some(x) => Err(format!("Invalid {name} {x} (expected 0 or 1)")),
                 }
-            })
+            };
+            let parse_preds = || -> Result<Vec<strict_closure::PredecessorSpec>, String> {
+                let mut out_preds = Vec::with_capacity(predecessors.len());
+                for raw in &predecessors {
+                    let parts: Vec<&str> = raw.split("::").collect();
+                    if parts.len() < 4
+                        || parts.len() > 5
+                        || parts.iter().any(|p| p.trim().is_empty())
+                    {
+                        return Err(format!(
+                            "Invalid --predecessor '{raw}' (expected TARGET::RUN_DIR::LRAT_DIR::stab=0|1[::am=0|1])"
+                        ));
+                    }
+                    let mut exp_stab: Option<bool> = None;
+                    let mut exp_am: Option<bool> = None;
+                    for kv in &parts[3..] {
+                        let kv = kv.trim();
+                        if let Some(val) = kv.strip_prefix("stab=") {
+                            if exp_stab.is_some() {
+                                return Err(format!("Duplicate stab= in --predecessor '{raw}'"));
+                            }
+                            exp_stab = Some(match val {
+                                "0" | "false" => false,
+                                "1" | "true" => true,
+                                _ => {
+                                    return Err(format!(
+                                        "Invalid stab value '{val}' in --predecessor '{raw}' (expected 0 or 1)"
+                                    ));
+                                }
+                            });
+                        } else if let Some(val) = kv.strip_prefix("am=") {
+                            if exp_am.is_some() {
+                                return Err(format!("Duplicate am= in --predecessor '{raw}'"));
+                            }
+                            exp_am = Some(match val {
+                                "0" | "false" => false,
+                                "1" | "true" => true,
+                                _ => {
+                                    return Err(format!(
+                                        "Invalid am value '{val}' in --predecessor '{raw}' (expected 0 or 1)"
+                                    ));
+                                }
+                            });
+                        } else {
+                            return Err(format!(
+                                "Unknown option '{kv}' in --predecessor '{raw}' (expected stab=0|1 and optional am=0|1)"
+                            ));
+                        }
+                    }
+                    if exp_stab.is_none() {
+                        return Err(format!(
+                            "Missing required stab=0|1 in --predecessor '{raw}'"
+                        ));
+                    }
+                    out_preds.push(strict_closure::PredecessorSpec {
+                        target_id: parts[0].trim().to_string(),
+                        run_dir: resolve_path(&repo_root, PathBuf::from(parts[1].trim())),
+                        lrat_dir: resolve_path(&repo_root, PathBuf::from(parts[2].trim())),
+                        expected_assume_minimal: exp_am,
+                        expected_stabilizer_c0: exp_stab,
+                    });
+                }
+                Ok(out_preds)
+            };
+            parse_opt_bit("--assume-minimal", assume_minimal)
+                .and_then(|exp_am| {
+                    let exp_stab = parse_opt_bit("--stabilizer-c0", stabilizer_c0)?;
+                    let preds = parse_preds()?;
+                    strict_closure::run_strict_closure_audit(strict_closure::StrictClosureConfig {
+                        repo_root: repo_root.clone(),
+                        run_dir: run_dir_p,
+                        target_id: target.clone(),
+                        lrat_dir: resolve_path(&repo_root, lrat_dir),
+                        specs_cache_dir: specs_p,
+                        base_cache_dir: base_p,
+                        tmp_dir: tmp_dir_p,
+                        out_path: resolve_path(&repo_root, out),
+                        workers,
+                        pin_mode: pin_mode.into(),
+                        timeout_sec,
+                        expected_assume_minimal: exp_am,
+                        expected_stabilizer_c0: exp_stab,
+                        expected_checker_sha256,
+                        expected_zstd_sha256,
+                        allow_conditional,
+                        predecessors: preds,
+                    })
+                })
+                .and_then(|rep| {
+                    if rep.passed {
+                        Ok(0)
+                    } else {
+                        Err(format!(
+                            "Strict closure audit FAILED for {} ({} failures)",
+                            target,
+                            rep.failures.len()
+                        ))
+                    }
+                })
         }
         Commands::EmitFixtures {
             cases,
@@ -902,33 +999,37 @@ fn main() {
             target_id,
             branch_id,
             assume_minimal,
-            specs_cache_dir,
-            base_cache_dir,
+            specs_cache_dir: _specs_cache_dir,
+            base_cache_dir: _base_cache_dir,
             cube_lits,
             encoding,
             out,
         } => {
-            let cache = cnf::BaseCnfCache::new(repo_root.clone(), specs_cache_dir, base_cache_dir);
-            cache
-                .get(&target_id, branch_id, assume_minimal)
-                .and_then(|bd| {
-                    if cube_lits
-                        .0
-                        .iter()
-                        .any(|lit| lit.unsigned_abs() as usize > bd.meta.n_vars)
-                    {
-                        return Err("Cube outside base CNF variable space".to_string());
-                    }
-                    if let Some(ref enc) = encoding {
-                        cnf::parse_encoding_tag(enc)?;
-                        cache
-                            .symbolic_contraction(&bd, enc)?
-                            .write_leaf(&bd, &out, &cube_lits.0)
-                            .map_err(|e| format!("write error: {}", e))
-                    } else {
-                        bd.write_leaf_cnf(&out, &cube_lits.0, &[])
-                            .map_err(|e| format!("write error: {}", e))
-                    }
+            // H7 + C1: align write-leaf-cnf 100% with strict verify-closure:
+            // - Fresh in-memory context/base cache (never trusts stale disk caches)
+            // - Authoritative explicit _m0/_m1 suffix enforcement (rejects conflicting --assume-minimal)
+            // - Single canonical `write_job` code path
+            tensor::build_target_context_fresh(&target_id)
+                .and_then(|ctx| {
+                    let (eff_am, _src) =
+                        tensor::resolve_obligation_minimality(&ctx, assume_minimal)?;
+                    let cache = cnf::BaseCnfCache::new_in_memory(repo_root.clone());
+                    let bd = cache.get(&target_id, branch_id, eff_am)?;
+                    let spec = types::LeafSpec {
+                        target_id: target_id.clone(),
+                        branch_id,
+                        branch_tag: format!("{target_id}_b{branch_id:03}"),
+                        a_orbit_idx: None,
+                        b_orbit_idx: None,
+                        assume_minimal: eff_am,
+                        is_refutation: false,
+                        refute_cubes: Vec::new(),
+                        rec_level: 0,
+                        cube_lits: cube_lits.0,
+                    };
+                    cache
+                        .write_job(&bd, &spec, encoding.as_deref(), None, &out)
+                        .map_err(|e| format!("write error: {e}"))
                 })
                 .map(|(nv, nc)| {
                     outln!("Wrote {} (vars={}, clauses={})", out.display(), nv, nc);
@@ -1424,32 +1525,70 @@ mod tests {
         tiny_cache.get("tiny_sat_ss2_f2_r6", 0, false).unwrap();
 
         let mut targets = HashMap::new();
-        let pending: Vec<LeafSpec> = (0..4)
-            .map(|i| LeafSpec {
+        let split_cubes = vec![vec![1, 2], vec![1, -2], vec![-1, 2], vec![-1, -2]];
+        let child_tags: Vec<String> = (0..4)
+            .map(|i| format!("tiny_sat_ss2_f2_r6_b000_c{:03}", i))
+            .collect();
+        let split_edge = types::RecubeTreeEdge {
+            parent_tag: "tiny_sat_ss2_f2_r6_b000".to_string(),
+            branch_id: 0,
+            rec_level: 0,
+            next_level: Some(1),
+            reason: Some("TEST_SPLIT".to_string()),
+            used_fallback_cubes: Some(false),
+            ref_tag: "tiny_sat_ss2_f2_r6_b000_ref".to_string(),
+            child_tags: child_tags.clone(),
+            n_cubes: 4,
+            cubes: split_cubes.clone(),
+            cuber: Some("test".to_string()),
+            ts: None,
+        };
+        types::append_jsonl(
+            &run_dir.join("recube_trees_tiny_sat_ss2_f2_r6.jsonl"),
+            &split_edge,
+        )
+        .unwrap();
+        let mut pending: Vec<LeafSpec> = child_tags
+            .into_iter()
+            .zip(split_cubes.iter().cloned())
+            .map(|(tag, cube)| LeafSpec {
                 target_id: "tiny_sat_ss2_f2_r6".to_string(),
                 branch_id: 0,
-                branch_tag: format!("tiny_sat_ss2_f2_r6_b000_c{:03}", i),
+                branch_tag: tag,
                 a_orbit_idx: None,
                 b_orbit_idx: None,
                 assume_minimal: false,
                 is_refutation: false,
                 refute_cubes: Vec::new(),
-                rec_level: 0,
-                cube_lits: Vec::new(),
+                rec_level: 1,
+                cube_lits: cube,
             })
             .collect();
+        pending.push(LeafSpec {
+            target_id: "tiny_sat_ss2_f2_r6".to_string(),
+            branch_id: 0,
+            branch_tag: "tiny_sat_ss2_f2_r6_b000_ref".to_string(),
+            a_orbit_idx: None,
+            b_orbit_idx: None,
+            assume_minimal: false,
+            is_refutation: true,
+            refute_cubes: split_cubes,
+            rec_level: 1,
+            cube_lits: Vec::new(),
+        });
+        let tiny_ctx = tensor::build_target_context_fresh("tiny_sat_ss2_f2_r6").unwrap();
         targets.insert(
             "tiny_sat_ss2_f2_r6".to_string(),
             TargetState {
                 target_id: "tiny_sat_ss2_f2_r6".to_string(),
                 status: "ACTIVE".to_string(),
-                q: 2,
-                core_rank: 6,
-                peel_cost: 0,
-                implied_full_lb_if_unsat: 7,
-                core_dims: vec![3, 3, 3],
-                mode_perm: vec![0, 1, 2],
-                n_base_branches: 1,
+                q: tiny_ctx.q,
+                core_rank: tiny_ctx.core_rank,
+                peel_cost: tiny_ctx.peel_cost,
+                implied_full_lb_if_unsat: tiny_ctx.implied_full_lb_if_unsat,
+                core_dims: tiny_ctx.tc.dims.to_vec(),
+                mode_perm: tiny_ctx.mode_perm.to_vec(),
+                n_base_branches: tiny_ctx.branch_specs.len(),
                 aut_meta: serde_json::json!({}),
                 imported_from: None,
                 imported_verified_count: 0,
@@ -3048,9 +3187,9 @@ fn offline_cli_validates_signed_units_and_nonminimal_mode() {
         assert!(parse(&["--cube-lits", invalid]).is_err());
     }
     for (flags, expected) in [
-        (vec![], true),
-        (vec!["--assume-minimal"], true),
-        (vec!["--assume-minimal", "false"], false),
+        (vec![], None),
+        (vec!["--assume-minimal"], Some(true)),
+        (vec!["--assume-minimal", "false"], Some(false)),
     ] {
         let mut args = flags;
         args.extend(["--cube-lits", "-2, 3"]);
@@ -3065,4 +3204,52 @@ fn offline_cli_validates_signed_units_and_nonminimal_mode() {
         assert_eq!(cube_lits.0, [-2, 3]);
         assert_eq!(assume_minimal, expected);
     }
+}
+
+#[test]
+fn h7_write_leaf_cnf_matches_strict_write_job_and_enforces_c1() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let scratch = storage::Scratch::new(&std::env::temp_dir()).unwrap();
+
+    // C1: explicit _m0 target with assume_minimal=Some(true) MUST be rejected!
+    let ctx_m0 = tensor::build_target_context_fresh("rect1x1x1_f2_r2_m0").unwrap();
+    assert!(tensor::resolve_obligation_minimality(&ctx_m0, Some(true)).is_err());
+    assert_eq!(
+        tensor::resolve_obligation_minimality(&ctx_m0, None).unwrap().0,
+        false
+    );
+
+    // H7: in-memory BaseCnfCache::write_job produces identical bytes to write-leaf-cnf path
+    let cache = cnf::BaseCnfCache::new_in_memory(root);
+    let bd = cache.get("ss3_f2_r12_m0", 0, false).unwrap();
+    let spec = types::LeafSpec {
+        target_id: "ss3_f2_r12_m0".into(),
+        branch_id: 0,
+        branch_tag: "ss3_f2_r12_m0_b000".into(),
+        a_orbit_idx: None,
+        b_orbit_idx: None,
+        assume_minimal: false,
+        is_refutation: false,
+        refute_cubes: Vec::new(),
+        rec_level: 0,
+        cube_lits: vec![],
+    };
+    let p_strict = scratch.0.join("strict.cnf");
+    let p_cli = scratch.0.join("cli.cnf");
+    cache
+        .write_job_exclusive(&bd, &spec, Some("f2-contraction-tight-v4+stab-h-v2"), None, &p_strict)
+        .unwrap();
+    cache
+        .write_job(&bd, &spec, Some("f2-contraction-tight-v4+stab-h-v2"), None, &p_cli)
+        .unwrap();
+    assert_eq!(
+        std::fs::read(&p_strict).unwrap(),
+        std::fs::read(&p_cli).unwrap(),
+        "write-leaf-cnf and strict write_job MUST produce byte-identical CNFs"
+    );
 }

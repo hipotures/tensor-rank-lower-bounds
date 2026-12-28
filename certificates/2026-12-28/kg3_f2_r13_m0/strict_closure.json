@@ -1,12 +1,17 @@
 {
-  "ts": "2026-12-28T01:39:24Z",
+  "ts": "2026-12-28T15:26:33Z",
   "passed": true,
+  "tree_closed": true,
+  "lower_bound_established": true,
+  "conclusion_kind": "UNCONDITIONAL_LOWER_BOUND",
+  "established_core_lower_bound": 14,
+  "established_full_lower_bound": 14,
   "obligation": {
     "target_id": "kg3_f2_r13_m0",
     "q": 2,
     "core_rank": 13,
     "peel_cost": 0,
-    "implied_full_lb_if_unsat": 14,
+    "conditional_full_lb_if_premise_holds": 14,
     "core_dims": [
       3,
       9,
@@ -17,9 +22,12 @@
       1,
       2
     ],
+    "core_tensor_sha256": "758c2b22a181b24eaa2a3c0eac38406a7cb80c3343cbbb23baf1a2341060dbb0",
     "n_base_branches": 5,
     "assume_minimal": false,
-    "stabilizer_c0": false
+    "minimality_source": "explicit_suffix_m0",
+    "stabilizer_c0": false,
+    "stabilizer_policy": "none"
   },
   "total_roots": 5,
   "closed_roots": 5,
@@ -28,9 +36,24 @@
   "verified_leaves": 65,
   "failed_leaves": 0,
   "missing_leaves": 0,
+  "manifest_sha256": "761e3489c455b3898f24c4c2a437432d083cb49abb1f24cd9ad28a1ce6cb970a",
   "checker_path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
   "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3",
-  "wall_sec": 2.036,
-  "check_cpu_sec": 1.429,
+  "zstd_path": "/usr/bin/zstd",
+  "zstd_sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c",
+  "trusted_external_binaries": [
+    {
+      "role": "lrat_checker",
+      "path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
+      "sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3"
+    },
+    {
+      "role": "zstd_decompressor",
+      "path": "/usr/bin/zstd",
+      "sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c"
+    }
+  ],
+  "wall_sec": 2.673,
+  "check_cpu_sec": 1.417,
   "failures": []
 }

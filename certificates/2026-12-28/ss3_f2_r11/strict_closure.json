@@ -1,12 +1,18 @@
 {
-  "ts": "2026-12-28T01:39:32Z",
+  "ts": "2026-12-28T15:26:44Z",
   "passed": true,
+  "tree_closed": true,
+  "lower_bound_established": false,
+  "conclusion_kind": "CONDITIONAL_TREE_CLOSURE_ONLY",
+  "established_core_lower_bound": null,
+  "established_full_lower_bound": null,
+  "conditional_premise": "Conditional m1 closure only: requires verified predecessor closure establishing core_rank >= 11 on identical core_tensor_sha256=c79abd8f789b13810ac4b9d024190ba5af23a6677a18cb77738b62e00c4ef56b",
   "obligation": {
     "target_id": "ss3_f2_r11",
     "q": 2,
     "core_rank": 11,
     "peel_cost": 0,
-    "implied_full_lb_if_unsat": 12,
+    "conditional_full_lb_if_premise_holds": 12,
     "core_dims": [
       6,
       6,
@@ -17,9 +23,12 @@
       1,
       2
     ],
+    "core_tensor_sha256": "c79abd8f789b13810ac4b9d024190ba5af23a6677a18cb77738b62e00c4ef56b",
     "n_base_branches": 37,
     "assume_minimal": true,
-    "stabilizer_c0": false
+    "minimality_source": "legacy_explicit_bound",
+    "stabilizer_c0": false,
+    "stabilizer_policy": "none"
   },
   "total_roots": 37,
   "closed_roots": 37,
@@ -28,9 +37,24 @@
   "verified_leaves": 37,
   "failed_leaves": 0,
   "missing_leaves": 0,
+  "manifest_sha256": "1eaa702a2982f72d5a13467866dd3d92d9583ce076b93f3d897410eb01b9ed98",
   "checker_path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
   "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3",
-  "wall_sec": 0.806,
-  "check_cpu_sec": 1.389,
+  "zstd_path": "/usr/bin/zstd",
+  "zstd_sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c",
+  "trusted_external_binaries": [
+    {
+      "role": "lrat_checker",
+      "path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
+      "sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3"
+    },
+    {
+      "role": "zstd_decompressor",
+      "path": "/usr/bin/zstd",
+      "sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c"
+    }
+  ],
+  "wall_sec": 0.855,
+  "check_cpu_sec": 1.408,
   "failures": []
 }
