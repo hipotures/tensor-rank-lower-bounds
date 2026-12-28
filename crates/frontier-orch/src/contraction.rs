@@ -1,0 +1,1523 @@
+//! Pure-Rust Symbolic Sylvester Contraction Encodings (`F_2` v1/v2/v3/v4/auto and `F_3` v1/v2).
+//!
+//! Zero Python dependencies — exact clause-for-clause, variable-for-variable port of
+//! `tools/contraction_tight.py`, matching every replay ABI version tag.
+
+use crate::encoder::{f3_gate_tables, CnfBuilder, EncodedInstance, FactorVars};
+use crate::tensor::{permute_tensor, BranchSpec, IntTensor};
+use std::collections::{HashMap, HashSet};
+
+pub const MAX_ENUM_PROFILES: usize = 20_000;
+pub const MAX_ENUM_CLAUSES: usize = 100_000;
+pub const MAX_DIRECTIONS: usize = 63;
+
+// ---------------------------------------------------------------------------
+// F_2 Helpers (bit-packed up to 64 dims)
+// ---------------------------------------------------------------------------
+
+fn f2_directions(dimension: usize) -> Vec<u64> {
+    assert!(dimension <= 63);
+    if dimension <= 6 {
+        return (1u64..(1u64 << dimension)).collect();
+    }
+    let mut out = Vec::with_capacity(MAX_DIRECTIONS);
+    for i in 0..dimension {
+        if out.len() == MAX_DIRECTIONS {
+            return out;
+        }
+        out.push(1u64 << i);
+    }
+    for i in 0..dimension {
+        for j in (i + 1)..dimension {
+            if out.len() == MAX_DIRECTIONS {
+                return out;
+            }
+            out.push((1u64 << i) | (1u64 << j));
+        }
+    }
+    out
+}
+
+fn f2_rref(rows: &[u64], width: usize) -> (Vec<u64>, Vec<usize>) {
+    let mut mat = rows.to_vec();
+    let mut pivots = Vec::new();
+    for j in 0..width {
+        let k = pivots.len();
+        let Some(piv) = (k..mat.len()).find(|&i| ((mat[i] >> j) & 1) != 0) else {
+            continue;
+        };
+        mat.swap(k, piv);
+        for i in 0..mat.len() {
+            if i != k && ((mat[i] >> j) & 1) != 0 {
+                mat[i] ^= mat[k];
+            }
+        }
+        pivots.push(j);
+    }
+    mat.truncate(pivots.len());
+    (mat, pivots)
+}
+
+fn f2_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
+    let (reduced, pivots) = f2_rref(rows, width);
+    let piv_set: HashSet<usize> = pivots.iter().copied().collect();
+    let mut basis = Vec::new();
+    for j in 0..width {
+        if piv_set.contains(&j) {
+            continue;
+        }
+        let mut mask = 1u64 << j;
+        for (&row, &p) in reduced.iter().zip(&pivots) {
+            if ((row >> j) & 1) != 0 {
+                mask |= 1u64 << p;
+            }
+        }
+        basis.push(mask);
+    }
+    basis
+}
+
+fn f2_min_weight_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
+    if width > 12 {
+        return f2_nullspace(rows, width);
+    }
+    let (_, pivots) = f2_rref(rows, width);
+    let target_dim = width - pivots.len();
+    if target_dim == 0 {
+        return Vec::new();
+    }
+    let mut cands: Vec<u64> = (1u64..(1u64 << width)).collect();
+    cands.sort_by_key(|&m| (m.count_ones(), m));
+    let mut basis = Vec::with_capacity(target_dim);
+    let mut span: HashSet<u64> = HashSet::new();
+    span.insert(0);
+    for mask in cands {
+        if !span.contains(&mask) && rows.iter().all(|&row| ((mask & row).count_ones() & 1) == 0) {
+            basis.push(mask);
+            if basis.len() == target_dim {
+                break;
+            }
+            let existing: Vec<u64> = span.iter().copied().collect();
+            for v in existing {
+                span.insert(mask ^ v);
+            }
+        }
+    }
+    basis
+}
+
+fn parity(cnf: &mut CnfBuilder, literals: &[i32], false_lit: i32) -> i32 {
+    if literals.is_empty() {
+        return false_lit;
+    }
+    let mut x = literals[0];
+    for &y in &literals[1..] {
+        let z = cnf.new_var();
+        cnf.add(vec![-x, -y, -z]);
+        cnf.add(vec![x, y, -z]);
+        cnf.add(vec![x, -y, z]);
+        cnf.add(vec![-x, y, z]);
+        x = z;
+    }
+    x
+}
+
+fn thresholds(cnf: &mut CnfBuilder, literals: &[i32], limit: usize, true_lit: i32) -> Vec<i32> {
+    let mut prev = vec![-true_lit; limit + 1];
+    prev[0] = true_lit;
+    for (idx, &x) in literals.iter().enumerate() {
+        let i = idx + 1;
+        let mut curr = vec![-true_lit; limit + 1];
+        curr[0] = true_lit;
+        let hi = i.min(limit);
+        for k in 1..=hi {
+            let a = prev[k];
+            let b = prev[k - 1];
+            let y = cnf.new_var();
+            cnf.add(vec![-a, y]);
+            cnf.add(vec![-x, -b, y]);
+            cnf.add(vec![-y, a, x]);
+            cnf.add(vec![-y, a, b]);
+            curr[k] = y;
+        }
+        prev = curr;
+    }
+    prev
+}
+
+fn f2_vars(enc: &EncodedInstance) -> Result<(&[Vec<i32>], &[Vec<i32>], &[Vec<i32>]), String> {
+    match &enc.vars {
+        FactorVars::F2 { a, b, c } => Ok((a, b, c)),
+        FactorVars::F3 { .. } => Err("Symbolic F2 contraction encoding requires F2".into()),
+    }
+}
+
+fn f3_vars(
+    enc: &EncodedInstance,
+) -> Result<(&[Vec<(i32, i32)>], &[Vec<(i32, i32)>], &[Vec<(i32, i32)>]), String> {
+    match &enc.vars {
+        FactorVars::F3 { a, b, c } => Ok((a, b, c)),
+        FactorVars::F2 { .. } => Err("F3 contraction encoding requires F3".into()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// F_2 v1, auto-v1, v2, v3, v4
+// ---------------------------------------------------------------------------
+
+pub fn extra_clauses_f2_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
+    if enc.q != 2 {
+        return Err("Symbolic contraction encoding requires F2".into());
+    }
+    let (a_vars, b_vars, c_vars) = f2_vars(enc)?;
+    let tp = permute_tensor(tensor, enc.perm);
+    let [da, db, dc] = tp.dims;
+    let rank = enc.rank;
+    if enc.dims_abc != [da, db, dc] {
+        return Err("Tensor geometry and factor layout differ".into());
+    }
+    let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
+    let true_lit = cnf.new_var();
+    cnf.add(vec![true_lit]);
+    for u in f2_directions(da) {
+        let mut rows = vec![0u64; db];
+        let mut cols = vec![0u64; dc];
+        for (&(a, b, c), &value) in &tp.entries {
+            if ((u >> a) & 1) != 0 && (value & 1) != 0 {
+                rows[b] ^= 1u64 << c;
+                cols[c] ^= 1u64 << b;
+            }
+        }
+        let (_, pivots) = f2_rref(&rows, dc);
+        let rho = pivots.len();
+        if rho == 0 {
+            continue;
+        }
+        if rho > rank {
+            cnf.add(vec![-true_lit]);
+            break;
+        }
+        let active: Vec<i32> = (0..rank)
+            .map(|i| {
+                let lits: Vec<i32> = (0..da)
+                    .filter(|&a| ((u >> a) & 1) != 0)
+                    .map(|a| a_vars[a][i])
+                    .collect();
+                parity(&mut cnf, &lits, -true_lit)
+            })
+            .collect();
+        let counts = thresholds(&mut cnf, &active, rho + 1, true_lit);
+        cnf.add(vec![counts[rho]]);
+        let higher = counts[rho + 1];
+        for (factors, checks) in [(b_vars, f2_nullspace(&cols, db)), (c_vars, f2_nullspace(&rows, dc))] {
+            for (i, &z) in active.iter().enumerate() {
+                for &mask in &checks {
+                    let lits: Vec<i32> = (0..factors.len())
+                        .filter(|&j| ((mask >> j) & 1) != 0)
+                        .map(|j| factors[j][i])
+                        .collect();
+                    let p = parity(&mut cnf, &lits, -true_lit);
+                    cnf.add(vec![higher, -z, -p]);
+                }
+            }
+        }
+    }
+    Ok(cnf)
+}
+
+fn comb_u128(n: usize, k: usize) -> u128 {
+    if k > n {
+        return 0;
+    }
+    let k = k.min(n - k);
+    let mut num = 1u128;
+    for i in 1..=k {
+        num = num.saturating_mul((n - k + i) as u128) / (i as u128);
+    }
+    num
+}
+
+fn combinations_with_replacement(start: usize, end: usize, k: usize) -> Vec<Vec<usize>> {
+    let mut out = Vec::new();
+    let mut cur = Vec::with_capacity(k);
+    fn rec(lo: usize, end: usize, rem: usize, cur: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        if rem == 0 {
+            out.push(cur.clone());
+            return;
+        }
+        for v in lo..end {
+            cur.push(v);
+            rec(v, end, rem - 1, cur, out);
+            cur.pop();
+        }
+    }
+    rec(start, end, k, &mut cur, &mut out);
+    out
+}
+
+pub fn extra_clauses_f2_auto(
+    enc: &EncodedInstance,
+    tensor: &IntTensor,
+    branch: &BranchSpec,
+    assume_minimal: bool,
+) -> Result<CnfBuilder, String> {
+    if enc.q != 2 {
+        return Err("Automatic contraction encoding requires F2".into());
+    }
+    let (a_vars, b_vars, c_vars) = f2_vars(enc)?;
+    let tp = permute_tensor(tensor, enc.perm);
+    let [da, db, dc] = tp.dims;
+    let rank = enc.rank;
+    if enc.dims_abc != [da, db, dc] {
+        return Err("Tensor geometry and factor layout differ".into());
+    }
+    if !(1..=4).contains(&da) || !(1..=32).contains(&rank) {
+        return extra_clauses_f2_v1(enc, tensor);
+    }
+    let alpha_lo = usize::from(assume_minimal);
+    let alpha_hi = 1usize << da;
+    let alpha_len = alpha_hi - alpha_lo;
+    let separate = branch.fixed_a0.is_some() || branch.fixed_b0.is_some();
+    let expected = (assume_minimal, usize::from(separate), branch.fixed_a0.clone());
+    if enc.f2_order.as_ref() != Some(&expected) {
+        return extra_clauses_f2_v1(enc, tensor);
+    }
+    let first: Vec<Option<usize>> = if let Some(ref fa) = branch.fixed_a0 {
+        if fa.len() != da {
+            return Err("Unexpected fixed A column width".into());
+        }
+        let mut val = 0usize;
+        for (i, &v) in fa.iter().enumerate() {
+            val |= ((v & 1) as usize) << (da - 1 - i);
+        }
+        vec![Some(val)]
+    } else if separate {
+        (alpha_lo..alpha_hi).map(Some).collect()
+    } else {
+        vec![None]
+    };
+    let tail = rank - usize::from(separate);
+    let cand_count = (first.len() as u128).saturating_mul(comb_u128(alpha_len + tail - 1, tail));
+    if cand_count > MAX_ENUM_PROFILES as u128 {
+        return extra_clauses_f2_v1(enc, tensor);
+    }
+
+    let coordinates = |value: usize| -> u64 {
+        let mut out = 0u64;
+        for i in 0..da {
+            if ((value >> (da - 1 - i)) & 1) != 0 {
+                out |= 1u64 << i;
+            }
+        }
+        out
+    };
+
+    let mut spaces = Vec::new();
+    for u in f2_directions(da) {
+        let mut rows = vec![0u64; db];
+        let mut cols = vec![0u64; dc];
+        for (&(a, b, c), &v) in &tp.entries {
+            if ((u >> a) & 1) != 0 && (v & 1) != 0 {
+                rows[b] ^= 1u64 << c;
+                cols[c] ^= 1u64 << b;
+            }
+        }
+        let rho = f2_rref(&rows, dc).1.len();
+        if rho > 0 {
+            spaces.push((u, rho, f2_nullspace(&cols, db), f2_nullspace(&rows, dc)));
+        }
+    }
+
+    let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
+    let one = cnf.new_var();
+    cnf.add(vec![one]);
+    let mut selectors = Vec::new();
+    let mut parity_cache: HashMap<(u8, usize, u64), i32> = HashMap::new();
+    let rests = combinations_with_replacement(alpha_lo, alpha_hi, tail);
+
+    for &leading in &first {
+        for rest in &rests {
+            let mut profile = Vec::with_capacity(rank);
+            if let Some(ld) = leading {
+                profile.push(coordinates(ld));
+            }
+            for &v in rest {
+                profile.push(coordinates(v));
+            }
+            let active: Vec<Vec<usize>> = spaces
+                .iter()
+                .map(|(u, _, _, _)| {
+                    profile
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, &v)| (((u & v).count_ones() & 1) != 0).then_some(i))
+                        .collect()
+                })
+                .collect();
+            if active
+                .iter()
+                .zip(&spaces)
+                .any(|(terms, space)| terms.len() < space.1)
+            {
+                continue;
+            }
+            let sel = cnf.new_var();
+            selectors.push(sel);
+            for a in 0..da {
+                for (i, &v) in profile.iter().enumerate() {
+                    let lit = a_vars[a][i];
+                    cnf.add(vec![-sel, if ((v >> a) & 1) != 0 { lit } else { -lit }]);
+                }
+            }
+            for (terms, (_, rho, bc, cc)) in active.iter().zip(&spaces) {
+                if terms.len() != *rho {
+                    continue;
+                }
+                for (axis, factors, checks) in [(1u8, b_vars, bc), (2u8, c_vars, cc)] {
+                    for &i in terms {
+                        for &mask in checks {
+                            let key = (axis, i, mask);
+                            let p = if let Some(&cached) = parity_cache.get(&key) {
+                                cached
+                            } else {
+                                let lits: Vec<i32> = (0..factors.len())
+                                    .filter(|&j| ((mask >> j) & 1) != 0)
+                                    .map(|j| factors[j][i])
+                                    .collect();
+                                let l = parity(&mut cnf, &lits, -one);
+                                parity_cache.insert(key, l);
+                                l
+                            };
+                            cnf.add(vec![-sel, -p]);
+                        }
+                    }
+                }
+            }
+            if cnf.clauses.len() + 1 > MAX_ENUM_CLAUSES {
+                return extra_clauses_f2_v1(enc, tensor);
+            }
+        }
+    }
+    if !selectors.is_empty() {
+        cnf.add(selectors);
+    } else {
+        cnf.add(vec![-one]);
+    }
+    Ok(cnf)
+}
+
+fn get_parity_cached(
+    cnf: &mut CnfBuilder,
+    cache: &mut HashMap<(u8, usize, u64), i32>,
+    true_lit: i32,
+    axis: u8,
+    factors: &[Vec<i32>],
+    col: usize,
+    mask: u64,
+) -> i32 {
+    let key = (axis, col, mask);
+    if let Some(&lit) = cache.get(&key) {
+        return lit;
+    }
+    let lits: Vec<i32> = (0..factors.len())
+        .filter(|&j| ((mask >> j) & 1) != 0)
+        .map(|j| factors[j][col])
+        .collect();
+    let lit = parity(cnf, &lits, -true_lit);
+    cache.insert(key, lit);
+    lit
+}
+
+pub fn extra_clauses_f2_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
+    if enc.q != 2 {
+        return Err("Symbolic contraction encoding requires F2".into());
+    }
+    let (a_vars, b_vars, c_vars) = f2_vars(enc)?;
+    let tp = permute_tensor(tensor, enc.perm);
+    let [da, db, dc] = tp.dims;
+    let rank = enc.rank;
+    if enc.dims_abc != [da, db, dc] {
+        return Err("Tensor geometry and factor layout differ".into());
+    }
+    let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
+    let true_lit = cnf.new_var();
+    cnf.add(vec![true_lit]);
+    let mut parity_cache = HashMap::new();
+
+    for u in f2_directions(da) {
+        let mut rows = vec![0u64; db];
+        let mut cols = vec![0u64; dc];
+        for (&(a, b, c), &value) in &tp.entries {
+            if ((u >> a) & 1) != 0 && (value & 1) != 0 {
+                rows[b] ^= 1u64 << c;
+                cols[c] ^= 1u64 << b;
+            }
+        }
+        let rho = f2_rref(&rows, dc).1.len();
+        if rho == 0 {
+            continue;
+        }
+        if rho > rank {
+            cnf.add(vec![-true_lit]);
+            break;
+        }
+        let active: Vec<i32> = (0..rank)
+            .map(|i| get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 0, a_vars, i, u))
+            .collect();
+        let limit = (rank + 1).min(rho + 2);
+        let counts = thresholds(&mut cnf, &active, limit, true_lit);
+        cnf.add(vec![counts[rho]]);
+        let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
+        let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
+        let b_checks = f2_min_weight_nullspace(&cols, db);
+        let c_checks = f2_min_weight_nullspace(&rows, dc);
+        let mut b_terms = Vec::with_capacity(rank * b_checks.len());
+        for (i, &z) in active.iter().enumerate() {
+            for &mask in &b_checks {
+                let p = get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 1, b_vars, i, mask);
+                b_terms.push((z, p));
+            }
+        }
+        let mut c_terms = Vec::with_capacity(rank * c_checks.len());
+        for (i, &z) in active.iter().enumerate() {
+            for &mask in &c_checks {
+                let p = get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 2, c_vars, i, mask);
+                c_terms.push((z, p));
+            }
+        }
+        for &(z, p) in &b_terms {
+            cnf.add(vec![higher1, -z, -p]);
+        }
+        for &(z, p) in &c_terms {
+            cnf.add(vec![higher1, -z, -p]);
+        }
+        if rho + 1 <= rank && !b_checks.is_empty() && !c_checks.is_empty() {
+            let dich = cnf.new_var();
+            for &(z, p) in &b_terms {
+                cnf.add(vec![higher2, dich, -z, -p]);
+            }
+            for &(z, p) in &c_terms {
+                cnf.add(vec![higher2, -dich, -z, -p]);
+            }
+        }
+    }
+    Ok(cnf)
+}
+
+fn add_f2_rank_le1(cnf: &mut CnfBuilder, active: &[i32], checks_lits: &[Vec<i32>], le1_lit: i32) {
+    let q = checks_lits[0].len();
+    let v: Vec<i32> = (0..q).map(|_| cnf.new_var()).collect();
+    let f: Vec<i32> = (0..active.len()).map(|_| cnf.new_var()).collect();
+    for (m, &z_m) in active.iter().enumerate() {
+        let row = &checks_lits[m];
+        let f_m = f[m];
+        for j in 0..q {
+            let p = row[j];
+            let v_j = v[j];
+            cnf.add(vec![-le1_lit, -z_m, -p, f_m]);
+            cnf.add(vec![-le1_lit, -z_m, -p, v_j]);
+            cnf.add(vec![-le1_lit, -z_m, -f_m, -v_j, p]);
+        }
+    }
+}
+
+pub fn extra_clauses_f2_v3(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
+    if enc.q != 2 {
+        return Err("Symbolic contraction encoding requires F2".into());
+    }
+    let (a_vars, b_vars, c_vars) = f2_vars(enc)?;
+    let tp = permute_tensor(tensor, enc.perm);
+    let [da, db, dc] = tp.dims;
+    let rank = enc.rank;
+    if enc.dims_abc != [da, db, dc] {
+        return Err("Tensor geometry and factor layout differ".into());
+    }
+    let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
+    let true_lit = cnf.new_var();
+    cnf.add(vec![true_lit]);
+    let mut parity_cache = HashMap::new();
+
+    for u in f2_directions(da) {
+        let mut rows = vec![0u64; db];
+        let mut cols = vec![0u64; dc];
+        for (&(a, b, c), &value) in &tp.entries {
+            if ((u >> a) & 1) != 0 && (value & 1) != 0 {
+                rows[b] ^= 1u64 << c;
+                cols[c] ^= 1u64 << b;
+            }
+        }
+        let rho = f2_rref(&rows, dc).1.len();
+        if rho == 0 {
+            continue;
+        }
+        if rho > rank {
+            cnf.add(vec![-true_lit]);
+            break;
+        }
+        let active: Vec<i32> = (0..rank)
+            .map(|i| get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 0, a_vars, i, u))
+            .collect();
+        let limit = (rank + 1).min(rho + 3);
+        let counts = thresholds(&mut cnf, &active, limit, true_lit);
+        cnf.add(vec![counts[rho]]);
+        let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
+        let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
+        let higher3 = if rho + 3 <= limit { counts[rho + 3] } else { -true_lit };
+        let b_checks = f2_min_weight_nullspace(&cols, db);
+        let c_checks = f2_min_weight_nullspace(&rows, dc);
+        let b_rows: Vec<Vec<i32>> = if !b_checks.is_empty() {
+            (0..rank)
+                .map(|i| {
+                    b_checks
+                        .iter()
+                        .map(|&mask| {
+                            get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 1, b_vars, i, mask)
+                        })
+                        .collect()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let c_rows: Vec<Vec<i32>> = if !c_checks.is_empty() {
+            (0..rank)
+                .map(|i| {
+                    c_checks
+                        .iter()
+                        .map(|&mask| {
+                            get_parity_cached(&mut cnf, &mut parity_cache, true_lit, 2, c_vars, i, mask)
+                        })
+                        .collect()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        for (i, &z) in active.iter().enumerate() {
+            if !b_rows.is_empty() {
+                for &p in &b_rows[i] {
+                    cnf.add(vec![higher1, -z, -p]);
+                }
+            }
+            if !c_rows.is_empty() {
+                for &p in &c_rows[i] {
+                    cnf.add(vec![higher1, -z, -p]);
+                }
+            }
+        }
+
+        if rho + 1 <= rank {
+            let mut eb_nz = None;
+            let mut ec_nz = None;
+            if !b_checks.is_empty() && !c_checks.is_empty() {
+                let eb = cnf.new_var();
+                let ec = cnf.new_var();
+                for (i, &z) in active.iter().enumerate() {
+                    for &p in &b_rows[i] {
+                        cnf.add(vec![-z, -p, eb]);
+                    }
+                    for &p in &c_rows[i] {
+                        cnf.add(vec![-z, -p, ec]);
+                    }
+                }
+                cnf.add(vec![higher2, -eb, -ec]);
+                eb_nz = Some(eb);
+                ec_nz = Some(ec);
+            }
+
+            let mut eb_le1 = None;
+            let mut ec_le1 = None;
+            if b_checks.len() >= 2 {
+                let le1 = cnf.new_var();
+                add_f2_rank_le1(&mut cnf, &active, &b_rows, le1);
+                cnf.add(vec![higher2, le1]);
+                eb_le1 = Some(le1);
+            }
+            if c_checks.len() >= 2 {
+                let le1 = cnf.new_var();
+                add_f2_rank_le1(&mut cnf, &active, &c_rows, le1);
+                cnf.add(vec![higher2, le1]);
+                ec_le1 = Some(le1);
+            }
+
+            if rho + 2 <= rank && !b_checks.is_empty() && !c_checks.is_empty() {
+                let (eb, ec) = (eb_nz.unwrap(), ec_nz.unwrap());
+                if let Some(le1) = eb_le1 {
+                    cnf.add(vec![higher3, -eb, -ec, le1]);
+                }
+                if let Some(le1) = ec_le1 {
+                    cnf.add(vec![higher3, -eb, -ec, le1]);
+                }
+            }
+        }
+    }
+    Ok(cnf)
+}
+
+fn add_f2_rank_le2(
+    cnf: &mut CnfBuilder,
+    cache: &mut HashMap<(u8, usize, u64), i32>,
+    true_lit: i32,
+    active: &[i32],
+    axis: u8,
+    var_vecs: &[Vec<i32>],
+    basis_masks: &[u64],
+    le2_lit: i32,
+) {
+    assert_eq!(basis_masks.len(), 3);
+    let mut sel_vars = Vec::with_capacity(7);
+    for w in 1u8..8 {
+        let mut comb_mask = 0u64;
+        for j in 0..3 {
+            if ((w >> j) & 1) != 0 {
+                comb_mask ^= basis_masks[j];
+            }
+        }
+        let sel_w = cnf.new_var();
+        sel_vars.push(sel_w);
+        for (m, &z_m) in active.iter().enumerate() {
+            let p = get_parity_cached(cnf, cache, true_lit, axis, var_vecs, m, comb_mask);
+            if p == true_lit {
+                cnf.add(vec![-sel_w, -z_m]);
+            } else if p == -true_lit {
+                continue;
+            } else {
+                cnf.add(vec![-sel_w, -z_m, -p]);
+            }
+        }
+    }
+    let mut cl = Vec::with_capacity(8);
+    cl.push(-le2_lit);
+    cl.extend(sel_vars);
+    cnf.add(cl);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_f2_direction_v4(
+    cnf: &mut CnfBuilder,
+    cache: &mut HashMap<(u8, usize, u64), i32>,
+    rank: usize,
+    true_lit: i32,
+    m_axis: u8,
+    m_vars: &[Vec<i32>],
+    u: u64,
+    s1_axis: u8,
+    s1_vars: &[Vec<i32>],
+    d1: usize,
+    cols: &[u64],
+    s2_axis: u8,
+    s2_vars: &[Vec<i32>],
+    d2: usize,
+    rows: &[u64],
+    rho: usize,
+) {
+    let active: Vec<i32> = (0..rank)
+        .map(|i| get_parity_cached(cnf, cache, true_lit, m_axis, m_vars, i, u))
+        .collect();
+    let limit = (rank + 1).min(rho + 4);
+    let counts = thresholds(cnf, &active, limit, true_lit);
+    cnf.add(vec![counts[rho]]);
+    let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
+    let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
+    let higher3 = if rho + 3 <= limit { counts[rho + 3] } else { -true_lit };
+    let higher4 = if rho + 4 <= limit { counts[rho + 4] } else { -true_lit };
+
+    let s1_checks = f2_min_weight_nullspace(cols, d1);
+    let s2_checks = f2_min_weight_nullspace(rows, d2);
+    let s1_rows: Vec<Vec<i32>> = if !s1_checks.is_empty() {
+        (0..rank)
+            .map(|i| {
+                s1_checks
+                    .iter()
+                    .map(|&mask| {
+                        get_parity_cached(cnf, cache, true_lit, s1_axis, s1_vars, i, mask)
+                    })
+                    .collect()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let s2_rows: Vec<Vec<i32>> = if !s2_checks.is_empty() {
+        (0..rank)
+            .map(|i| {
+                s2_checks
+                    .iter()
+                    .map(|&mask| {
+                        get_parity_cached(cnf, cache, true_lit, s2_axis, s2_vars, i, mask)
+                    })
+                    .collect()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    for (i, &z) in active.iter().enumerate() {
+        if !s1_rows.is_empty() {
+            for &p in &s1_rows[i] {
+                cnf.add(vec![higher1, -z, -p]);
+            }
+        }
+        if !s2_rows.is_empty() {
+            for &p in &s2_rows[i] {
+                cnf.add(vec![higher1, -z, -p]);
+            }
+        }
+    }
+
+    if rho + 1 <= rank {
+        let mut e1_nz = None;
+        let mut e2_nz = None;
+        if !s1_checks.is_empty() && !s2_checks.is_empty() {
+            let e1 = cnf.new_var();
+            let e2 = cnf.new_var();
+            for (i, &z) in active.iter().enumerate() {
+                for &p in &s1_rows[i] {
+                    cnf.add(vec![-z, -p, e1]);
+                }
+                for &p in &s2_rows[i] {
+                    cnf.add(vec![-z, -p, e2]);
+                }
+            }
+            cnf.add(vec![higher2, -e1, -e2]);
+            e1_nz = Some(e1);
+            e2_nz = Some(e2);
+        }
+
+        let mut e1_le1 = None;
+        let mut e2_le1 = None;
+        if s1_checks.len() >= 2 {
+            let le1 = cnf.new_var();
+            add_f2_rank_le1(cnf, &active, &s1_rows, le1);
+            cnf.add(vec![higher2, le1]);
+            e1_le1 = Some(le1);
+        }
+        if s2_checks.len() >= 2 {
+            let le1 = cnf.new_var();
+            add_f2_rank_le1(cnf, &active, &s2_rows, le1);
+            cnf.add(vec![higher2, le1]);
+            e2_le1 = Some(le1);
+        }
+
+        if rho + 2 <= rank && !s1_checks.is_empty() && !s2_checks.is_empty() {
+            let (e1, e2) = (e1_nz.unwrap(), e2_nz.unwrap());
+            if let Some(le1) = e1_le1 {
+                cnf.add(vec![higher3, -e1, -e2, le1]);
+            }
+            if let Some(le1) = e2_le1 {
+                cnf.add(vec![higher3, -e1, -e2, le1]);
+            }
+        }
+
+        if rho + 2 <= rank {
+            if s1_checks.len() == 3 {
+                let le2 = cnf.new_var();
+                add_f2_rank_le2(cnf, cache, true_lit, &active, s1_axis, s1_vars, &s1_checks, le2);
+                cnf.add(vec![higher3, le2]);
+                if rho + 3 <= rank {
+                    if let Some(e2) = e2_nz {
+                        cnf.add(vec![higher4, -e2, le2]);
+                    }
+                }
+            }
+            if s2_checks.len() == 3 {
+                let le2 = cnf.new_var();
+                add_f2_rank_le2(cnf, cache, true_lit, &active, s2_axis, s2_vars, &s2_checks, le2);
+                cnf.add(vec![higher3, le2]);
+                if rho + 3 <= rank {
+                    if let Some(e1) = e1_nz {
+                        cnf.add(vec![higher4, -e1, le2]);
+                    }
+                }
+            }
+        }
+
+        if rho + 3 <= rank {
+            if let (Some(l1), Some(l2)) = (e1_le1, e2_le1) {
+                cnf.add(vec![higher4, l1, l2]);
+            }
+        }
+    }
+}
+
+pub fn extra_clauses_f2_v4(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
+    if enc.q != 2 {
+        return Err("Symbolic contraction encoding requires F2".into());
+    }
+    let (a_vars, b_vars, c_vars) = f2_vars(enc)?;
+    let tp = permute_tensor(tensor, enc.perm);
+    let [da, db, dc] = tp.dims;
+    let rank = enc.rank;
+    if enc.dims_abc != [da, db, dc] {
+        return Err("Tensor geometry and factor layout differ".into());
+    }
+    let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
+    let true_lit = cnf.new_var();
+    cnf.add(vec![true_lit]);
+    let mut parity_cache = HashMap::new();
+
+    for u in f2_directions(da) {
+        let mut rows = vec![0u64; db];
+        let mut cols = vec![0u64; dc];
+        for (&(a, b, c), &value) in &tp.entries {
+            if ((u >> a) & 1) != 0 && (value & 1) != 0 {
+                rows[b] ^= 1u64 << c;
+                cols[c] ^= 1u64 << b;
+            }
+        }
+        let rho = f2_rref(&rows, dc).1.len();
+        if rho == 0 {
+            continue;
+        }
+        if rho > rank {
+            cnf.add(vec![-true_lit]);
+            break;
+        }
+        emit_f2_direction_v4(
+            &mut cnf,
+            &mut parity_cache,
+            rank,
+            true_lit,
+            0,
+            a_vars,
+            u,
+            1,
+            b_vars,
+            db,
+            &cols,
+            2,
+            c_vars,
+            dc,
+            &rows,
+            rho,
+        );
+    }
+    Ok(cnf)
+}
+
+// ---------------------------------------------------------------------------
+// F_3 Helpers, Shared Linear Cache, v1 and v2
+// ---------------------------------------------------------------------------
+
+fn f3_proj_normalize(vec: &[u8]) -> Vec<u8> {
+    for &v in vec {
+        let vm = v % 3;
+        if vm != 0 {
+            if vm == 1 {
+                return vec.iter().map(|&x| x % 3).collect();
+            }
+            return vec.iter().map(|&x| (2 * (x % 3)) % 3).collect();
+        }
+    }
+    panic!("Cannot projectively normalize zero vector");
+}
+
+fn f3_directions(dimension: usize) -> Vec<Vec<u8>> {
+    if dimension <= 4 {
+        let mut out = Vec::new();
+        fn prod(len: usize, cur: &mut Vec<u8>, out: &mut Vec<Vec<u8>>) {
+            if len == 0 {
+                out.push(cur.clone());
+                return;
+            }
+            for h in 0u8..3 {
+                cur.push(h);
+                prod(len - 1, cur, out);
+                cur.pop();
+            }
+        }
+        for first in 0..dimension {
+            let mut prefix = vec![0u8; first];
+            prefix.push(1);
+            let tail_len = dimension - first - 1;
+            if tail_len == 0 {
+                out.push(prefix);
+            } else {
+                let mut cur = prefix;
+                prod(tail_len, &mut cur, &mut out);
+            }
+        }
+        return out;
+    }
+    let mut out = Vec::with_capacity(MAX_DIRECTIONS);
+    for i in 0..dimension {
+        if out.len() == MAX_DIRECTIONS {
+            return out;
+        }
+        let mut v = vec![0u8; dimension];
+        v[i] = 1;
+        out.push(v);
+    }
+    for i in 0..dimension {
+        for j in (i + 1)..dimension {
+            for s in [1u8, 2u8] {
+                if out.len() == MAX_DIRECTIONS {
+                    return out;
+                }
+                let mut v = vec![0u8; dimension];
+                v[i] = 1;
+                v[j] = s;
+                out.push(v);
+            }
+        }
+    }
+    out
+}
+
+fn f3_rref(rows: &[Vec<u8>], width: usize) -> (Vec<Vec<u8>>, Vec<usize>) {
+    let mut mat: Vec<Vec<u8>> = rows
+        .iter()
+        .map(|r| r.iter().map(|&x| x % 3).collect())
+        .collect();
+    let mut pivots = Vec::new();
+    for j in 0..width {
+        let k = pivots.len();
+        let Some(piv) = (k..mat.len()).find(|&i| mat[i][j] != 0) else {
+            continue;
+        };
+        mat.swap(k, piv);
+        if mat[k][j] == 2 {
+            for x in &mut mat[k] {
+                *x = (2 * *x) % 3;
+            }
+        }
+        for i in 0..mat.len() {
+            if i != k && mat[i][j] != 0 {
+                let f = mat[i][j];
+                for c in 0..width {
+                    let sub = (f * mat[k][c]) % 3;
+                    mat[i][c] = (mat[i][c] + 3 - sub) % 3;
+                }
+            }
+        }
+        pivots.push(j);
+    }
+    mat.truncate(pivots.len());
+    (mat, pivots)
+}
+
+fn f3_nullspace(rows: &[Vec<u8>], width: usize) -> Vec<Vec<u8>> {
+    let (reduced, pivots) = f3_rref(rows, width);
+    let piv_set: HashSet<usize> = pivots.iter().copied().collect();
+    let mut basis = Vec::new();
+    for j in 0..width {
+        if piv_set.contains(&j) {
+            continue;
+        }
+        let mut vec = vec![0u8; width];
+        vec[j] = 1;
+        for (row, &p) in reduced.iter().zip(&pivots) {
+            if row[j] != 0 {
+                vec[p] = (3 - row[j]) % 3;
+            }
+        }
+        basis.push(f3_proj_normalize(&vec));
+    }
+    basis
+}
+
+struct F3LinearCache {
+    val_cache: HashMap<(u8, usize, Vec<u8>), (i32, i32)>,
+    nz_cache: HashMap<(u8, usize, Vec<u8>), i32>,
+}
+
+impl F3LinearCache {
+    fn new() -> Self {
+        Self {
+            val_cache: HashMap::new(),
+            nz_cache: HashMap::new(),
+        }
+    }
+
+    fn split(proj_vec: &[u8]) -> (Option<usize>, Option<(Vec<u8>, Vec<u8>, u8)>) {
+        let terms: Vec<(usize, u8)> = proj_vec
+            .iter()
+            .enumerate()
+            .filter_map(|(j, &c)| (c != 0).then_some((j, c)))
+            .collect();
+        assert!(!terms.is_empty(), "Zero vector passed to F3LinearCache");
+        if terms.len() == 1 {
+            return (Some(terms[0].0), None);
+        }
+        let mid = terms.len() / 2;
+        let d = proj_vec.len();
+        let mut left = vec![0u8; d];
+        for &(j, c) in &terms[..mid] {
+            left[j] = c;
+        }
+        let sign = terms[mid].1;
+        let mut right = vec![0u8; d];
+        for &(j, c) in &terms[mid..] {
+            right[j] = if sign == 1 { c } else { (2 * c) % 3 };
+        }
+        (None, Some((left, right, sign)))
+    }
+
+    fn get_value(
+        &mut self,
+        cnf: &mut CnfBuilder,
+        axis: u8,
+        factors: &[Vec<(i32, i32)>],
+        col: usize,
+        proj_vec: &[u8],
+    ) -> (i32, i32) {
+        let key = (axis, col, proj_vec.to_vec());
+        if let Some(&cached) = self.val_cache.get(&key) {
+            return cached;
+        }
+        let res = match Self::split(proj_vec) {
+            (Some(single_j), None) => factors[single_j][col],
+            (None, Some((left, right, sign))) => {
+                let x = self.get_value(cnf, axis, factors, col, &left);
+                let y = self.get_value(cnf, axis, factors, col, &right);
+                let s_nz = cnf.new_var();
+                let s_neg = cnf.new_var();
+                let gates = f3_gate_tables();
+                let tbl = if sign == 1 { &gates.add2 } else { &gates.sub2 };
+                cnf.add_table(&[x.0, x.1, y.0, y.1, s_nz, s_neg], tbl);
+                (s_nz, s_neg)
+            }
+            _ => unreachable!(),
+        };
+        self.val_cache.insert(key, res);
+        res
+    }
+
+    fn get_nz(
+        &mut self,
+        cnf: &mut CnfBuilder,
+        axis: u8,
+        factors: &[Vec<(i32, i32)>],
+        col: usize,
+        proj_vec: &[u8],
+    ) -> i32 {
+        let key = (axis, col, proj_vec.to_vec());
+        if let Some(&cached) = self.nz_cache.get(&key) {
+            return cached;
+        }
+        let res = match Self::split(proj_vec) {
+            (Some(single_j), None) => factors[single_j][col].0,
+            (None, Some((left, right, sign))) => {
+                let x = self.get_value(cnf, axis, factors, col, &left);
+                let y = self.get_value(cnf, axis, factors, col, &right);
+                let z = cnf.new_var();
+                let gates = f3_gate_tables();
+                let tbl = if sign == 1 {
+                    &gates.nz2_add
+                } else {
+                    &gates.nz2_sub
+                };
+                cnf.add_table(&[x.0, x.1, y.0, y.1, z], tbl);
+                z
+            }
+            _ => unreachable!(),
+        };
+        self.nz_cache.insert(key, res);
+        res
+    }
+}
+
+pub fn extra_clauses_f3_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
+    if enc.q != 3 {
+        return Err("F3 contraction encoding requires F3".into());
+    }
+    let (a_vars, b_vars, c_vars) = f3_vars(enc)?;
+    let tp = permute_tensor(tensor, enc.perm);
+    let [da, db, dc] = tp.dims;
+    let rank = enc.rank;
+    if enc.dims_abc != [da, db, dc] {
+        return Err("Tensor geometry and factor layout differ".into());
+    }
+    let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
+    let true_lit = cnf.new_var();
+    cnf.add(vec![true_lit]);
+    let mut cache = F3LinearCache::new();
+
+    for u in f3_directions(da) {
+        let mut rows = vec![vec![0u8; dc]; db];
+        let mut cols = vec![vec![0u8; db]; dc];
+        for (&(a, b, c), &value) in &tp.entries {
+            let ua = u[a];
+            if ua != 0 {
+                let contrib = ((ua as i64 * value).rem_euclid(3)) as u8;
+                if contrib != 0 {
+                    rows[b][c] = (rows[b][c] + contrib) % 3;
+                    cols[c][b] = (cols[c][b] + contrib) % 3;
+                }
+            }
+        }
+        let rho = f3_rref(&rows, dc).1.len();
+        if rho == 0 {
+            continue;
+        }
+        if rho > rank {
+            cnf.add(vec![-true_lit]);
+            break;
+        }
+        let active: Vec<i32> = (0..rank)
+            .map(|i| cache.get_nz(&mut cnf, 0, a_vars, i, &u))
+            .collect();
+        let limit = (rank + 1).min(rho + 2);
+        let counts = thresholds(&mut cnf, &active, limit, true_lit);
+        cnf.add(vec![counts[rho]]);
+        let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
+        let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
+        let ns_b = f3_nullspace(&cols, db);
+        let ns_c = f3_nullspace(&rows, dc);
+        let q_b = ns_b.len();
+        let q_c = ns_c.len();
+
+        let mut b_terms = Vec::with_capacity(rank * q_b);
+        for (i, &z) in active.iter().enumerate() {
+            for vec in &ns_b {
+                let p = cache.get_nz(&mut cnf, 1, b_vars, i, vec);
+                b_terms.push((z, p));
+            }
+        }
+        let mut c_terms = Vec::with_capacity(rank * q_c);
+        for (i, &z) in active.iter().enumerate() {
+            for vec in &ns_c {
+                let p = cache.get_nz(&mut cnf, 2, c_vars, i, vec);
+                c_terms.push((z, p));
+            }
+        }
+        for &(z, p) in &b_terms {
+            cnf.add(vec![higher1, -z, -p]);
+        }
+        for &(z, p) in &c_terms {
+            cnf.add(vec![higher1, -z, -p]);
+        }
+
+        if rho + 1 <= rank {
+            if q_b > 0 && q_c > 0 {
+                let eb_nz = cnf.new_var();
+                let ec_nz = cnf.new_var();
+                for &(z, p) in &b_terms {
+                    cnf.add(vec![-z, -p, eb_nz]);
+                }
+                for &(z, p) in &c_terms {
+                    cnf.add(vec![-z, -p, ec_nz]);
+                }
+                cnf.add(vec![higher2, -eb_nz, -ec_nz]);
+            } else if q_b == 0 && q_c == 2 {
+                let (w0, w1) = (&ns_c[0], &ns_c[1]);
+                let sum: Vec<u8> = w0.iter().zip(w1).map(|(&x, &y)| (x + y) % 3).collect();
+                let dif: Vec<u8> = w0.iter().zip(w1).map(|(&x, &y)| (x + 3 - y) % 3).collect();
+                let lines = [
+                    w0.clone(),
+                    w1.clone(),
+                    f3_proj_normalize(&sum),
+                    f3_proj_normalize(&dif),
+                ];
+                let line_ok: Vec<i32> = (0..4).map(|_| cnf.new_var()).collect();
+                for (j, vec) in lines.iter().enumerate() {
+                    let ok = line_ok[j];
+                    for (i, &z) in active.iter().enumerate() {
+                        let p = cache.get_nz(&mut cnf, 2, c_vars, i, vec);
+                        cnf.add(vec![-ok, -z, -p]);
+                    }
+                }
+                let mut cl = vec![higher2];
+                cl.extend(line_ok);
+                cnf.add(cl);
+            } else if q_c == 0 && q_b == 2 {
+                let (w0, w1) = (&ns_b[0], &ns_b[1]);
+                let sum: Vec<u8> = w0.iter().zip(w1).map(|(&x, &y)| (x + y) % 3).collect();
+                let dif: Vec<u8> = w0.iter().zip(w1).map(|(&x, &y)| (x + 3 - y) % 3).collect();
+                let lines = [
+                    w0.clone(),
+                    w1.clone(),
+                    f3_proj_normalize(&sum),
+                    f3_proj_normalize(&dif),
+                ];
+                let line_ok: Vec<i32> = (0..4).map(|_| cnf.new_var()).collect();
+                for (j, vec) in lines.iter().enumerate() {
+                    let ok = line_ok[j];
+                    for (i, &z) in active.iter().enumerate() {
+                        let p = cache.get_nz(&mut cnf, 1, b_vars, i, vec);
+                        cnf.add(vec![-ok, -z, -p]);
+                    }
+                }
+                let mut cl = vec![higher2];
+                cl.extend(line_ok);
+                cnf.add(cl);
+            }
+        }
+    }
+    Ok(cnf)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_f3_rank_le1(
+    cnf: &mut CnfBuilder,
+    cache: &mut F3LinearCache,
+    active: &[i32],
+    val_rows: Option<&[Vec<(i32, i32)>]>,
+    le1_lit: i32,
+    axis: u8,
+    side_vars: &[Vec<(i32, i32)>],
+    ns_vecs: &[Vec<u8>],
+) {
+    let q = ns_vecs.len();
+    assert!(q >= 2);
+    if q == 2 {
+        let line_ok: Vec<i32> = (0..4).map(|_| cnf.new_var()).collect();
+        let (w0, w1) = (&ns_vecs[0], &ns_vecs[1]);
+        let sum: Vec<u8> = w0.iter().zip(w1).map(|(&x, &y)| (x + y) % 3).collect();
+        let dif: Vec<u8> = w0.iter().zip(w1).map(|(&x, &y)| (x + 3 - y) % 3).collect();
+        let lines = [
+            w0.clone(),
+            w1.clone(),
+            f3_proj_normalize(&sum),
+            f3_proj_normalize(&dif),
+        ];
+        for (j, vec) in lines.iter().enumerate() {
+            let ok = line_ok[j];
+            for (i, &z) in active.iter().enumerate() {
+                let p = cache.get_nz(cnf, axis, side_vars, i, vec);
+                cnf.add(vec![-ok, -z, -p]);
+            }
+        }
+        let mut cl = vec![-le1_lit];
+        cl.extend(line_ok);
+        cnf.add(cl);
+        return;
+    }
+
+    let val_rows = val_rows.expect("val_rows required for q >= 3");
+    let mul_gate = &f3_gate_tables().mul_eq;
+    let mut v = Vec::with_capacity(q);
+    for _ in 0..q {
+        let vnz = cnf.new_var();
+        let vneg = cnf.new_var();
+        cnf.add(vec![vnz, -vneg]);
+        v.push((vnz, vneg));
+    }
+    for (m, &z_m) in active.iter().enumerate() {
+        let fnz = cnf.new_var();
+        let fneg = cnf.new_var();
+        cnf.add(vec![fnz, -fneg]);
+        let row = &val_rows[m];
+        for j in 0..q {
+            let (vnz, vneg) = v[j];
+            let (pnz, pneg) = row[j];
+            let lits = [fnz, fneg, vnz, vneg, pnz, pneg];
+            for clause in mul_gate {
+                let mut cl = Vec::with_capacity(clause.len() + 2);
+                cl.push(-le1_lit);
+                cl.push(-z_m);
+                for &lit in clause {
+                    cl.push(if lit > 0 {
+                        lits[(lit - 1) as usize]
+                    } else {
+                        -lits[(-lit - 1) as usize]
+                    });
+                }
+                cnf.add(cl);
+            }
+        }
+    }
+}
+
+pub fn extra_clauses_f3_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<CnfBuilder, String> {
+    if enc.q != 3 {
+        return Err("F3 contraction encoding requires F3".into());
+    }
+    let (a_vars, b_vars, c_vars) = f3_vars(enc)?;
+    let tp = permute_tensor(tensor, enc.perm);
+    let [da, db, dc] = tp.dims;
+    let rank = enc.rank;
+    if enc.dims_abc != [da, db, dc] {
+        return Err("Tensor geometry and factor layout differ".into());
+    }
+    let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
+    let true_lit = cnf.new_var();
+    cnf.add(vec![true_lit]);
+    let mut cache = F3LinearCache::new();
+
+    for u in f3_directions(da) {
+        let mut rows = vec![vec![0u8; dc]; db];
+        let mut cols = vec![vec![0u8; db]; dc];
+        for (&(a, b, c), &value) in &tp.entries {
+            let ua = u[a];
+            if ua != 0 {
+                let contrib = ((ua as i64 * value).rem_euclid(3)) as u8;
+                if contrib != 0 {
+                    rows[b][c] = (rows[b][c] + contrib) % 3;
+                    cols[c][b] = (cols[c][b] + contrib) % 3;
+                }
+            }
+        }
+        let rho = f3_rref(&rows, dc).1.len();
+        if rho == 0 {
+            continue;
+        }
+        if rho > rank {
+            cnf.add(vec![-true_lit]);
+            break;
+        }
+        let active: Vec<i32> = (0..rank)
+            .map(|i| cache.get_nz(&mut cnf, 0, a_vars, i, &u))
+            .collect();
+        let limit = (rank + 1).min(rho + 4);
+        let counts = thresholds(&mut cnf, &active, limit, true_lit);
+        cnf.add(vec![counts[rho]]);
+        let higher1 = if rho + 1 <= limit { counts[rho + 1] } else { -true_lit };
+        let higher2 = if rho + 2 <= limit { counts[rho + 2] } else { -true_lit };
+        let higher3 = if rho + 3 <= limit { counts[rho + 3] } else { -true_lit };
+        let higher4 = if rho + 4 <= limit { counts[rho + 4] } else { -true_lit };
+
+        let ns1 = f3_nullspace(&cols, db);
+        let ns2 = f3_nullspace(&rows, dc);
+        let q1 = ns1.len();
+        let q2 = ns2.len();
+
+        let (s1_vals, s1_terms) = if q1 >= 3 {
+            let vals: Vec<Vec<(i32, i32)>> = (0..rank)
+                .map(|i| {
+                    ns1.iter()
+                        .map(|vec| cache.get_value(&mut cnf, 1, b_vars, i, vec))
+                        .collect()
+                })
+                .collect();
+            let mut terms = Vec::with_capacity(rank * q1);
+            for i in 0..rank {
+                for j in 0..q1 {
+                    terms.push((active[i], vals[i][j].0));
+                }
+            }
+            (Some(vals), terms)
+        } else {
+            let mut terms = Vec::with_capacity(rank * q1);
+            for (i, &z) in active.iter().enumerate() {
+                for vec in &ns1 {
+                    terms.push((z, cache.get_nz(&mut cnf, 1, b_vars, i, vec)));
+                }
+            }
+            (None, terms)
+        };
+
+        let (s2_vals, s2_terms) = if q2 >= 3 {
+            let vals: Vec<Vec<(i32, i32)>> = (0..rank)
+                .map(|i| {
+                    ns2.iter()
+                        .map(|vec| cache.get_value(&mut cnf, 2, c_vars, i, vec))
+                        .collect()
+                })
+                .collect();
+            let mut terms = Vec::with_capacity(rank * q2);
+            for i in 0..rank {
+                for j in 0..q2 {
+                    terms.push((active[i], vals[i][j].0));
+                }
+            }
+            (Some(vals), terms)
+        } else {
+            let mut terms = Vec::with_capacity(rank * q2);
+            for (i, &z) in active.iter().enumerate() {
+                for vec in &ns2 {
+                    terms.push((z, cache.get_nz(&mut cnf, 2, c_vars, i, vec)));
+                }
+            }
+            (None, terms)
+        };
+
+        for &(z, p) in &s1_terms {
+            cnf.add(vec![higher1, -z, -p]);
+        }
+        for &(z, p) in &s2_terms {
+            cnf.add(vec![higher1, -z, -p]);
+        }
+
+        if rho + 1 <= rank {
+            let mut e1_nz = None;
+            let mut e2_nz = None;
+            if q1 > 0 && q2 > 0 {
+                let e1 = cnf.new_var();
+                let e2 = cnf.new_var();
+                for &(z, p) in &s1_terms {
+                    cnf.add(vec![-z, -p, e1]);
+                }
+                for &(z, p) in &s2_terms {
+                    cnf.add(vec![-z, -p, e2]);
+                }
+                cnf.add(vec![higher2, -e1, -e2]);
+                e1_nz = Some(e1);
+                e2_nz = Some(e2);
+            }
+
+            let mut e1_le1 = None;
+            let mut e2_le1 = None;
+            if q1 >= 2 {
+                let le1 = cnf.new_var();
+                add_f3_rank_le1(
+                    &mut cnf,
+                    &mut cache,
+                    &active,
+                    s1_vals.as_deref(),
+                    le1,
+                    1,
+                    b_vars,
+                    &ns1,
+                );
+                cnf.add(vec![higher2, le1]);
+                e1_le1 = Some(le1);
+            }
+            if q2 >= 2 {
+                let le1 = cnf.new_var();
+                add_f3_rank_le1(
+                    &mut cnf,
+                    &mut cache,
+                    &active,
+                    s2_vals.as_deref(),
+                    le1,
+                    2,
+                    c_vars,
+                    &ns2,
+                );
+                cnf.add(vec![higher2, le1]);
+                e2_le1 = Some(le1);
+            }
+
+            if rho + 2 <= rank && q1 > 0 && q2 > 0 {
+                let (e1, e2) = (e1_nz.unwrap(), e2_nz.unwrap());
+                if let Some(le1) = e1_le1 {
+                    cnf.add(vec![higher3, -e1, -e2, le1]);
+                }
+                if let Some(le1) = e2_le1 {
+                    cnf.add(vec![higher3, -e1, -e2, le1]);
+                }
+            }
+
+            if rho + 3 <= rank {
+                if let (Some(l1), Some(l2)) = (e1_le1, e2_le1) {
+                    cnf.add(vec![higher4, l1, l2]);
+                }
+            }
+        }
+    }
+    Ok(cnf)
+}
+
+/// Dispatch any versioned symbolic contraction encoding purely in Rust.
+pub fn build_contraction_clauses(
+    encoding: &str,
+    enc: &EncodedInstance,
+    tensor: &IntTensor,
+    branch: &BranchSpec,
+    assume_minimal: bool,
+) -> Result<(usize, Vec<Vec<i32>>), String> {
+    let extra = match encoding {
+        "f2-contraction-tight-v1" => extra_clauses_f2_v1(enc, tensor)?,
+        "f2-contraction-auto-v1" => extra_clauses_f2_auto(enc, tensor, branch, assume_minimal)?,
+        "f2-contraction-tight-v2" => extra_clauses_f2_v2(enc, tensor)?,
+        "f2-contraction-tight-v3" => extra_clauses_f2_v3(enc, tensor)?,
+        "f2-contraction-tight-v4" => extra_clauses_f2_v4(enc, tensor)?,
+        "f3-contraction-tight-v1" => extra_clauses_f3_v1(enc, tensor)?,
+        "f3-contraction-tight-v2" => extra_clauses_f3_v2(enc, tensor)?,
+        other => return Err(format!("Unsupported contraction encoding '{other}'")),
+    };
+    Ok((extra.n_vars, extra.clauses))
+}

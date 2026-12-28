@@ -19,7 +19,9 @@ macro_rules! errln {
 mod bench;
 mod closure;
 mod cnf;
+mod contraction;
 mod controller;
+mod encoder;
 mod features;
 mod fixtures;
 mod horizon;
@@ -30,7 +32,10 @@ mod pin;
 mod recovery;
 mod replay;
 mod solver;
+mod stabilizer;
 mod storage;
+mod strict_closure;
+mod tensor;
 mod types;
 mod visualis;
 
@@ -304,10 +309,14 @@ enum Commands {
         /// Add rank-tight contraction constraints to ordinary kg3_f2_r13_m1 leaves.
         #[arg(long)]
         kg3_tight: bool,
-        /// Experimental generic symbolic contraction encoding for ordinary F2 leaves.
+        /// Experimental generic symbolic contraction encoding for ordinary F2/F3 leaves.
         /// Off by default; --kg3-tight takes precedence for legacy KG3 leaves.
         #[arg(long, default_value = "off", value_parser = ["off", "auto", "symbolic", "symbolic-v2", "symbolic-v3", "symbolic-v4"])]
         contraction_tight: String,
+        /// Enable root-level stabilizer H C[:,0] canonicalization (`stab-h-v2`, plain-LRAT compatible).
+        /// Strictly root-only: frozen into the target obligation before cube splitting.
+        #[arg(long)]
+        stabilizer_c0: bool,
         /// Start with fresh controller performance history, without changing proof state.
         #[arg(long, conflicts_with = "controller_warm_start")]
         fresh_controller: bool,
@@ -430,6 +439,42 @@ enum Commands {
         /// Optional cap on number of records to inspect (for quick smoke checks)
         #[arg(long)]
         limit: Option<usize>,
+    },
+    /// Strict pure-Rust proof-obligation & full LRAT tree-closure audit (replaces verify_target_closure.py).
+    VerifyClosure {
+        /// Campaign run directory containing state.json, verified_<target>.jsonl, and recube_trees_<target>.jsonl
+        #[arg(long)]
+        run_dir: PathBuf,
+        /// Target ID to verify (e.g. ss3_f2_r11, kg3_f2_r14_m1, st3_pp_f3_r7_m0)
+        #[arg(long)]
+        target: String,
+        /// Root directory containing <target>/<branch_tag>.lrat.zst archives
+        #[arg(long)]
+        lrat_dir: PathBuf,
+        /// Optional target_specs_cache directory (defaults to <run-dir>/target_specs_cache)
+        #[arg(long)]
+        specs_cache_dir: Option<PathBuf>,
+        /// Optional base DIMACS cache directory (defaults to <tmp-dir>/base_cnf_cache)
+        #[arg(long)]
+        base_cache_dir: Option<PathBuf>,
+        /// Temporary scratch directory for fresh CNF regeneration and LRAT decompression
+        #[arg(long, default_value = "work/verify_closure_tmp")]
+        tmp_dir: PathBuf,
+        /// Output JSON strict closure audit report path
+        #[arg(long)]
+        out: PathBuf,
+        /// Number of parallel checker worker threads
+        #[arg(long, default_value_t = 16, value_parser = positive_count)]
+        workers: usize,
+        /// Linux CPU affinity pinning mode: physical (default), ccd0, or off
+        #[arg(long, value_enum, default_value_t = CliPinMode::Off)]
+        pin_mode: CliPinMode,
+        /// Per-leaf checker timeout in seconds
+        #[arg(long, default_value_t = 300.0, value_parser = seconds)]
+        timeout_sec: f64,
+        /// Optional explicit frozen minimality mode (0 or 1); defaults to target's canonical definition
+        #[arg(long)]
+        assume_minimal: Option<u8>,
     },
     /// Emit an offline matrix of production leaf CNFs with per-row resource measurements.
     EmitFixtures {
@@ -617,6 +662,7 @@ fn main() {
             state_interval,
             kg3_tight,
             contraction_tight,
+            stabilizer_c0,
             fresh_controller,
             actual_recube_cost,
             sibling_aware_queue,
@@ -715,6 +761,7 @@ fn main() {
                     state_interval,
                     kg3_tight,
                     contraction_mode,
+                    stabilizer_c0,
                     fresh_controller,
                     actual_recube_cost,
                     sibling_aware_queue,
@@ -785,6 +832,62 @@ fn main() {
                 limit,
             })
             .map(|stopped| if stopped { 75 } else { 0 })
+        }
+        Commands::VerifyClosure {
+            run_dir,
+            target,
+            lrat_dir,
+            specs_cache_dir,
+            base_cache_dir,
+            tmp_dir,
+            out,
+            workers,
+            pin_mode,
+            timeout_sec,
+            assume_minimal,
+        } => {
+            let run_dir_p = resolve_path(&repo_root, run_dir);
+            let tmp_dir_p = resolve_path(&repo_root, tmp_dir);
+            let specs_p = specs_cache_dir
+                .map(|p| resolve_path(&repo_root, p))
+                .unwrap_or_else(|| run_dir_p.join("target_specs_cache"));
+            let base_p = base_cache_dir
+                .map(|p| resolve_path(&repo_root, p))
+                .unwrap_or_else(|| tmp_dir_p.join("base_cnf_cache"));
+            let exp_am = match assume_minimal {
+                None => None,
+                Some(0) => Some(false),
+                Some(1) => Some(true),
+                Some(v) => return Err(format!("Invalid --assume-minimal {v} (expected 0 or 1)")).unwrap_or_else(|e| {
+                    errln!("ERROR: {e}");
+                    std::process::exit(1);
+                }),
+            };
+            strict_closure::run_strict_closure_audit(strict_closure::StrictClosureConfig {
+                repo_root: repo_root.clone(),
+                run_dir: run_dir_p,
+                target_id: target.clone(),
+                lrat_dir: resolve_path(&repo_root, lrat_dir),
+                specs_cache_dir: specs_p,
+                base_cache_dir: base_p,
+                tmp_dir: tmp_dir_p,
+                out_path: resolve_path(&repo_root, out),
+                workers,
+                pin_mode: pin_mode.into(),
+                timeout_sec,
+                expected_assume_minimal: exp_am,
+            })
+            .and_then(|rep| {
+                if rep.passed {
+                    Ok(0)
+                } else {
+                    Err(format!(
+                        "Strict closure audit FAILED for {} ({} failures)",
+                        target,
+                        rep.failures.len()
+                    ))
+                }
+            })
         }
         Commands::EmitFixtures {
             cases,
@@ -892,6 +995,7 @@ mod tests {
                 },
             },
             body_bytes: body,
+            body_sha256: String::new(),
             var_info: vec![Default::default(); 5],
             primary_factor_vars: vec![1, 2, 3, 4],
             bcp0,
@@ -1304,14 +1408,8 @@ mod tests {
         fs::create_dir_all(&base_cache).unwrap();
         fs::create_dir_all(&specs_cache).unwrap();
 
-        let out = Command::new("python3")
-            .arg(root.join("tools/export_target_base_cnf.py"))
-            .arg("export-tiny-sat")
-            .arg("--out-dir")
-            .arg(&base_cache)
-            .output()
-            .unwrap();
-        assert!(out.status.success());
+        let tiny_cache = BaseCnfCache::new(root.clone(), specs_cache.clone(), base_cache.clone());
+        tiny_cache.get("tiny_sat_ss2_f2_r6", 0, false).unwrap();
 
         let mut targets = HashMap::new();
         let pending: Vec<LeafSpec> = (0..4)
@@ -1394,6 +1492,7 @@ mod tests {
             state_interval: 10.0,
             kg3_tight: false,
             contraction_mode: cnf::ContractionMode::Off,
+            stabilizer_c0: false,
             fresh_controller: false,
             actual_recube_cost: false,
             sibling_aware_queue: false,

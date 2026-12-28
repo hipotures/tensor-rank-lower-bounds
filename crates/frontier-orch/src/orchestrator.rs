@@ -1,7 +1,7 @@
 use crate::cnf::{
-    leaf_encoding, BaseCnfCache, Bcp0Engine, ContractionMode, Kg3Templates, AUTO_ENCODING,
-    F3_SYMBOLIC_ENCODING, F3_SYMBOLIC_V2_ENCODING, KG3_ENCODING, KG3_TARGET, SYMBOLIC_ENCODING,
-    SYMBOLIC_V2_ENCODING, SYMBOLIC_V3_ENCODING, SYMBOLIC_V4_ENCODING,
+    leaf_encoding_with_stab, BaseCnfCache, Bcp0Engine, ContractionMode, Kg3Templates,
+    AUTO_ENCODING, F3_SYMBOLIC_ENCODING, F3_SYMBOLIC_V2_ENCODING, KG3_ENCODING, KG3_TARGET,
+    SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING, SYMBOLIC_V3_ENCODING, SYMBOLIC_V4_ENCODING,
 };
 use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, RecubeDepthPolicy};
 use crate::features::N_TOTAL_FEATURES;
@@ -12,16 +12,15 @@ use crate::solver::{
 };
 use crate::storage::{free_gb, ProofStorage, SPILL_PREFIX};
 use crate::types::{
-    append_jsonl, atomic_write_json, sort_pending_specs, utc_now_iso, ArmDecision, CampaignState,
-    ControllerMode, CuberMode, LeafSpec, RecubeTreeEdge, SolverKind, TargetState, VerifiedRecord,
+    append_durable, append_jsonl, atomic_write_json, sort_pending_specs, utc_now_iso, ArmDecision,
+    CampaignState, ControllerMode, CuberMode, LeafSpec, RecubeTreeEdge, SolverKind, TargetState,
+    VerifiedRecord,
 };
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -519,6 +518,7 @@ pub struct RunConfig {
     pub state_interval: f64,
     pub kg3_tight: bool,
     pub contraction_mode: ContractionMode,
+    pub stabilizer_c0: bool,
     pub fresh_controller: bool,
     pub actual_recube_cost: bool,
     pub sibling_aware_queue: bool,
@@ -1334,7 +1334,13 @@ fn solve_worker_loop(
         let mut proof_path = job.proof_stem.with_extension(proof_ext);
         let lrat_path = job.proof_stem.with_extension("lrat");
 
-        let encoding = leaf_encoding(&job.spec, job.q, cfg.kg3_tight, cfg.contraction_mode);
+        let encoding = leaf_encoding_with_stab(
+            &job.spec,
+            job.q,
+            cfg.kg3_tight,
+            cfg.contraction_mode,
+            cfg.stabilizer_c0,
+        );
         if job.decision.early_recube && !job.decision.is_explore && !job.spec.is_refutation {
             let ev = execute_recube_inline(
                 &tools,
@@ -1342,7 +1348,7 @@ fn solve_worker_loop(
                 &bd,
                 &cfg,
                 &job,
-                encoding,
+                encoding.as_deref(),
                 &cnf_path,
                 "EARLY_RECUBE",
                 0.0,
@@ -1356,7 +1362,13 @@ fn solve_worker_loop(
         }
 
         let write_start = thread_cpu();
-        let written = cache.write_job(&bd, &job.spec, encoding, templates.as_deref(), &cnf_path);
+        let written = cache.write_job(
+            &bd,
+            &job.spec,
+            encoding.as_deref(),
+            templates.as_deref(),
+            &cnf_path,
+        );
         let (n_vars, _) = match written {
             Ok(x) => x,
             Err(e) => {
@@ -1731,7 +1743,7 @@ fn solve_worker_loop(
                         &bd,
                         &cfg,
                         &job,
-                        encoding,
+                        encoding.as_deref(),
                         &cnf_path,
                         reason,
                         raw.solver_sec,
@@ -2100,42 +2112,192 @@ fn verify_worker_loop(
     }
 }
 
-fn init_target_via_python(
-    repo_root: &Path,
+fn init_target_native(
+    cache: &BaseCnfCache,
     tid: &str,
-    specs_cache_dir: &Path,
     run_dir: &Path,
-    tmp_dir: &Path,
+    contraction_mode: ContractionMode,
+    stabilizer_c0: bool,
 ) -> Result<TargetState, String> {
-    let out_json = tmp_dir.join(format!("init_target_{}_{}.json", tid, std::process::id()));
-    let bridge = repo_root.join("tools/export_target_base_cnf.py");
-    let out = Command::new("python3")
-        .process_group(0) // own process group: a terminal Ctrl-C reaches only the orchestrator
-        .arg(&bridge)
-        .arg("init-target")
-        .arg("--target-id")
-        .arg(tid)
-        .arg("--cache-dir")
-        .arg(specs_cache_dir)
-        .arg("--run-dir")
-        .arg(run_dir)
-        .arg("--tmp-dir")
-        .arg(tmp_dir)
-        .arg("--out-json")
-        .arg(&out_json)
-        .output()
-        .map_err(|e| format!("Failed spawning init-target: {}", e))?;
-    if !out.status.success() {
-        let _ = fs::remove_file(&out_json);
-        return Err(format!(
-            "init-target {} failed: {}",
-            tid,
-            String::from_utf8_lossy(&out.stderr)
-        ));
+    let ctx = cache.target_context(tid)?;
+    let n_branches = ctx.branch_specs.len();
+    let am = ctx.default_assume_minimal;
+    let all_bids: Vec<usize> = (0..n_branches).collect();
+    cache.preload_target_branches(tid, &all_bids, am)?;
+
+    let mut aut_meta = ctx.aut_meta.clone();
+    if let Some(obj) = aut_meta.as_object_mut() {
+        obj.insert("stabilizer_c0".to_string(), serde_json::json!(stabilizer_c0));
+        if stabilizer_c0 {
+            obj.insert(
+                "stabilizer_tag".to_string(),
+                serde_json::json!(crate::stabilizer::STAB_H_V2_TAG),
+            );
+        }
     }
-    let txt = fs::read_to_string(&out_json).map_err(|e| e.to_string())?;
-    let _ = fs::remove_file(&out_json);
-    serde_json::from_str::<TargetState>(&txt).map_err(|e| e.to_string())
+
+    let mut pending: Vec<LeafSpec> = Vec::new();
+    let tree_log = run_dir.join(format!("recube_trees_{tid}.jsonl"));
+
+    if n_branches < 16 {
+        // Load any pre-existing durable L0 rows on crash recovery before first checkpoint.
+        let mut initial: HashMap<String, RecubeTreeEdge> = HashMap::new();
+        if tree_log.exists() {
+            let text = fs::read_to_string(&tree_log).map_err(|e| e.to_string())?;
+            if !text.is_empty() && !text.ends_with('\n') {
+                return Err(format!("Incomplete initial split journal {}", tree_log.display()));
+            }
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                let row: RecubeTreeEdge = serde_json::from_str(line).map_err(|e| e.to_string())?;
+                if initial.insert(row.parent_tag.clone(), row).is_some() {
+                    return Err(format!("Duplicate parent in {}", tree_log.display()));
+                }
+            }
+        }
+        for (bid, sp) in ctx.branch_specs.iter().enumerate() {
+            let root_tag = format!("{tid}_b{bid:03}");
+            let root_spec = LeafSpec {
+                target_id: tid.to_string(),
+                branch_id: bid,
+                branch_tag: root_tag.clone(),
+                a_orbit_idx: sp.a_orbit_idx,
+                b_orbit_idx: sp.b_orbit_idx,
+                assume_minimal: am,
+                is_refutation: false,
+                refute_cubes: Vec::new(),
+                rec_level: 0,
+                cube_lits: Vec::new(),
+            };
+            if let Some(prior) = initial.get(&root_tag) {
+                pending.push(LeafSpec {
+                    target_id: tid.to_string(),
+                    branch_id: bid,
+                    branch_tag: prior.ref_tag.clone(),
+                    a_orbit_idx: sp.a_orbit_idx,
+                    b_orbit_idx: sp.b_orbit_idx,
+                    assume_minimal: am,
+                    is_refutation: true,
+                    refute_cubes: prior.cubes.clone(),
+                    rec_level: 1,
+                    cube_lits: Vec::new(),
+                });
+                for (ctag, cube) in prior.child_tags.iter().zip(&prior.cubes) {
+                    pending.push(LeafSpec {
+                        target_id: tid.to_string(),
+                        branch_id: bid,
+                        branch_tag: ctag.clone(),
+                        a_orbit_idx: sp.a_orbit_idx,
+                        b_orbit_idx: sp.b_orbit_idx,
+                        assume_minimal: am,
+                        is_refutation: false,
+                        refute_cubes: Vec::new(),
+                        rec_level: 1,
+                        cube_lits: cube.clone(),
+                    });
+                }
+                continue;
+            }
+            // Generate initial depth-4 cubes purely in Rust via factor_lookahead on root CNF.
+            let bd = cache.get(tid, bid, am)?;
+            let enc = leaf_encoding_with_stab(&root_spec, ctx.q, false, contraction_mode, stabilizer_c0);
+            let sym_arc = enc
+                .as_deref()
+                .filter(|e| *e != KG3_ENCODING)
+                .and_then(|e| cache.symbolic_contraction(&bd, e).ok());
+            let active_bcp0 = sym_arc.as_ref().map(|s| s.bcp0(&bd)).unwrap_or(&bd.bcp0);
+            let cubes_opt = active_bcp0.factor_lookahead_cubes(&[], &bd.primary_factor_vars, 4);
+            if let Some(cubes) = cubes_opt {
+                let ref_tag = format!("{root_tag}_L1_ref");
+                let child_tags: Vec<String> = (0..cubes.len())
+                    .map(|ci| format!("{root_tag}_L1_c{ci:03}"))
+                    .collect();
+                let edge = RecubeTreeEdge {
+                    parent_tag: root_tag.clone(),
+                    branch_id: bid,
+                    rec_level: 0,
+                    next_level: Some(1),
+                    reason: Some("INITIAL_DEPTH4".to_string()),
+                    used_fallback_cubes: Some(false),
+                    ref_tag: ref_tag.clone(),
+                    child_tags: child_tags.clone(),
+                    n_cubes: cubes.len(),
+                    cubes: cubes.clone(),
+                    cuber: Some("factor-lookahead".to_string()),
+                    ts: Some(utc_now_iso()),
+                };
+                append_durable(&tree_log, &edge).map_err(|e| e.to_string())?;
+                pending.push(LeafSpec {
+                    target_id: tid.to_string(),
+                    branch_id: bid,
+                    branch_tag: ref_tag,
+                    a_orbit_idx: sp.a_orbit_idx,
+                    b_orbit_idx: sp.b_orbit_idx,
+                    assume_minimal: am,
+                    is_refutation: true,
+                    refute_cubes: cubes.clone(),
+                    rec_level: 1,
+                    cube_lits: Vec::new(),
+                });
+                for (ctag, cube) in child_tags.into_iter().zip(cubes.into_iter()) {
+                    pending.push(LeafSpec {
+                        target_id: tid.to_string(),
+                        branch_id: bid,
+                        branch_tag: ctag,
+                        a_orbit_idx: sp.a_orbit_idx,
+                        b_orbit_idx: sp.b_orbit_idx,
+                        assume_minimal: am,
+                        is_refutation: false,
+                        refute_cubes: Vec::new(),
+                        rec_level: 1,
+                        cube_lits: cube,
+                    });
+                }
+            } else {
+                pending.push(root_spec);
+            }
+        }
+    } else {
+        for (bid, sp) in ctx.branch_specs.iter().enumerate() {
+            pending.push(LeafSpec {
+                target_id: tid.to_string(),
+                branch_id: bid,
+                branch_tag: format!("{tid}_b{bid:03}"),
+                a_orbit_idx: sp.a_orbit_idx,
+                b_orbit_idx: sp.b_orbit_idx,
+                assume_minimal: am,
+                is_refutation: false,
+                refute_cubes: Vec::new(),
+                rec_level: 0,
+                cube_lits: Vec::new(),
+            });
+        }
+    }
+
+    sort_pending_specs(&mut pending);
+    Ok(TargetState {
+        target_id: tid.to_string(),
+        status: "ACTIVE".to_string(),
+        q: ctx.q,
+        core_rank: ctx.core_rank,
+        peel_cost: ctx.peel_cost,
+        implied_full_lb_if_unsat: ctx.implied_full_lb_if_unsat,
+        core_dims: ctx.tc.dims.to_vec(),
+        mode_perm: ctx.mode_perm.to_vec(),
+        n_base_branches: n_branches,
+        aut_meta,
+        imported_from: None,
+        imported_verified_count: 0,
+        new_verified_count: 0,
+        recubed_count: 0,
+        hard_timeout_count: 0,
+        total_conflicts: 0,
+        total_cpu_sec: 0.0,
+        lrat_zst_bytes: 0,
+        witness_file: None,
+        verified_tags: Vec::new(),
+        pending_specs: pending,
+        hard_timeout_specs: Vec::new(),
+    })
 }
 
 #[allow(dead_code)]
@@ -2243,6 +2405,23 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
     let mut cancel_flags: HashMap<String, Arc<AtomicBool>> = HashMap::new();
 
     for tid in &cfg.targets {
+        if let Some(existing) = state.targets.get(tid) {
+            // Audit §1.4 root-only stabilizer rule: forbid retroactive injection onto pre-existing cubes.
+            if cfg.stabilizer_c0 {
+                let authorized = existing
+                    .aut_meta
+                    .get("stabilizer_c0")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                    && existing.imported_from.is_none();
+                if !authorized {
+                    return Err(format!(
+                        "Cannot enable --stabilizer-c0 retroactively on existing target '{}' (root-only placement required)",
+                        tid
+                    ));
+                }
+            }
+        }
         let ready = state
             .targets
             .get(tid)
@@ -2250,12 +2429,12 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
             .unwrap_or(true);
         if ready {
             if !state.targets.contains_key(tid) {
-                let tm = init_target_via_python(
-                    &cfg.repo_root,
+                let tm = init_target_native(
+                    &cache,
                     tid,
-                    &cfg.specs_cache_dir,
                     &cfg.run_dir,
-                    &cfg.tmp_dir,
+                    cfg.contraction_mode,
+                    cfg.stabilizer_c0,
                 )?;
                 state.targets.insert(tid.clone(), tm);
             }
@@ -2807,12 +2986,12 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
             let mut next_job: Option<(String, u32, usize, LeafSpec)> = None;
             for tid in &cfg.targets {
                 if !state.targets.contains_key(tid) {
-                    let mut tm = init_target_via_python(
-                        &cfg.repo_root,
+                    let mut tm = init_target_native(
+                        &cache,
                         tid,
-                        &cfg.specs_cache_dir,
                         &cfg.run_dir,
-                        &cfg.tmp_dir,
+                        cfg.contraction_mode,
+                        cfg.stabilizer_c0,
                     )?;
                     let vset = crate::recovery::reconcile(&cfg.run_dir, &mut tm)?;
                     sort_pending_specs(&mut tm.pending_specs);
@@ -2854,8 +3033,15 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                 }
             };
 
-            let enc = leaf_encoding(&spec, q, cfg.kg3_tight, cfg.contraction_mode);
+            let enc = leaf_encoding_with_stab(
+                &spec,
+                q,
+                cfg.kg3_tight,
+                cfg.contraction_mode,
+                cfg.stabilizer_c0,
+            );
             let sym_arc = enc
+                .as_deref()
                 .filter(|e| *e != KG3_ENCODING)
                 .and_then(|e| cache.symbolic_contraction(&bd, e).ok());
             let active_bcp0 = sym_arc.as_ref().map(|s| s.bcp0(&bd)).unwrap_or(&bd.bcp0);
@@ -3156,13 +3342,13 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                             session_leaves += 1;
                             let rec = VerifiedRecord {
                                 assume_minimal: Some(spec.assume_minimal),
-                                cnf_encoding: leaf_encoding(
+                                cnf_encoding: leaf_encoding_with_stab(
                                     &spec,
                                     q,
                                     cfg.kg3_tight,
                                     cfg.contraction_mode,
-                                )
-                                .map(str::to_string),
+                                    cfg.stabilizer_c0,
+                                ),
                                 branch_tag: spec.branch_tag.clone(),
                                 branch_id: spec.branch_id,
                                 is_refutation: spec.is_refutation,

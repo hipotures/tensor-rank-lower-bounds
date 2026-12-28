@@ -1,10 +1,14 @@
-use crate::types::{BaseBranchMeta, LeafSpec};
+use crate::contraction::build_contraction_clauses;
+use crate::encoder::{build_branch_meta, build_encoded_branch};
+use crate::stabilizer::{TargetAutGroup, STAB_H_V2_TAG};
+use crate::tensor::{load_or_build_target_context, TargetContext};
+use crate::types::{atomic_write_json, BaseBranchMeta, LeafSpec};
+use rayon::prelude::*;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{BufWriter, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -93,7 +97,7 @@ impl Bcp0Engine {
         let mut raw_clauses: Vec<Vec<i32>> = Vec::with_capacity(20_000);
         let mut cur: Vec<i32> = Vec::with_capacity(8);
 
-        // Fast ASCII integer parser over DIMACS body
+        // Strict ASCII integer parser over DIMACS body (audit §1.5: preserves explicit empty clauses `0`).
         let mut i = 0;
         let len = body.len();
         while i < len {
@@ -106,22 +110,31 @@ impl Bcp0Engine {
             if neg {
                 i += 1;
             }
-            let mut val: i32 = 0;
+            let start_digits = i;
+            let mut val: u64 = 0;
             while i < len {
                 let d = body[i];
                 if d.is_ascii_digit() {
-                    val = val * 10 + (d - b'0') as i32;
+                    val = val
+                        .checked_mul(10)
+                        .and_then(|v| v.checked_add((d - b'0') as u64))
+                        .expect("DIMACS literal integer overflow");
                     i += 1;
                 } else {
                     break;
                 }
             }
+            assert!(
+                i > start_digits && (i == len || body[i] <= b' '),
+                "Malformed DIMACS token in Bcp0Engine::parse_dimacs_body"
+            );
             if val == 0 {
-                if !cur.is_empty() {
-                    raw_clauses.push(std::mem::take(&mut cur));
-                }
+                assert!(!neg, "Malformed '-0' token in DIMACS body");
+                // Push even if `cur` is empty: explicit `0` encodes an empty (UNSAT) clause!
+                raw_clauses.push(std::mem::take(&mut cur));
             } else {
-                cur.push(if neg { -val } else { val });
+                let lit_i32 = i32::try_from(val).expect("DIMACS literal exceeds i32::MAX");
+                cur.push(if neg { -lit_i32 } else { lit_i32 });
             }
         }
         if !cur.is_empty() {
@@ -135,24 +148,46 @@ impl Bcp0Engine {
         base_n_vars: usize,
         raw_clauses: Vec<Vec<i32>>,
     ) -> Self {
+        assert!(
+            n_vars <= i32::MAX as usize,
+            "n_vars ({n_vars}) exceeds i32::MAX"
+        );
         let base_n_vars = base_n_vars.min(n_vars);
         // Level-0 base simplification once
         let mut base_assign = vec![0u8; n_vars + 1];
         let mut units: VecDeque<i32> = VecDeque::new();
+        let mut base_conflict = false;
         for cl in &raw_clauses {
-            if cl.len() == 1 {
+            // Audit §1.5: assert strict clause-length bound (< u16::MAX, since 65535 is SAT sentinel)
+            // and reject out-of-range variable IDs immediately.
+            assert!(
+                cl.len() < u16::MAX as usize,
+                "Clause length {} exceeds u16::MAX - 1 (65534)",
+                cl.len()
+            );
+            for &lit in cl {
+                let v = lit.unsigned_abs() as usize;
+                assert!(
+                    v >= 1 && v <= n_vars,
+                    "Invalid DIMACS literal {lit} outside 1..={n_vars}"
+                );
+            }
+            if cl.is_empty() {
+                // Explicit empty clause immediately marks the base CNF UNSAT!
+                base_conflict = true;
+            } else if cl.len() == 1 {
                 units.push_back(cl[0]);
             }
         }
-        let mut base_conflict = false;
-        let mut cur_clauses = raw_clauses;
+        let mut cur_clauses = if base_conflict { Vec::new() } else { raw_clauses };
 
         while !units.is_empty() && !base_conflict {
             while let Some(lit) = units.pop_front() {
                 let v = lit.unsigned_abs() as usize;
-                if v == 0 || v > n_vars {
-                    continue;
-                }
+                assert!(
+                    v >= 1 && v <= n_vars,
+                    "Invalid unit literal {lit} outside 1..={n_vars}"
+                );
                 let val = if lit > 0 { 1u8 } else { 2u8 };
                 let prev = base_assign[v];
                 if prev == 0 {
@@ -171,7 +206,7 @@ impl Bcp0Engine {
                 let mut rem = Vec::with_capacity(cl.len());
                 for lit in cl {
                     let v = lit.unsigned_abs() as usize;
-                    let cur_v = if v <= n_vars { base_assign[v] } else { 0 };
+                    let cur_v = base_assign[v];
                     if cur_v == 0 {
                         rem.push(lit);
                     } else if (cur_v == 1 && lit > 0) || (cur_v == 2 && lit < 0) {
@@ -201,6 +236,7 @@ impl Bcp0Engine {
             .filter(|&&v| v == 0)
             .count();
         let n_base_clauses = cur_clauses.len();
+        let _ = u32::try_from(n_base_clauses).expect("n_base_clauses exceeds u32::MAX");
         let mut clause_lits = Vec::with_capacity(n_base_clauses * 3);
         let mut clause_offsets = Vec::with_capacity(n_base_clauses + 1);
         let mut base_lens = Vec::with_capacity(n_base_clauses);
@@ -212,7 +248,13 @@ impl Bcp0Engine {
         let mut neg_deg = vec![0u32; n_lit_slots];
 
         for cl in &cur_clauses {
-            clause_offsets.push(clause_lits.len() as u32);
+            assert!(
+                cl.len() < u16::MAX as usize,
+                "Simplified clause length {} exceeds u16::MAX - 1",
+                cl.len()
+            );
+            let off = u32::try_from(clause_lits.len()).expect("clause_lits arena exceeds u32::MAX");
+            clause_offsets.push(off);
             let clen = cl.len() as u16;
             base_lens.push(clen);
             if clen == 2 {
@@ -222,20 +264,25 @@ impl Bcp0Engine {
             }
             for &lit in cl {
                 clause_lits.push(lit);
-                let v = lit.unsigned_abs() as usize;
-                if v <= n_vars {
-                    pos_deg[lit_to_idx(lit, n_vars)] += 1;
-                    neg_deg[lit_to_idx(-lit, n_vars)] += 1;
-                }
+                let pi = lit_to_idx(lit, n_vars);
+                let ni = lit_to_idx(-lit, n_vars);
+                pos_deg[pi] = pos_deg[pi].checked_add(1).expect("pos_deg overflow");
+                neg_deg[ni] = neg_deg[ni].checked_add(1).expect("neg_deg overflow");
             }
         }
-        clause_offsets.push(clause_lits.len() as u32);
+        clause_offsets.push(
+            u32::try_from(clause_lits.len()).expect("clause_lits arena exceeds u32::MAX"),
+        );
 
         let mut pos_offsets = vec![0u32; n_lit_slots + 1];
         let mut neg_offsets = vec![0u32; n_lit_slots + 1];
         for idx in 0..n_lit_slots {
-            pos_offsets[idx + 1] = pos_offsets[idx] + pos_deg[idx];
-            neg_offsets[idx + 1] = neg_offsets[idx] + neg_deg[idx];
+            pos_offsets[idx + 1] = pos_offsets[idx]
+                .checked_add(pos_deg[idx])
+                .expect("pos_offsets overflow");
+            neg_offsets[idx + 1] = neg_offsets[idx]
+                .checked_add(neg_deg[idx])
+                .expect("neg_offsets overflow");
         }
         let mut pos_clauses = vec![0u32; pos_offsets[n_lit_slots] as usize];
         let mut neg_clauses = vec![0u32; neg_offsets[n_lit_slots] as usize];
@@ -243,17 +290,14 @@ impl Bcp0Engine {
         let mut neg_cur = neg_offsets[..n_lit_slots].to_vec();
 
         for (ci, cl) in cur_clauses.iter().enumerate() {
-            let ci_u32 = ci as u32;
+            let ci_u32 = u32::try_from(ci).expect("clause index exceeds u32::MAX");
             for &lit in cl {
-                let v = lit.unsigned_abs() as usize;
-                if v <= n_vars {
-                    let pi = lit_to_idx(lit, n_vars);
-                    pos_clauses[pos_cur[pi] as usize] = ci_u32;
-                    pos_cur[pi] += 1;
-                    let ni = lit_to_idx(-lit, n_vars);
-                    neg_clauses[neg_cur[ni] as usize] = ci_u32;
-                    neg_cur[ni] += 1;
-                }
+                let pi = lit_to_idx(lit, n_vars);
+                pos_clauses[pos_cur[pi] as usize] = ci_u32;
+                pos_cur[pi] += 1;
+                let ni = lit_to_idx(-lit, n_vars);
+                neg_clauses[neg_cur[ni] as usize] = ci_u32;
+                neg_cur[ni] += 1;
             }
         }
 
@@ -914,6 +958,8 @@ pub const FL2_SECOND_CANDIDATES: usize = 24;
 pub struct BaseBranchData {
     pub meta: BaseBranchMeta,
     pub body_bytes: Vec<u8>,
+    #[allow(dead_code)]
+    pub body_sha256: String,
     pub var_info: Vec<VarInfo>,
     /// Sorted, deduplicated exact primary factor variable IDs (A, B, C) from `meta.layout`.
     pub primary_factor_vars: Vec<usize>,
@@ -921,15 +967,13 @@ pub struct BaseBranchData {
 }
 
 impl BaseBranchData {
-    pub fn load_from_files(body_path: &Path, meta_path: &Path) -> Result<Self, String> {
-        let meta_txt = fs::read_to_string(meta_path)
-            .map_err(|e| format!("Failed reading {}: {}", meta_path.display(), e))?;
-        let meta: BaseBranchMeta = serde_json::from_str(&meta_txt)
-            .map_err(|e| format!("Failed parsing {}: {}", meta_path.display(), e))?;
-        let body_bytes = fs::read(body_path)
-            .map_err(|e| format!("Failed reading {}: {}", body_path.display(), e))?;
-
-        // Reject corrupt tokens before the fast unchecked BCP parser.
+    pub fn from_parts(meta: BaseBranchMeta, body_bytes: Vec<u8>) -> Result<Self, String> {
+        // Audit §1.5: enforce canonical trailing newline so concatenation in write_cnf can never
+        // merge a terminator with the next clause literal.
+        if !body_bytes.is_empty() && !body_bytes.ends_with(b"\n") {
+            return Err("Base DIMACS body missing canonical trailing newline".into());
+        }
+        // Reject corrupt tokens before the fast BCP parser.
         if meta.n_vars > i32::MAX as usize
             || body_bytes
                 .split(|&x| x == b'\n')
@@ -938,19 +982,33 @@ impl BaseBranchData {
                 != meta.n_base_clauses
         {
             return Err(format!(
-                "Invalid cache dimensions for {}",
-                body_path.display()
+                "Invalid cache dimensions for {} b{}",
+                meta.target_id, meta.branch_id
             ));
         }
         let text = std::str::from_utf8(&body_bytes).map_err(|e| e.to_string())?;
         for line in text.lines() {
-            let Some(lits) = line.strip_suffix(" 0") else {
+            let lits = if line == "0" {
+                ""
+            } else if let Some(rest) = line.strip_suffix(" 0") {
+                rest
+            } else {
                 return Err("Missing DIMACS terminator".into());
             };
-            if lits.split_ascii_whitespace().any(|token| {
-                token.starts_with('+') || !matches!(token.parse::<i32>(), Ok(lit) if lit != 0 && lit.unsigned_abs() as usize <= meta.n_vars)
-            }) {
-                return Err("Invalid base DIMACS literal".into());
+            let mut n_lits = 0usize;
+            for token in lits.split_ascii_whitespace() {
+                if token.starts_with('+') {
+                    return Err("Invalid base DIMACS literal".into());
+                }
+                match token.parse::<i32>() {
+                    Ok(lit) if lit != 0 && lit.unsigned_abs() as usize <= meta.n_vars => {
+                        n_lits += 1;
+                    }
+                    _ => return Err("Invalid base DIMACS literal".into()),
+                }
+            }
+            if n_lits >= u16::MAX as usize {
+                return Err("Base DIMACS clause exceeds u16::MAX - 1 literals".into());
             }
         }
         let mut var_info = vec![VarInfo::default(); meta.n_vars + 1];
@@ -1002,14 +1060,29 @@ impl BaseBranchData {
             }
         }
 
+        let mut hasher = Sha256::new();
+        hasher.update(&body_bytes);
+        let body_sha256 = format!("{:x}", hasher.finalize());
+
         let bcp0 = Bcp0Engine::from_dimacs_body(meta.n_vars, &body_bytes);
         Ok(Self {
             meta,
             body_bytes,
+            body_sha256,
             var_info,
             primary_factor_vars,
             bcp0,
         })
+    }
+
+    pub fn load_from_files(body_path: &Path, meta_path: &Path) -> Result<Self, String> {
+        let meta_txt = fs::read_to_string(meta_path)
+            .map_err(|e| format!("Failed reading {}: {}", meta_path.display(), e))?;
+        let meta: BaseBranchMeta = serde_json::from_str(&meta_txt)
+            .map_err(|e| format!("Failed parsing {}: {}", meta_path.display(), e))?;
+        let body_bytes = fs::read(body_path)
+            .map_err(|e| format!("Failed reading {}: {}", body_path.display(), e))?;
+        Self::from_parts(meta, body_bytes)
     }
 
     /// Write leaf or refutation CNF byte-for-byte identically to `overnight_frontier_orchestrator.py`.
@@ -1152,10 +1225,58 @@ pub fn leaf_encoding(
     }
 }
 
+pub fn leaf_encoding_with_stab(
+    spec: &LeafSpec,
+    q: u32,
+    legacy_kg3: bool,
+    mode: ContractionMode,
+    stabilizer_c0: bool,
+) -> Option<String> {
+    if spec.is_refutation {
+        return None;
+    }
+    let base = leaf_encoding(spec, q, legacy_kg3, mode);
+    if !stabilizer_c0 || base == Some(KG3_ENCODING) {
+        return base.map(str::to_string);
+    }
+    match base {
+        Some(b) => Some(format!("{b}+{STAB_H_V2_TAG}")),
+        None => Some(STAB_H_V2_TAG.to_string()),
+    }
+}
+
+/// Split an encoding string into `(contraction_encoding, use_stab_h_v2)`.
+/// Explicitly rejects deprecated `stab-h-v1`.
+pub fn parse_encoding_tag(enc: &str) -> Result<(Option<&str>, bool), String> {
+    if enc.contains("stab-h-v1") {
+        return Err(format!(
+            "Encoding '{enc}' uses deprecated unsound stab-h-v1 (must use {STAB_H_V2_TAG})"
+        ));
+    }
+    if enc == STAB_H_V2_TAG {
+        return Ok((None, true));
+    }
+    let suffix = format!("+{STAB_H_V2_TAG}");
+    let (base, use_stab) = match enc.strip_suffix(&suffix) {
+        Some(b) => (b, true),
+        None => (enc, false),
+    };
+    match base {
+        SYMBOLIC_ENCODING
+        | AUTO_ENCODING
+        | SYMBOLIC_V2_ENCODING
+        | SYMBOLIC_V3_ENCODING
+        | SYMBOLIC_V4_ENCODING
+        | F3_SYMBOLIC_ENCODING
+        | F3_SYMBOLIC_V2_ENCODING => Ok((Some(base), use_stab)),
+        _ => Err(format!("Unsupported leaf encoding '{enc}'")),
+    }
+}
+
 #[derive(serde::Deserialize)]
 pub struct SymbolicContraction {
-    n_vars: usize,
-    clauses: Vec<Vec<i32>>,
+    pub n_vars: usize,
+    pub clauses: Vec<Vec<i32>>,
     #[serde(skip)]
     base_n_vars: usize,
     #[serde(skip)]
@@ -1185,9 +1306,12 @@ impl SymbolicContraction {
 }
 
 pub struct BaseCnfCache {
+    #[allow(dead_code)]
     repo_root: PathBuf,
     specs_cache_dir: PathBuf,
     base_cache_dir: PathBuf,
+    contexts: RwLock<HashMap<String, Arc<TargetContext>>>,
+    aut_groups: RwLock<HashMap<String, Arc<TargetAutGroup>>>,
     loaded: RwLock<HashMap<(String, usize, bool), Arc<BaseBranchData>>>,
     symbolic: RwLock<HashMap<(String, usize, bool, String), Arc<SymbolicContraction>>>,
 }
@@ -1195,16 +1319,53 @@ pub struct BaseCnfCache {
 impl BaseCnfCache {
     pub fn new(repo_root: PathBuf, specs_cache_dir: PathBuf, base_cache_dir: PathBuf) -> Self {
         let _ = fs::create_dir_all(&base_cache_dir);
+        let _ = fs::create_dir_all(&specs_cache_dir);
         Self {
             repo_root,
             specs_cache_dir,
             base_cache_dir,
+            contexts: RwLock::new(HashMap::new()),
+            aut_groups: RwLock::new(HashMap::new()),
             loaded: RwLock::new(HashMap::new()),
             symbolic: RwLock::new(HashMap::new()),
         }
     }
 
-    /// Single production writer for both the orchestrator and offline audits.
+    pub fn target_context(&self, target_id: &str) -> Result<Arc<TargetContext>, String> {
+        {
+            let g = self.contexts.read().map_err(|e| e.to_string())?;
+            if let Some(ctx) = g.get(target_id) {
+                return Ok(Arc::clone(ctx));
+            }
+        }
+        let mut g = self.contexts.write().map_err(|e| e.to_string())?;
+        if let Some(ctx) = g.get(target_id) {
+            return Ok(Arc::clone(ctx));
+        }
+        let ctx = Arc::new(load_or_build_target_context(target_id, &self.specs_cache_dir)?);
+        g.insert(target_id.to_string(), Arc::clone(&ctx));
+        Ok(ctx)
+    }
+
+    pub fn aut_group(&self, target_id: &str) -> Result<Arc<TargetAutGroup>, String> {
+        {
+            let g = self.aut_groups.read().map_err(|e| e.to_string())?;
+            if let Some(a) = g.get(target_id) {
+                return Ok(Arc::clone(a));
+            }
+        }
+        let mut g = self.aut_groups.write().map_err(|e| e.to_string())?;
+        if let Some(a) = g.get(target_id) {
+            return Ok(Arc::clone(a));
+        }
+        let _ = self.target_context(target_id)?;
+        let spec_path = self.specs_cache_dir.join(format!("{target_id}.json"));
+        let aut = Arc::new(TargetAutGroup::load_from_spec_file(&spec_path)?);
+        g.insert(target_id.to_string(), Arc::clone(&aut));
+        Ok(aut)
+    }
+
+    /// Single production writer for both the orchestrator and offline audits (100% pure Rust).
     pub fn write_job(
         &self,
         base: &BaseBranchData,
@@ -1227,14 +1388,13 @@ impl BaseCnfCache {
             Some(KG3_ENCODING) if tight_leaf(spec) => templates
                 .ok_or_else(|| std::io::Error::other("Missing KG3 templates"))?
                 .write_leaf(base, path, &spec.cube_lits),
-            Some(
-                id @ (SYMBOLIC_ENCODING | AUTO_ENCODING | SYMBOLIC_V2_ENCODING
-                | SYMBOLIC_V3_ENCODING | SYMBOLIC_V4_ENCODING
-                | F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING),
-            ) if !spec.is_refutation => self
-                .symbolic_contraction(base, id)
-                .map_err(std::io::Error::other)?
-                .write_leaf(base, path, &spec.cube_lits),
+            Some(id) if !spec.is_refutation => {
+                // Validate encoding tag (rejects deprecated stab-h-v1 or unknown tags)
+                parse_encoding_tag(id).map_err(std::io::Error::other)?;
+                self.symbolic_contraction(base, id)
+                    .map_err(std::io::Error::other)?
+                    .write_leaf(base, path, &spec.cube_lits)
+            }
             Some(_) => Err(std::io::Error::other("Unsupported leaf encoding")),
             None => {
                 let extra: Vec<Vec<i32>> = if spec.is_refutation {
@@ -1250,24 +1410,27 @@ impl BaseCnfCache {
         }
     }
 
-    /// Generate once per branch and minimality mode. The Python bridge checks
-    /// the exact base CNF before exporting; no subprocess is launched per leaf.
+    /// Pure-Rust symbolic contraction (+ optional `+stab-h-v2` root stabilizer) generator.
+    /// Zero Python subprocesses; verifies exact base CNF identity before exporting.
     pub fn symbolic_contraction(
         &self,
         base: &BaseBranchData,
         encoding: &str,
     ) -> Result<Arc<SymbolicContraction>, String> {
         let m = &base.meta;
-        let expected_q = if matches!(encoding, F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING) {
-            3
-        } else {
-            2
-        };
-        if m.q != expected_q {
-            return Err(format!(
-                "Symbolic contraction encoding '{encoding}' requires F{expected_q}, got F{}",
-                m.q
-            ));
+        let (contr_opt, use_stab) = parse_encoding_tag(encoding)?;
+        if let Some(contr) = contr_opt {
+            let expected_q = if matches!(contr, F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING) {
+                3
+            } else {
+                2
+            };
+            if m.q != expected_q {
+                return Err(format!(
+                    "Symbolic contraction encoding '{encoding}' requires F{expected_q}, got F{}",
+                    m.q
+                ));
+            }
         }
         let key = (
             m.target_id.clone(),
@@ -1285,78 +1448,94 @@ impl BaseCnfCache {
         if let Some(value) = cache.get(&key) {
             return Ok(Arc::clone(value));
         }
-        let out = Command::new("python3")
-            .process_group(0)
-            .arg(self.repo_root.join("tools/contraction_tight.py"))
-            .arg("--target-id")
-            .arg(&m.target_id)
-            .arg("--branch")
-            .arg(m.branch_id.to_string())
-            .arg("--encoding")
-            .arg(encoding)
-            .arg("--assume-minimal")
-            .arg(if m.assume_minimal { "1" } else { "0" })
-            .arg("--cache-dir")
-            .arg(&self.specs_cache_dir)
-            .arg("--base-cnf-cache")
-            .arg(&self.base_cache_dir)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
+
+        let ctx = self.target_context(&m.target_id)?;
+        let enc = build_encoded_branch(&ctx, m.branch_id, m.assume_minimal)?;
+        let expected_body = enc.cnf.to_dimacs_body_bytes();
+        // Audit §1.5: strictly bind in-memory base bytes to freshly reconstructed obligation
+        if base.body_bytes != expected_body
+            || m.n_vars != enc.cnf.n_vars
+            || m.n_base_clauses != enc.cnf.clauses.len()
+        {
             return Err(format!(
-                "Symbolic contraction export failed: {}",
-                String::from_utf8_lossy(&out.stderr)
+                "Base CNF mismatch for {} b{:03} m{}",
+                m.target_id, m.branch_id, u8::from(m.assume_minimal)
             ));
         }
-        let mut value: SymbolicContraction =
-            serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
-        value.base_n_vars = m.n_vars;
-        if value.n_vars < m.n_vars
-            || value.n_vars > i32::MAX as usize
-            || value.clauses.iter().any(|c| {
+
+        let mut cur_n_vars = m.n_vars;
+        let mut extra_clauses: Vec<Vec<i32>> = Vec::new();
+
+        if let Some(contr) = contr_opt {
+            let sp = ctx
+                .branch_specs
+                .get(m.branch_id)
+                .ok_or_else(|| format!("branch_id {} out of range", m.branch_id))?;
+            let (nv, cls) = build_contraction_clauses(contr, &enc, &ctx.tc, sp, m.assume_minimal)?;
+            cur_n_vars = nv;
+            extra_clauses.extend(cls);
+        }
+
+        if use_stab {
+            let aut = self.aut_group(&m.target_id)?;
+            let stab = aut.build_branch_c0_clauses(m, cur_n_vars)?;
+            cur_n_vars = stab.n_vars;
+            extra_clauses.extend(stab.clauses);
+        }
+
+        if cur_n_vars < m.n_vars
+            || cur_n_vars > i32::MAX as usize
+            || extra_clauses.iter().any(|c| {
                 c.is_empty()
+                    || c.len() >= u16::MAX as usize
                     || c.iter()
-                        .any(|l| *l == 0 || l.unsigned_abs() as usize > value.n_vars)
+                        .any(|l| *l == 0 || l.unsigned_abs() as usize > cur_n_vars)
             })
         {
             return Err("Invalid symbolic contraction clause layout".into());
         }
-        let value = Arc::new(value);
+
+        let value = Arc::new(SymbolicContraction {
+            n_vars: cur_n_vars,
+            clauses: extra_clauses,
+            base_n_vars: m.n_vars,
+            bcp0: std::sync::OnceLock::new(),
+        });
         cache.insert(key, Arc::clone(&value));
         Ok(value)
     }
 
     pub fn kg3_templates(&self) -> Result<Kg3Templates, String> {
-        self.preload_target_branches(KG3_TARGET, &[0, 1, 2, 3, 4], true)?;
-        let out = Command::new("python3")
-            .process_group(0)
-            .arg(self.repo_root.join("tools/experimental_kg3_tight_cnf.py"))
-            .arg("--templates")
-            .arg("--spec")
-            .arg(self.specs_cache_dir.join(format!("{}.json", KG3_TARGET)))
-            .arg("--base-cnf-cache")
-            .arg(&self.base_cache_dir)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err(format!(
-                "kg3 template export failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            ));
-        }
-        let profiles: Vec<Vec<Vec<i32>>> =
-            serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
-        if profiles.len() != 809
-            || profiles.iter().any(|profile| {
-                profile.len() < 39
-                    || profile[..39].iter().enumerate().any(|(i, clause)| {
-                        clause.len() != 1 || clause[0].unsigned_abs() as usize != i + 1
-                    })
-            })
-        {
-            return Err("Unexpected kg3-tight-v1 profile layout".into());
-        }
-        Ok(Kg3Templates(profiles))
+        Err("Legacy Python kg3-tight-v1 templates are disabled; use pure-Rust f2-contraction-tight-v4 instead".into())
+    }
+
+    /// Generate and cache one branch base CNF purely in Rust (atomic write).
+    fn export_branch_native(
+        &self,
+        ctx: &TargetContext,
+        bid: usize,
+        assume_minimal: bool,
+    ) -> Result<BaseBranchData, String> {
+        let am = usize::from(assume_minimal);
+        let stem = format!("{}_b{:03}_m{}", ctx.target_id, bid, am);
+        let body_path = self.base_cache_dir.join(format!("{stem}.body"));
+        let meta_path = self.base_cache_dir.join(format!("{stem}.meta.json"));
+
+        let enc = build_encoded_branch(ctx, bid, assume_minimal)?;
+        let body_bytes = enc.cnf.to_dimacs_body_bytes();
+        let meta = build_branch_meta(ctx, bid, assume_minimal, &enc);
+
+        let tmp_body = self
+            .base_cache_dir
+            .join(format!("{stem}.{}.body.tmp", std::process::id()));
+        fs::write(&tmp_body, &body_bytes)
+            .map_err(|e| format!("Failed writing {}: {e}", tmp_body.display()))?;
+        fs::rename(&tmp_body, &body_path)
+            .map_err(|e| format!("Failed renaming {}: {e}", body_path.display()))?;
+        atomic_write_json(&meta_path, &meta, false)
+            .map_err(|e| format!("Failed writing {}: {e}", meta_path.display()))?;
+
+        BaseBranchData::from_parts(meta, body_bytes)
     }
 
     pub fn preload_target_branches(
@@ -1365,45 +1544,30 @@ impl BaseCnfCache {
         branch_ids: &[usize],
         assume_minimal: bool,
     ) -> Result<(), String> {
-        let am = if assume_minimal { 1 } else { 0 };
+        let am = usize::from(assume_minimal);
         let mut missing: Vec<usize> = Vec::new();
         for &bid in branch_ids {
-            let stem = format!("{}_b{:03}_m{}", target_id, bid, am);
-            let body = self.base_cache_dir.join(format!("{}.body", stem));
-            let meta = self.base_cache_dir.join(format!("{}.meta.json", stem));
+            let stem = format!("{target_id}_b{bid:03}_m{am}");
+            let body = self.base_cache_dir.join(format!("{stem}.body"));
+            let meta = self.base_cache_dir.join(format!("{stem}.meta.json"));
             if !(body.exists() && meta.exists()) {
                 missing.push(bid);
             }
         }
         if !missing.is_empty() {
-            let b_str = missing
-                .iter()
-                .map(|b| b.to_string())
-                .collect::<Vec<_>>()
-                .join(",");
-            let bridge = self.repo_root.join("tools/export_target_base_cnf.py");
-            let out = Command::new("python3")
-                .process_group(0) // own process group: a terminal Ctrl-C reaches only the orchestrator
-                .arg(&bridge)
-                .arg("export")
-                .arg("--target-id")
-                .arg(target_id)
-                .arg("--cache-dir")
-                .arg(&self.specs_cache_dir)
-                .arg("--out-dir")
-                .arg(&self.base_cache_dir)
-                .arg("--branches")
-                .arg(&b_str)
-                .arg("--assume-minimal")
-                .arg(am.to_string())
-                .output()
-                .map_err(|e| format!("Failed spawning export_target_base_cnf.py: {}", e))?;
-            if !out.status.success() {
-                return Err(format!(
-                    "export_target_base_cnf.py failed ({}): {}",
-                    out.status,
-                    String::from_utf8_lossy(&out.stderr)
-                ));
+            let ctx = self.target_context(target_id)?;
+            // Parallel pure-Rust generation of all missing base branch CNFs across available cores!
+            let built: Vec<Result<(usize, BaseBranchData), String>> = missing
+                .par_iter()
+                .map(|&bid| {
+                    self.export_branch_native(&ctx, bid, assume_minimal)
+                        .map(|bd| (bid, bd))
+                })
+                .collect();
+            let mut guard = self.loaded.write().map_err(|e| e.to_string())?;
+            for item in built {
+                let (bid, bd) = item?;
+                guard.insert((target_id.to_string(), bid, assume_minimal), Arc::new(bd));
             }
         }
         for &bid in branch_ids {
@@ -1425,44 +1589,20 @@ impl BaseCnfCache {
                 return Ok(Arc::clone(d));
             }
         }
-        // Serialize the cold export, not just insertion. Two writers for the
-        // same metadata file would otherwise race on its temporary name.
         let mut guard = self.loaded.write().map_err(|e| e.to_string())?;
         if let Some(d) = guard.get(&key) {
             return Ok(Arc::clone(d));
         }
-        let am = if assume_minimal { 1 } else { 0 };
-        let stem = format!("{}_b{:03}_m{}", target_id, branch_id, am);
-        let body_path = self.base_cache_dir.join(format!("{}.body", stem));
-        let meta_path = self.base_cache_dir.join(format!("{}.meta.json", stem));
-        if !(body_path.exists() && meta_path.exists()) {
-            let bridge = self.repo_root.join("tools/export_target_base_cnf.py");
-            let out = Command::new("python3")
-                .process_group(0) // own process group: a terminal Ctrl-C reaches only the orchestrator
-                .arg(&bridge)
-                .arg("export")
-                .arg("--target-id")
-                .arg(target_id)
-                .arg("--cache-dir")
-                .arg(&self.specs_cache_dir)
-                .arg("--out-dir")
-                .arg(&self.base_cache_dir)
-                .arg("--branches")
-                .arg(branch_id.to_string())
-                .arg("--assume-minimal")
-                .arg(am.to_string())
-                .output()
-                .map_err(|e| format!("Failed spawning export_target_base_cnf.py: {}", e))?;
-            if !out.status.success() {
-                return Err(format!(
-                    "export_target_base_cnf.py failed for {} b{}: {}",
-                    target_id,
-                    branch_id,
-                    String::from_utf8_lossy(&out.stderr)
-                ));
-            }
-        }
-        let data = Arc::new(BaseBranchData::load_from_files(&body_path, &meta_path)?);
+        let am = usize::from(assume_minimal);
+        let stem = format!("{target_id}_b{branch_id:03}_m{am}");
+        let body_path = self.base_cache_dir.join(format!("{stem}.body"));
+        let meta_path = self.base_cache_dir.join(format!("{stem}.meta.json"));
+        let data = if body_path.exists() && meta_path.exists() {
+            Arc::new(BaseBranchData::load_from_files(&body_path, &meta_path)?)
+        } else {
+            let ctx = self.target_context(target_id)?;
+            Arc::new(self.export_branch_native(&ctx, branch_id, assume_minimal)?)
+        };
         if data.meta.target_id != target_id
             || data.meta.branch_id != branch_id
             || data.meta.assume_minimal != assume_minimal
@@ -1694,6 +1834,7 @@ mod cache_tests {
         let bd = BaseBranchData {
             meta,
             body_bytes: base_body.to_vec(),
+            body_sha256: String::new(),
             var_info: vec![VarInfo::default(); 4],
             primary_factor_vars: vec![1, 2, 3],
             bcp0: Bcp0Engine::from_dimacs_body(3, base_body),
@@ -1731,5 +1872,57 @@ mod cache_tests {
                 .count();
             assert_eq!(hits, 1, "cubes {cubes:?} not a partition for mask {mask:03b}");
         }
+    }
+
+    /// Audit §1.5 regression test: explicit empty clause (`0\n` or ` 0\n`) must immediately set
+    /// `base_conflict = true` instead of being silently dropped.
+    #[test]
+    fn bcp0_detects_explicit_empty_clause() {
+        let e1 = Bcp0Engine::from_dimacs_body(3, b"0\n");
+        assert!(e1.base_conflict, "Bare empty clause '0\\n' must conflict");
+        let e2 = Bcp0Engine::from_dimacs_body(3, b"1 2 0\n 0\n2 3 0\n");
+        assert!(e2.base_conflict, "Embedded empty clause ' 0\\n' must conflict");
+        assert_eq!(e2.probe(&[1]).conflict, 1.0);
+    }
+
+    /// Audit §1.5 regression test: clause of length 65536 (or 65535) must panic/reject instead
+    /// of silently truncating to u16 (which wrapped 65536 -> 0 and 65535 -> SAT sentinel).
+    #[test]
+    #[should_panic(expected = "exceeds u16::MAX - 1")]
+    fn bcp0_rejects_clause_len_ge_65535() {
+        let big: Vec<i32> = (1..=65536).collect();
+        let _ = Bcp0Engine::from_raw_clauses(65536, 65536, vec![big]);
+    }
+
+    /// Audit §1.5 regression test: base DIMACS body missing canonical trailing newline must be rejected.
+    #[test]
+    fn base_branch_rejects_missing_trailing_newline() {
+        let meta: BaseBranchMeta = serde_json::from_value(serde_json::json!({
+            "target_id": "syn",
+            "branch_id": 0,
+            "assume_minimal": true,
+            "q": 2,
+            "core_rank": 1,
+            "peel_cost": 0,
+            "implied_full_lb_if_unsat": 2,
+            "n_vars": 3,
+            "n_base_clauses": 1,
+            "n_total_branches": 1,
+            "layout": {
+                "dims_abc": [1, 1, 1],
+                "a_vars": [[1, 0, 1]],
+                "b_vars": [[2, 0, 1]],
+                "c_vars": [[3, 0, 1]],
+                "p_range": [0, 0],
+                "fallback_cand_vars": []
+            }
+        }))
+        .unwrap();
+        let err = BaseBranchData::from_parts(meta.clone(), b"1 2 0".to_vec())
+            .err()
+            .expect("Missing trailing newline MUST fail");
+        assert!(err.contains("trailing newline"), "unexpected err: {err}");
+        let ok = BaseBranchData::from_parts(meta, b"1 2 0\n".to_vec());
+        assert!(ok.is_ok());
     }
 }

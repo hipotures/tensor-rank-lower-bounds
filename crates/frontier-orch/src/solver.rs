@@ -1231,6 +1231,7 @@ pub fn verify_sat_via_python(
     model_text: &str,
     cpu: &mut f64,
 ) -> Result<String, String> {
+    let t0 = Instant::now();
     let model_path = tmp_dir.join(format!(
         "sat_model_{}_{}.txt",
         std::process::id(),
@@ -1242,48 +1243,19 @@ pub fn verify_sat_via_python(
         f.write_all(model_text.as_bytes())
             .map_err(|e| format!("Failed writing model file: {}", e))?;
     }
-    let bridge = tools.repo_root.join("tools/export_target_base_cnf.py");
-    let out = timed_output(
-        Command::new("python3")
-            .arg(&bridge)
-            .arg("verify-sat")
-            .arg("--target-id")
-            .arg(target_id)
-            .arg("--branch-id")
-            .arg(branch_id.to_string())
-            .arg("--assume-minimal")
-            .arg(if assume_minimal { "1" } else { "0" })
-            .arg("--cache-dir")
-            .arg(specs_cache_dir)
-            .arg("--model-file")
-            .arg(&model_path)
-            .arg("--branch-tag")
-            .arg(branch_tag)
-            .arg("--witness-dir")
-            .arg(witness_dir),
-        cpu,
-    )
-    .map_err(|e| format!("Failed spawning verify-sat: {}", e))?;
+    let res = crate::encoder::verify_sat_model_native(
+        &tools.repo_root,
+        target_id,
+        branch_id,
+        assume_minimal,
+        specs_cache_dir,
+        &model_path,
+        branch_tag,
+        witness_dir,
+    );
     let _ = fs::remove_file(&model_path);
-
-    if out.0 != Some(0) {
-        return Err(format!("SAT witness verification FAILED: {}", out.2));
-    }
-    let stdout_txt = String::from_utf8_lossy(&out.1);
-    let val: serde_json::Value = serde_json::from_str(stdout_txt.trim())
-        .map_err(|e| format!("Invalid verify-sat JSON '{}': {}", stdout_txt.trim(), e))?;
-    if !val
-        .get("verified")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
-        return Err("verify-sat returned verified=false".to_string());
-    }
-    Ok(val
-        .get("witness_file")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string())
+    *cpu += t0.elapsed().as_secs_f64();
+    res
 }
 
 pub fn checker_success(text: &str) -> bool {

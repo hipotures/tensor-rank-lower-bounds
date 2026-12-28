@@ -104,11 +104,13 @@ fn load_jsonl<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Vec<T>, Str
 }
 
 /// Reconstruct every node's `LeafSpec` from `0..n_base_branches` and `recube_trees_<tid>.jsonl`.
+/// Audit §1.4 fix: `obligation_assume_minimal` is frozen across the entire tree — verified leaf
+/// records are NEVER allowed to override the obligation's minimality mode.
 pub fn reconstruct_leaf_specs(
     target_id: &str,
     n_base_branches: usize,
     edges: &[RecubeTreeEdge],
-    verified: &HashMap<String, VerifiedRecord>,
+    obligation_assume_minimal: bool,
 ) -> HashMap<String, LeafSpec> {
     let mut edge_map: HashMap<&str, &RecubeTreeEdge> = HashMap::with_capacity(edges.len());
     for e in edges {
@@ -119,17 +121,13 @@ pub fn reconstruct_leaf_specs(
     let mut stack: Vec<LeafSpec> = Vec::with_capacity(n_base_branches * 4);
     for bid in 0..n_base_branches {
         let tag = format!("{target_id}_b{bid:03}");
-        let assume_minimal = verified
-            .get(&tag)
-            .and_then(|r| r.assume_minimal)
-            .unwrap_or(true);
         stack.push(LeafSpec {
             target_id: target_id.to_string(),
             branch_id: bid,
             branch_tag: tag,
             a_orbit_idx: None,
             b_orbit_idx: None,
-            assume_minimal,
+            assume_minimal: obligation_assume_minimal,
             is_refutation: false,
             refute_cubes: Vec::new(),
             rec_level: 0,
@@ -138,28 +136,19 @@ pub fn reconstruct_leaf_specs(
     }
 
     let mut seen: HashSet<String> = HashSet::new();
-    while let Some(mut spec) = stack.pop() {
+    while let Some(spec) = stack.pop() {
         if !seen.insert(spec.branch_tag.clone()) {
             continue;
         }
-        if let Some(rec) = verified.get(&spec.branch_tag) {
-            if let Some(am) = rec.assume_minimal {
-                spec.assume_minimal = am;
-            }
-        }
         if let Some(edge) = edge_map.get(spec.branch_tag.as_str()) {
             let next_level = edge.next_level.unwrap_or(spec.rec_level + 1);
-            let ref_am = verified
-                .get(&edge.ref_tag)
-                .and_then(|r| r.assume_minimal)
-                .unwrap_or(spec.assume_minimal);
             stack.push(LeafSpec {
                 target_id: target_id.to_string(),
                 branch_id: edge.branch_id,
                 branch_tag: edge.ref_tag.clone(),
                 a_orbit_idx: None,
                 b_orbit_idx: None,
-                assume_minimal: ref_am,
+                assume_minimal: obligation_assume_minimal,
                 is_refutation: true,
                 refute_cubes: edge.cubes.clone(),
                 rec_level: next_level,
@@ -168,17 +157,13 @@ pub fn reconstruct_leaf_specs(
             for (child_tag, cube) in edge.child_tags.iter().zip(&edge.cubes) {
                 let mut lits = spec.cube_lits.clone();
                 lits.extend(cube);
-                let child_am = verified
-                    .get(child_tag)
-                    .and_then(|r| r.assume_minimal)
-                    .unwrap_or(spec.assume_minimal);
                 stack.push(LeafSpec {
                     target_id: target_id.to_string(),
                     branch_id: edge.branch_id,
                     branch_tag: child_tag.clone(),
                     a_orbit_idx: None,
                     b_orbit_idx: None,
-                    assume_minimal: child_am,
+                    assume_minimal: obligation_assume_minimal,
                     is_refutation: false,
                     refute_cubes: Vec::new(),
                     rec_level: next_level,
@@ -429,11 +414,13 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
         ver_map.insert(r.branch_tag.clone(), r);
     }
 
+    let ctx = crate::tensor::load_or_build_target_context(&cfg.target_id, &cfg.specs_cache_dir)?;
+    let obligation_am = ctx.default_assume_minimal;
     let nodes = reconstruct_leaf_specs(
         &cfg.target_id,
         target_state.n_base_branches,
         &edges,
-        &ver_map,
+        obligation_am,
     );
 
     let mut sorted_tags: Vec<String> = ver_map.keys().cloned().collect();
@@ -456,7 +443,7 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
             branch_tag: rec.branch_tag.clone(),
             a_orbit_idx: None,
             b_orbit_idx: None,
-            assume_minimal: rec.assume_minimal.unwrap_or(true),
+            assume_minimal: obligation_am,
             is_refutation: rec.is_refutation,
             refute_cubes: Vec::new(),
             rec_level: rec.rec_level,
@@ -695,6 +682,14 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
         acknowledge_a2_stop();
         return Ok(true);
     }
+    if archived_failed > 0 || !missing_leaves.is_empty() {
+        return Err(format!(
+            "verify-lrat-batch failed for {}: failed={} missing={}",
+            cfg.target_id,
+            archived_failed,
+            missing_leaves.len()
+        ));
+    }
     Ok(false)
 }
 
@@ -718,7 +713,7 @@ mod tests {
             cuber: Some("factor_lookahead".into()),
             ts: None,
         }];
-        let nodes = reconstruct_leaf_specs("t", 1, &edges, &HashMap::new());
+        let nodes = reconstruct_leaf_specs("t", 1, &edges, true);
         assert_eq!(nodes["t_b000_R1_c000"].cube_lits, vec![5]);
         assert_eq!(nodes["t_b000_R1_c001"].cube_lits, vec![-5]);
         assert!(nodes["t_b000_R1_ref"].is_refutation);

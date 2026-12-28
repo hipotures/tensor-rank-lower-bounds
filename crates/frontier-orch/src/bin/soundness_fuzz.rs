@@ -1,11 +1,17 @@
-//! Step 1A: Parallel 100% Rust soundness fuzzer for F2 and F3 tensor-rank
-//! contraction-tight CNF encodings and Sylvester rank-inequality constraints.
+//! Pure-Rust soundness fuzzer for F2 and F3 tensor-rank contraction-tight CNF encodings,
+//! Sylvester rank-inequality constraints, and `stab-h-v2` root-level stabilizer canonicalization.
 //!
-//! Uses `rayon` across all CPU cores and in-process `nodus::Solver`.
-//! Calls existing Python bridges (`tools/export_target_base_cnf.py` and
-//! `tools/contraction_tight.py`) ONLY once per unique `(target_id, branch_id,
-//! assume_minimal[, encoding])` to populate `work/fuzz_scratch/rust_cnf_cache/`.
+//! Zero Python dependencies — uses `frontier_orch::{tensor, encoder, contraction, stabilizer}`
+//! directly, `rayon` across all CPU cores, and in-process `nodus::Solver`.
+//! Caches generated `.body` / `.meta.json` / extra JSON files under `--cache-dir`.
 
+use frontier_orch::contraction::build_contraction_clauses;
+use frontier_orch::encoder::{build_branch_meta, build_encoded_branch};
+use frontier_orch::stabilizer::{
+    AutTriple, FqMat, StabilizerC0Clauses, TargetAutGroup, STAB_H_V2_TAG,
+};
+use frontier_orch::tensor::{load_or_build_target_context, TargetContext};
+use frontier_orch::types::{atomic_write_json, BaseBranchMeta, VarLayout};
 use nodus::{Lit, SolveBudget, SolveStatus, Solver, SolverConfig};
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
@@ -180,7 +186,7 @@ fn parse_args() -> Args {
                 i += 1;
                 matrix_pairs = raw[i].parse().expect("invalid --matrix-pairs");
             }
-            "--out-json" => {
+            "--out-json" | "--out" => {
                 i += 1;
                 out_json = PathBuf::from(&raw[i]);
             }
@@ -203,7 +209,7 @@ fn parse_args() -> Args {
             "-h" | "--help" => {
                 println!(
                     "Usage: soundness-fuzz [--transforms N] [--matrix-pairs N] \
-                     [--out-json PATH] [--cache-dir PATH] [--seed U64] [--threads N] \
+                     [--out|--out-json PATH] [--cache-dir PATH] [--seed U64] [--threads N] \
                      [--cli-timeout-sec N]"
                 );
                 process::exit(0);
@@ -238,14 +244,12 @@ fn find_repo_root() -> PathBuf {
     }
     for start in candidates {
         for anc in start.ancestors() {
-            if anc.join("tools/export_target_base_cnf.py").is_file()
-                && anc.join("tools/contraction_tight.py").is_file()
-            {
+            if anc.join("crates/frontier-orch/Cargo.toml").is_file() {
                 return anc.to_path_buf();
             }
         }
     }
-    panic!("Could not locate repository root containing tools/export_target_base_cnf.py");
+    panic!("Could not locate repository root containing crates/frontier-orch/Cargo.toml");
 }
 
 // ---------------------------------------------------------------------------
@@ -279,30 +283,7 @@ struct TargetSpec {
     aut_meta: serde_json::Value,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-struct VarLayout {
-    dims_abc: [usize; 3],
-    a_vars: Vec<[usize; 3]>,
-    b_vars: Vec<[usize; 3]>,
-    c_vars: Vec<[usize; 3]>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct BaseMeta {
-    #[allow(dead_code)]
-    target_id: String,
-    #[allow(dead_code)]
-    branch_id: usize,
-    #[allow(dead_code)]
-    assume_minimal: bool,
-    q: u8,
-    core_rank: usize,
-    n_vars: usize,
-    n_base_clauses: usize,
-    layout: VarLayout,
-}
-
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct ExtraCnfJson {
     n_vars: usize,
     clauses: Vec<Vec<i32>>,
@@ -322,6 +303,7 @@ struct CachedBase {
     q: u8,
     rank: usize,
     layout: VarLayout,
+    meta: BaseBranchMeta,
     clauses: Vec<Vec<i32>>,
 }
 
@@ -1429,56 +1411,60 @@ fn build_subgroup_pool(tp: &Tensor, gens: &[AutElem], max_elems: usize) -> Vec<A
 }
 
 // ---------------------------------------------------------------------------
-// Python one-time bridge helpers (cached under work/fuzz_scratch/rust_cnf_cache)
+// Pure-Rust CNF generation & caching (under --cache-dir)
 // ---------------------------------------------------------------------------
 
-fn run_export_branches(
-    repo_root: &Path,
+fn write_dimacs_body_atomic(path: &Path, clauses: &[Vec<i32>]) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("mkdir body parent");
+    }
+    let tmp = path.with_extension(format!(
+        "body.{}.{:?}.tmp",
+        process::id(),
+        std::thread::current().id()
+    ));
+    {
+        let f = File::create(&tmp).expect("create temp base .body");
+        let mut w = BufWriter::with_capacity(1 << 16, f);
+        for cl in clauses {
+            for &lit in cl {
+                write!(w, "{lit} ").expect("write lit");
+            }
+            writeln!(w, "0").expect("write 0");
+        }
+        w.flush().expect("flush base .body");
+    }
+    fs::rename(&tmp, path).expect("rename base .body");
+}
+
+fn export_branches_rust(
+    ctx: &TargetContext,
     cache_dir: &Path,
-    target_id: &str,
     assume_minimal: bool,
     branches: &[usize],
 ) {
-    let specs_dir = cache_dir.join("target_specs_cache");
     let bases_dir = cache_dir.join("bases");
-    fs::create_dir_all(&specs_dir).expect("mkdir target_specs_cache");
     fs::create_dir_all(&bases_dir).expect("mkdir bases");
-
     let am = if assume_minimal { 1 } else { 0 };
-    let b_str = branches
-        .iter()
-        .map(|b| b.to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-
-    let mut cmd = Command::new("python3");
-    cmd.arg(repo_root.join("tools/export_target_base_cnf.py"))
-        .arg("export")
-        .arg("--target-id")
-        .arg(target_id)
-        .arg("--cache-dir")
-        .arg(&specs_dir)
-        .arg("--out-dir")
-        .arg(&bases_dir)
-        .arg("--assume-minimal")
-        .arg(am.to_string());
-    if !b_str.is_empty() {
-        cmd.arg("--branches").arg(&b_str);
-    }
-    let out = cmd.output().expect("failed to execute export_target_base_cnf.py");
-    if !out.status.success() {
-        panic!(
-            "export_target_base_cnf.py failed for {target_id} (m{am}, branches={b_str}):\nstdout: {}\nstderr: {}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
+    for &bid in branches {
+        let stem = format!("{}_b{bid:03}_m{am}", ctx.target_id);
+        let body_path = bases_dir.join(format!("{stem}.body"));
+        let meta_path = bases_dir.join(format!("{stem}.meta.json"));
+        if body_path.is_file() && meta_path.is_file() {
+            continue;
+        }
+        let enc = build_encoded_branch(ctx, bid, assume_minimal).unwrap_or_else(|e| {
+            panic!("build_encoded_branch failed for {} b{bid:03} m{am}: {e}", ctx.target_id)
+        });
+        let meta = build_branch_meta(ctx, bid, assume_minimal, &enc);
+        write_dimacs_body_atomic(&body_path, &enc.cnf.clauses);
+        atomic_write_json(&meta_path, &meta, true).expect("write base .meta.json");
     }
 }
 
-fn ensure_extra_cached(
-    repo_root: &Path,
+fn ensure_extra_cached_rust(
+    ctx: &TargetContext,
     cache_dir: &Path,
-    target_id: &str,
     branch_id: usize,
     assume_minimal: bool,
     encoding: &str,
@@ -1486,40 +1472,35 @@ fn ensure_extra_cached(
     let extras_dir = cache_dir.join("extras");
     fs::create_dir_all(&extras_dir).expect("mkdir extras");
     let am = if assume_minimal { 1 } else { 0 };
-    let out_path = extras_dir.join(format!("{target_id}_b{branch_id:03}_m{am}_{encoding}.json"));
+    let out_path =
+        extras_dir.join(format!("{}_b{branch_id:03}_m{am}_{encoding}.json", ctx.target_id));
     if out_path.is_file() {
         return out_path;
     }
-    let specs_dir = cache_dir.join("target_specs_cache");
-    let bases_dir = cache_dir.join("bases");
-    let out = Command::new("python3")
-        .arg(repo_root.join("tools/contraction_tight.py"))
-        .arg("--encoding")
-        .arg(encoding)
-        .arg("--target-id")
-        .arg(target_id)
-        .arg("--branch")
-        .arg(branch_id.to_string())
-        .arg("--assume-minimal")
-        .arg(am.to_string())
-        .arg("--cache-dir")
-        .arg(&specs_dir)
-        .arg("--base-cnf-cache")
-        .arg(&bases_dir)
-        .output()
-        .expect("failed to execute contraction_tight.py");
-    if !out.status.success() {
-        panic!(
-            "contraction_tight.py failed for {target_id} b{branch_id:03} m{am} {encoding}:\nstderr: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
+    let enc = build_encoded_branch(ctx, branch_id, assume_minimal).unwrap_or_else(|e| {
+        panic!("build_encoded_branch failed for {} b{branch_id:03} m{am}: {e}", ctx.target_id)
+    });
+    let branch_spec = ctx
+        .branch_specs
+        .get(branch_id)
+        .unwrap_or_else(|| panic!("branch_id {branch_id} out of range for {}", ctx.target_id));
+    let (n_vars, clauses) =
+        build_contraction_clauses(encoding, &enc, &ctx.tc, branch_spec, assume_minimal)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "build_contraction_clauses failed for {} b{branch_id:03} m{am} {encoding}: {e}",
+                    ctx.target_id
+                )
+            });
+    let payload = ExtraCnfJson { n_vars, clauses };
     let tmp = extras_dir.join(format!(
-        "{target_id}_b{branch_id:03}_m{am}_{encoding}.{}.{:?}.tmp",
+        "{}_b{branch_id:03}_m{am}_{encoding}.{}.{:?}.tmp",
+        ctx.target_id,
         process::id(),
         std::thread::current().id()
     ));
-    fs::write(&tmp, &out.stdout).expect("write temp extra json");
+    let bytes = serde_json::to_vec(&payload).expect("serialize extra json");
+    fs::write(&tmp, &bytes).expect("write temp extra json");
     fs::rename(&tmp, &out_path).expect("rename extra json");
     out_path
 }
@@ -1530,7 +1511,7 @@ fn load_base_cnf(cache_dir: &Path, key: &BranchKey) -> CachedBase {
     let stem = format!("{}_b{:03}_m{am}", key.target_id, key.branch_id);
     let meta_txt = fs::read_to_string(bases_dir.join(format!("{stem}.meta.json")))
         .expect("read base meta.json");
-    let meta: BaseMeta = serde_json::from_str(&meta_txt).expect("parse base meta.json");
+    let meta: BaseBranchMeta = serde_json::from_str(&meta_txt).expect("parse base meta.json");
     let body_file = File::open(bases_dir.join(format!("{stem}.body"))).expect("open base .body");
     let reader = BufReader::new(body_file);
     let mut clauses = Vec::with_capacity(meta.n_base_clauses);
@@ -1557,9 +1538,10 @@ fn load_base_cnf(cache_dir: &Path, key: &BranchKey) -> CachedBase {
     );
     CachedBase {
         n_vars: meta.n_vars,
-        q: meta.q,
+        q: meta.q as u8,
         rank: meta.core_rank,
-        layout: meta.layout,
+        layout: meta.layout.clone(),
+        meta,
         clauses,
     }
 }
@@ -2415,6 +2397,236 @@ fn check_single_transform_encoding(
 }
 
 // ---------------------------------------------------------------------------
+// Part C: `stab-h-v2` root-level stabilizer H fuzzing
+// ---------------------------------------------------------------------------
+
+fn vec_to_bits_fq(v: &[u8], q: u8) -> Vec<u8> {
+    if q == 2 {
+        v.iter().map(|&x| x & 1).collect()
+    } else {
+        let mut out = Vec::with_capacity(2 * v.len());
+        for &x in v {
+            let xm = x % 3;
+            out.push(if xm != 0 { 1 } else { 0 });
+            out.push(if xm == 2 { 1 } else { 0 });
+        }
+        out
+    }
+}
+
+fn fq_mat_to_mat(fm: &FqMat) -> Mat {
+    Mat {
+        rows: fm.d,
+        cols: fm.d,
+        q: fm.q,
+        data: fm.data.clone(),
+    }
+}
+
+fn check_single_transform_stab_h(
+    pt: &PreparedTransform,
+    encoding: &str,
+    base: &CachedBase,
+    extra: &CachedExtra,
+    stab: &StabilizerC0Clauses,
+    stab_elems: &[(AutTriple, u8, u8, FqMat)],
+    br: &BranchSpec,
+    tc: &Tensor,
+    mode_perm: [usize; 3],
+) -> Result<usize, FailureRecord> {
+    let q = base.q;
+    let c0_orig = pt.c.col_vec(0);
+    let label = format!(
+        "{} t={} b{:03} m{} {}+{STAB_H_V2_TAG}",
+        pt.witness_name,
+        pt.transform_idx,
+        pt.branch_id,
+        if pt.assume_minimal { 1 } else { 0 },
+        encoding
+    );
+
+    // Pick h = (M_A, M_B, M_C) in H whose effective C[:,0] action (lA*lB)*M_C minimizes bits(c0).
+    let mut best: Option<(Vec<u8>, usize, Vec<u8>)> = None;
+    for (idx, (_triple, _la, _lb, eff_mc)) in stab_elems.iter().enumerate() {
+        let c0_cand = eff_mc.mul_vec(&c0_orig);
+        let bits = vec_to_bits_fq(&c0_cand, q);
+        if best.as_ref().map_or(true, |(b, _, _)| bits < *b) {
+            best = Some((bits, idx, c0_cand));
+        }
+    }
+    let (_best_bits, best_idx, expected_c0) = best.ok_or_else(|| FailureRecord {
+        phase: "PartC_stab_h_v2_empty_H".to_string(),
+        case_label: label.clone(),
+        reason: "stabilizer H is empty".to_string(),
+        details: serde_json::json!({}),
+    })?;
+    let (ref best_triple, la, lb, ref eff_mc) = stab_elems[best_idx];
+
+    // Apply h to ALL columns of (A, B, C), normalize over F3, and re-sort tail 1..r.
+    let ma = fq_mat_to_mat(&best_triple.ma);
+    let mb = fq_mat_to_mat(&best_triple.mb);
+    let mc = fq_mat_to_mat(&best_triple.mc);
+    let mut ha = ma.mul(&pt.a);
+    let mut hb = mb.mul(&pt.b);
+    let mut hc = mc.mul(&pt.c);
+    if q == 3 {
+        normalize_f3_factors(&mut ha, &mut hb, &mut hc);
+    }
+    let (sa, sb, sc) = reorder_and_sort_cols(&ha, &hb, &hc, 0, 1);
+
+    if sc.col_vec(0) != expected_c0 {
+        return Err(FailureRecord {
+            phase: "PartC_stab_h_v2_c0_mismatch".to_string(),
+            case_label: label,
+            reason: "normalized transformed C[:,0] != (lA*lB)*M_C*c0".to_string(),
+            details: serde_json::json!({
+                "la": la,
+                "lb": lb,
+                "got_c0": sc.col_vec(0),
+                "expected_c0": expected_c0,
+                "orig_c0": c0_orig,
+            }),
+        });
+    }
+
+    // Zero-trust check: selected matrices must all satisfy bits(c0) <= bits(M * c0).
+    let c0_new = sc.col_vec(0);
+    let c0_new_bits = vec_to_bits_fq(&c0_new, q);
+    for (si, m) in stab.selected_matrices.iter().enumerate() {
+        let mc0 = m.mul_vec(&c0_new);
+        let mbits = vec_to_bits_fq(&mc0, q);
+        if c0_new_bits > mbits {
+            return Err(FailureRecord {
+                phase: "PartC_stab_h_v2_not_lex_min".to_string(),
+                case_label: label,
+                reason: format!("selected matrix #{si} strictly reduces bits(c0)"),
+                details: serde_json::json!({
+                    "c0_new": c0_new,
+                    "mc0": mc0,
+                    "eff_mc_data": eff_mc.data,
+                }),
+            });
+        }
+    }
+
+    if !verify_branch_constraints(br, &sa, &sb, &sc, pt.assume_minimal) {
+        return Err(FailureRecord {
+            phase: "PartC_stab_h_v2_branch_constraints".to_string(),
+            case_label: label,
+            reason: "stabilizer-transformed witness violated branch constraints".to_string(),
+            details: serde_json::json!({}),
+        });
+    }
+    let (ua, ub, uc) = unpermute_factors(mode_perm, sa.clone(), sb.clone(), sc.clone());
+    if !tc.verify_decomp(&ua, &ub, &uc) {
+        return Err(FailureRecord {
+            phase: "PartC_stab_h_v2_verify_tc".to_string(),
+            case_label: label,
+            reason: "stabilizer-transformed witness failed Tc verification".to_string(),
+            details: serde_json::json!({}),
+        });
+    }
+
+    let n_vars = base.n_vars.max(extra.n_vars).max(stab.n_vars);
+    let mut cfg = SolverConfig::default();
+    cfg.enable_xor = true;
+    let mut solver = Solver::new(n_vars, cfg);
+    let mut buf: Vec<Lit> = Vec::with_capacity(64);
+    for cl in base
+        .clauses
+        .iter()
+        .chain(extra.clauses.iter())
+        .chain(stab.clauses.iter())
+    {
+        buf.clear();
+        for &l in cl {
+            buf.push(Lit::from_dimacs(l));
+        }
+        solver.add_clause(&buf);
+    }
+    let unit_lits = factor_unit_lits(&base.layout, q, &sa, &sb, &sc);
+    for &u in &unit_lits {
+        solver.add_clause(&[Lit::from_dimacs(u)]);
+    }
+
+    let status = solver.solve(SolveBudget {
+        timeout_ms: Some(30_000),
+        ..Default::default()
+    });
+    if status != SolveStatus::Sat {
+        return Err(FailureRecord {
+            phase: "PartC_stab_h_v2_nodus_check".to_string(),
+            case_label: label,
+            reason: format!("expected SAT, got {status:?}"),
+            details: serde_json::json!({
+                "n_vars": n_vars,
+                "n_base_clauses": base.clauses.len(),
+                "n_extra_clauses": extra.clauses.len(),
+                "n_stab_clauses": stab.clauses.len(),
+                "stab_order": stab.stab_group_order,
+                "eff_c_order": stab.eff_c_group_order,
+                "selected_matrices": stab.selected_matrices.len(),
+            }),
+        });
+    }
+
+    let mut model = vec![false; n_vars + 1];
+    let mut unassigned = 0usize;
+    for v in 1..=n_vars {
+        match solver.value(Lit::from_dimacs(v as i32)) {
+            Some(val) => model[v] = val,
+            None => {
+                unassigned += 1;
+                model[v] = false;
+            }
+        }
+    }
+    let (da, db, dc) =
+        decode_factors_from_model(&base.layout, q, base.rank, &model).map_err(|e| {
+            FailureRecord {
+                phase: "PartC_stab_h_v2_decode".to_string(),
+                case_label: label.clone(),
+                reason: e,
+                details: serde_json::json!({"unassigned_vars": unassigned}),
+            }
+        })?;
+    if da != sa || db != sb || dc != sc {
+        return Err(FailureRecord {
+            phase: "PartC_stab_h_v2_decoded_mismatch".to_string(),
+            case_label: label,
+            reason: "decoded (A,B,C) differs from stabilizer-transformed witness".to_string(),
+            details: serde_json::json!({"unassigned_vars": unassigned}),
+        });
+    }
+    if let Some((ci, cl)) = find_first_violated_clause(&base.clauses, &model) {
+        return Err(FailureRecord {
+            phase: "PartC_stab_h_v2_base_clause_violated".to_string(),
+            case_label: label,
+            reason: format!("base clause #{ci} violated: {cl:?}"),
+            details: serde_json::json!({"clause_idx": ci, "clause": cl}),
+        });
+    }
+    if let Some((ci, cl)) = find_first_violated_clause(&extra.clauses, &model) {
+        return Err(FailureRecord {
+            phase: "PartC_stab_h_v2_extra_clause_violated".to_string(),
+            case_label: label,
+            reason: format!("extra clause #{ci} violated: {cl:?}"),
+            details: serde_json::json!({"clause_idx": ci, "clause": cl}),
+        });
+    }
+    if let Some((ci, cl)) = find_first_violated_clause(&stab.clauses, &model) {
+        return Err(FailureRecord {
+            phase: "PartC_stab_h_v2_stab_clause_violated".to_string(),
+            case_label: label,
+            reason: format!("stab-h-v2 clause #{ci} violated: {cl:?}"),
+            details: serde_json::json!({"clause_idx": ci, "clause": cl}),
+        });
+    }
+
+    Ok(base.clauses.len() + extra.clauses.len() + stab.clauses.len())
+}
+
+// ---------------------------------------------------------------------------
 // Unfixed achievable-rank `frontier-nodus` CLI SAT checks
 // ---------------------------------------------------------------------------
 
@@ -2432,6 +2644,14 @@ struct CliCheckResult {
     verified_on_tc: bool,
     clauses_verified: usize,
     status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stab_order: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    eff_c_order: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stab_selected_matrices: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stab_clauses: Option<usize>,
 }
 
 fn find_frontier_nodus_bin() -> PathBuf {
@@ -2447,20 +2667,31 @@ fn find_frontier_nodus_bin() -> PathBuf {
     panic!("frontier-nodus binary not found next to soundness-fuzz or in target/release/");
 }
 
-fn write_dimacs_cnf(path: &Path, n_vars: usize, base: &[Vec<i32>], extra: &[Vec<i32>]) {
+fn write_dimacs_cnf_3(
+    path: &Path,
+    n_vars: usize,
+    base: &[Vec<i32>],
+    extra: &[Vec<i32>],
+    stab: &[Vec<i32>],
+) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).expect("mkdir unfixed_cli");
     }
     let f = File::create(path).expect("create dimacs cnf");
     let mut w = BufWriter::with_capacity(1 << 20, f);
-    writeln!(w, "p cnf {} {}", n_vars, base.len() + extra.len()).expect("write header");
-    for cl in base.iter().chain(extra.iter()) {
+    writeln!(w, "p cnf {} {}", n_vars, base.len() + extra.len() + stab.len())
+        .expect("write header");
+    for cl in base.iter().chain(extra.iter()).chain(stab.iter()) {
         for &lit in cl {
             write!(w, "{lit} ").expect("write lit");
         }
         writeln!(w, "0").expect("write 0");
     }
     w.flush().expect("flush dimacs");
+}
+
+fn write_dimacs_cnf(path: &Path, n_vars: usize, base: &[Vec<i32>], extra: &[Vec<i32>]) {
+    write_dimacs_cnf_3(path, n_vars, base, extra, &[]);
 }
 
 fn parse_dimacs_model(stdout: &str, n_vars: usize) -> (Vec<bool>, usize) {
@@ -3043,7 +3274,7 @@ fn main() {
     fs::create_dir_all(&cache_dir).expect("mkdir rust_cnf_cache");
 
     println!(
-        "=== Step 1A Rust Soundness Fuzzer ===\n\
+        "=== Pure-Rust Soundness Fuzzer (Parts A, B, C; zero Python) ===\n\
          repo_root:     {}\n\
          cache_dir:     {}\n\
          out_json:      {}\n\
@@ -3059,9 +3290,11 @@ fn main() {
     );
 
     // -----------------------------------------------------------------------
-    // Stage 1: Materialize target_specs_cache/<tid>.json once per target ID
+    // Stage 1: Materialize target_specs_cache/<tid>.json in pure Rust
     // -----------------------------------------------------------------------
     let t_spec = Instant::now();
+    let specs_dir = cache_dir.join("target_specs_cache");
+    fs::create_dir_all(&specs_dir).expect("mkdir target_specs_cache");
     let mut unique_targets: Vec<(String, bool)> = Vec::new();
     let mut seen_tid: HashSet<String> = HashSet::new();
     for def in WITNESS_DEFS {
@@ -3079,18 +3312,18 @@ fn main() {
         }
     }
     println!(
-        "[Stage 1] Exporting branch 0 metadata for {} unique target IDs in parallel...",
+        "[Stage 1] Building {} unique target contexts & branch-0 base CNFs in pure Rust...",
         unique_targets.len()
     );
-    unique_targets.par_iter().for_each(|(tid, am)| {
-        let spec_file = cache_dir.join("target_specs_cache").join(format!("{tid}.json"));
-        let base_meta = cache_dir
-            .join("bases")
-            .join(format!("{tid}_b000_m{}.meta.json", if *am { 1 } else { 0 }));
-        if !spec_file.is_file() || !base_meta.is_file() {
-            run_export_branches(&repo_root, &cache_dir, tid, *am, &[0]);
-        }
-    });
+    let ctx_map: HashMap<String, TargetContext> = unique_targets
+        .par_iter()
+        .map(|(tid, am)| {
+            let ctx = load_or_build_target_context(tid, &specs_dir)
+                .unwrap_or_else(|e| panic!("load_or_build_target_context({tid}) failed: {e}"));
+            export_branches_rust(&ctx, &cache_dir, *am, &[0]);
+            (tid.clone(), ctx)
+        })
+        .collect();
     println!(
         "[Stage 1] Done in {:.2}s",
         t_spec.elapsed().as_secs_f64()
@@ -3171,9 +3404,10 @@ fn main() {
 
     let mut all_needed_branches: HashSet<BranchKey> = HashSet::new();
     let mut witness_infos: Vec<serde_json::Value> = Vec::new();
-    let mut witness_map: HashMap<&'static str, (Tensor, [usize; 3], u8)> = HashMap::new();
+    let mut witness_map: HashMap<&'static str, (Tensor, [usize; 3], u8, TargetSpec)> =
+        HashMap::new();
     let mut all_transforms: Vec<PreparedTransform> = Vec::new();
-    let mut cli_candidates: Vec<(String, String, usize, bool, String, Tensor, [usize; 3], u8)> = Vec::new();
+    let mut cli_candidates: Vec<(String, String, String, usize, bool, String, Tensor, [usize; 3], u8)> = Vec::new();
 
     for (wctx, pts, needed, info) in w_results {
         println!(
@@ -3218,6 +3452,7 @@ fn main() {
         };
         cli_candidates.push((
             wctx.def.name.to_string(),
+            wctx.def.target_stem.to_string(),
             cli_tid,
             cli_bid,
             cli_am,
@@ -3228,7 +3463,7 @@ fn main() {
         ));
         witness_map.insert(
             wctx.def.name,
-            (wctx.tc, wctx.spec.mode_perm, wctx.def.q),
+            (wctx.tc, wctx.spec.mode_perm, wctx.def.q, wctx.spec),
         );
         all_needed_branches.extend(needed);
         witness_infos.push(info);
@@ -3242,10 +3477,10 @@ fn main() {
     );
 
     // -----------------------------------------------------------------------
-    // Stage 3: Export ONLY hit base branches & contraction extras (cached, rayon)
+    // Stage 3: Export ONLY hit base branches & contraction extras in pure Rust
     // -----------------------------------------------------------------------
     let t_exp = Instant::now();
-    // Group missing base branches by (target_id, assume_minimal) so each Python call is race-free.
+    // Group missing base branches by (target_id, assume_minimal) so each write is race-free.
     let mut missing_by_tid: HashMap<(String, bool), Vec<usize>> = HashMap::new();
     for bk in &all_needed_branches {
         let am = if bk.assume_minimal { 1 } else { 0 };
@@ -3270,11 +3505,12 @@ fn main() {
             })
             .collect();
         println!(
-            "[Stage 3a] Exporting {} missing target-branch groups in parallel...",
+            "[Stage 3a] Exporting {} missing target-branch groups in pure Rust...",
             jobs.len()
         );
         jobs.par_iter().for_each(|((tid, am), bids)| {
-            run_export_branches(&repo_root, &cache_dir, tid, *am, bids);
+            let ctx = &ctx_map[tid];
+            export_branches_rust(ctx, &cache_dir, *am, bids);
         });
     }
 
@@ -3293,16 +3529,16 @@ fn main() {
     }
     let extra_jobs: Vec<ExtraKey> = needed_extras.into_iter().collect();
     println!(
-        "[Stage 3b] Ensuring {} contraction-tight extra JSONs cached (parallel)...",
+        "[Stage 3b] Ensuring {} contraction-tight extra JSONs cached (pure Rust, parallel)...",
         extra_jobs.len()
     );
     let extra_paths: HashMap<ExtraKey, PathBuf> = extra_jobs
         .par_iter()
         .map(|ek| {
-            let p = ensure_extra_cached(
-                &repo_root,
+            let ctx = &ctx_map[&ek.target_id];
+            let p = ensure_extra_cached_rust(
+                ctx,
                 &cache_dir,
-                &ek.target_id,
                 ek.branch_id,
                 ek.assume_minimal,
                 &ek.encoding,
@@ -3368,7 +3604,7 @@ fn main() {
         };
         let base = &base_map[&bk];
         let extra = &extra_map[&ek];
-        let (ref tc, mode_perm, _q) = witness_map[pt.witness_name];
+        let (ref tc, mode_perm, _q, _) = witness_map[pt.witness_name];
         match check_single_transform_encoding(pt, enc, base, extra, tc, mode_perm) {
             Ok(n_cl) => {
                 total_clauses_checked.fetch_add(n_cl, Ordering::Relaxed);
@@ -3405,6 +3641,207 @@ fn main() {
     );
 
     // -----------------------------------------------------------------------
+    // Stage 4b: Part C — `stab-h-v2` root-level stabilizer H fuzzing
+    // -----------------------------------------------------------------------
+    let t_partc = Instant::now();
+    // Load TargetAutGroup once per unique target_stem.
+    let mut stem_to_spec_tid: HashMap<String, String> = HashMap::new();
+    for def in WITNESS_DEFS {
+        stem_to_spec_tid
+            .entry(def.target_stem.to_string())
+            .or_insert_with(|| {
+                if def.allow_m1 {
+                    format!("{}_m1", def.target_stem)
+                } else {
+                    format!("{}_m0", def.target_stem)
+                }
+            });
+    }
+    let stem_list: Vec<(String, String)> = stem_to_spec_tid.into_iter().collect();
+    println!(
+        "[Part C] Computing TargetAutGroup once for {} unique target stems...",
+        stem_list.len()
+    );
+    let aut_map: HashMap<String, TargetAutGroup> = stem_list
+        .par_iter()
+        .map(|(stem, spec_tid)| {
+            let sp = specs_dir.join(format!("{spec_tid}.json"));
+            let aut = TargetAutGroup::load_from_spec_file(&sp)
+                .unwrap_or_else(|e| panic!("TargetAutGroup::load_from_spec_file({stem}): {e}"));
+            (stem.clone(), aut)
+        })
+        .collect();
+
+    // Precompute stabilizer elements & stab-h-v2 clauses once per unique (target_id, branch_id, am).
+    let target_id_to_stem = |tid: &str| -> String {
+        tid.strip_suffix("_m1")
+            .or_else(|| tid.strip_suffix("_m0"))
+            .unwrap_or(tid)
+            .to_string()
+    };
+    let stab_keys: Vec<BranchKey> = base_map.keys().cloned().collect();
+    let stab_cache: HashMap<BranchKey, (Vec<(AutTriple, u8, u8, FqMat)>, StabilizerC0Clauses, String)> =
+        stab_keys
+            .par_iter()
+            .map(|bk| {
+                let stem = target_id_to_stem(&bk.target_id);
+                let aut = &aut_map[&stem];
+                let enc_name = if bk.target_id.contains("_f2_") {
+                    F2_UNFIXED_ENC
+                } else {
+                    F3_UNFIXED_ENC
+                };
+                let ek = ExtraKey {
+                    target_id: bk.target_id.clone(),
+                    branch_id: bk.branch_id,
+                    assume_minimal: bk.assume_minimal,
+                    encoding: enc_name.to_string(),
+                };
+                let base = &base_map[bk];
+                let extra = &extra_map[&ek];
+                let (h_elems, _eff) = aut
+                    .branch_stabilizer_elements(bk.branch_id)
+                    .unwrap_or_else(|e| {
+                        panic!("branch_stabilizer_elements({} b{:03}): {e}", bk.target_id, bk.branch_id)
+                    });
+                let stab = aut
+                    .build_branch_c0_clauses(&base.meta, extra.n_vars)
+                    .unwrap_or_else(|e| {
+                        panic!("build_branch_c0_clauses({} b{:03}): {e}", bk.target_id, bk.branch_id)
+                    });
+                (bk.clone(), (h_elems, stab, enc_name.to_string()))
+            })
+            .collect();
+
+    // Per-target stabilizer stats summary (logged + emitted into summary JSON).
+    let mut part_c_per_target: Vec<serde_json::Value> = Vec::new();
+    let mut stems_sorted: Vec<String> = aut_map.keys().cloned().collect();
+    stems_sorted.sort();
+    for stem in &stems_sorted {
+        let aut = &aut_map[stem];
+        let mut h_min = usize::MAX;
+        let mut h_max = 0usize;
+        let mut heff_min = usize::MAX;
+        let mut heff_max = 0usize;
+        let mut sel_max = 0usize;
+        let mut cl_max = 0usize;
+        let mut total_branches_hit = 0usize;
+        let mut active_branches = 0usize;
+        let mut seen_b: HashSet<usize> = HashSet::new();
+        for (bk, (_h, stab, _enc)) in &stab_cache {
+            if target_id_to_stem(&bk.target_id) != *stem {
+                continue;
+            }
+            if !seen_b.insert(bk.branch_id) {
+                continue;
+            }
+            total_branches_hit += 1;
+            h_min = h_min.min(stab.stab_group_order);
+            h_max = h_max.max(stab.stab_group_order);
+            heff_min = heff_min.min(stab.eff_c_group_order);
+            heff_max = heff_max.max(stab.eff_c_group_order);
+            sel_max = sel_max.max(stab.selected_matrices.len());
+            cl_max = cl_max.max(stab.clauses.len());
+            if !stab.clauses.is_empty() {
+                active_branches += 1;
+            }
+        }
+        if h_min == usize::MAX {
+            h_min = 0;
+            heff_min = 0;
+        }
+        println!(
+            "  stab {stem:16} | |G|={:5} (closed={}) | hit_b={:2} active_b={:2} | |H|=[{h_min},{h_max}] | |H_eff|=[{heff_min},{heff_max}] | max_sel={sel_max:2} | max_clauses={cl_max:4}",
+            aut.elements.len(),
+            aut.closed_completely,
+            total_branches_hit,
+            active_branches
+        );
+        part_c_per_target.push(serde_json::json!({
+            "target_stem": stem,
+            "q": aut.q,
+            "ambient_group_order": aut.elements.len(),
+            "ambient_closed_completely": aut.closed_completely,
+            "branches_hit": total_branches_hit,
+            "active_branches_nonempty_clauses": active_branches,
+            "stab_order_min": h_min,
+            "stab_order_max": h_max,
+            "eff_c_order_min": heff_min,
+            "eff_c_order_max": heff_max,
+            "max_selected_matrices": sel_max,
+            "max_extra_clauses": cl_max,
+        }));
+    }
+
+    let part_c_stop = AtomicBool::new(false);
+    let part_c_fail: Mutex<Option<FailureRecord>> = Mutex::new(None);
+    let part_c_active_cases = AtomicUsize::new(0);
+    let part_c_skipped_trivial = AtomicUsize::new(0);
+    let part_c_clauses = AtomicUsize::new(0);
+
+    all_transforms.par_iter().for_each(|pt| {
+        if part_c_stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let bk = BranchKey {
+            target_id: pt.target_id.clone(),
+            branch_id: pt.branch_id,
+            assume_minimal: pt.assume_minimal,
+        };
+        let (ref h_elems, ref stab, ref enc_name) = stab_cache[&bk];
+        if stab.clauses.is_empty() {
+            part_c_skipped_trivial.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let ek = ExtraKey {
+            target_id: pt.target_id.clone(),
+            branch_id: pt.branch_id,
+            assume_minimal: pt.assume_minimal,
+            encoding: enc_name.clone(),
+        };
+        let base = &base_map[&bk];
+        let extra = &extra_map[&ek];
+        let (ref tc, mode_perm, _q, ref spec) = witness_map[pt.witness_name];
+        let br = &spec.branch_specs[pt.branch_id];
+        match check_single_transform_stab_h(
+            pt, enc_name, base, extra, stab, h_elems, br, tc, mode_perm,
+        ) {
+            Ok(n_cl) => {
+                part_c_clauses.fetch_add(n_cl, Ordering::Relaxed);
+                part_c_active_cases.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(fail) => {
+                part_c_stop.store(true, Ordering::Relaxed);
+                let mut g = part_c_fail.lock().unwrap();
+                if g.is_none() {
+                    *g = Some(fail);
+                }
+            }
+        }
+    });
+
+    if let Some(fail) = part_c_fail.into_inner().unwrap() {
+        eprintln!("HARD STOP-GATE TRIGGERED: {} — {}", fail.case_label, fail.reason);
+        write_json_atomic(
+            &out_json,
+            &serde_json::json!({
+                "verdict": "FAIL",
+                "failure": fail,
+                "elapsed_sec": t_total.elapsed().as_secs_f64(),
+            }),
+        );
+        process::exit(1);
+    }
+    let part_c_sec = t_partc.elapsed().as_secs_f64();
+    let part_c_checked = part_c_active_cases.load(Ordering::Relaxed);
+    let part_c_trivial = part_c_skipped_trivial.load(Ordering::Relaxed);
+    let part_c_total_clauses = part_c_clauses.load(Ordering::Relaxed);
+    println!(
+        "[Part C] PASS: {} active stab-h-v2 cases ({} trivial/guarded skipped), {} total clauses evaluated, 0 violations in {:.2}s",
+        part_c_checked, part_c_trivial, part_c_total_clauses, part_c_sec
+    );
+
+    // -----------------------------------------------------------------------
     // Stage 5: Unfixed achievable-rank `frontier-nodus` CLI SAT checks
     // -----------------------------------------------------------------------
     let t_cli = Instant::now();
@@ -3412,16 +3849,43 @@ fn main() {
     let cli_dir = cache_dir.join("unfixed_cli");
     fs::create_dir_all(&cli_dir).expect("mkdir unfixed_cli");
     println!(
-        "[CLI SAT] Running {} unfixed achievable-rank checks via {} (timeout={}s)...",
-        cli_candidates.len(),
+        "[CLI SAT] Running {} unfixed achievable-rank checks (+stab-h-v2 variants) via {} (timeout={}s)...",
+        cli_candidates.len() * 2,
         nodus_bin.display(),
         args.cli_timeout_sec
     );
 
+    let mut cli_jobs: Vec<(String, String, usize, bool, String, Tensor, [usize; 3], u8, bool)> =
+        Vec::with_capacity(cli_candidates.len() * 2);
+    for (wname, _stem, tid, bid, am, enc, tc, mode_perm, q) in &cli_candidates {
+        cli_jobs.push((
+            wname.clone(),
+            tid.clone(),
+            *bid,
+            *am,
+            enc.clone(),
+            tc.clone(),
+            *mode_perm,
+            *q,
+            false,
+        ));
+        cli_jobs.push((
+            wname.clone(),
+            tid.clone(),
+            *bid,
+            *am,
+            enc.clone(),
+            tc.clone(),
+            *mode_perm,
+            *q,
+            true,
+        ));
+    }
+
     let cli_results: Vec<Result<CliCheckResult, (CliCheckResult, Option<FailureRecord>)>> =
-        cli_candidates
+        cli_jobs
             .par_iter()
-            .map(|(wname, tid, bid, am, enc, tc, mode_perm, q)| {
+            .map(|(wname, tid, bid, am, enc, tc, mode_perm, q, with_stab)| {
                 let bk = BranchKey {
                     target_id: tid.clone(),
                     branch_id: *bid,
@@ -3435,10 +3899,33 @@ fn main() {
                 };
                 let base = &base_map[&bk];
                 let extra = &extra_map[&ek];
-                let n_vars = base.n_vars.max(extra.n_vars);
-                let n_clauses = base.clauses.len() + extra.clauses.len();
-                let cnf_path = cli_dir.join(format!("{wname}_b{bid:03}_m{}_{enc}.cnf", if *am { 1 } else { 0 }));
-                write_dimacs_cnf(&cnf_path, n_vars, &base.clauses, &extra.clauses);
+                let empty_stab: Vec<Vec<i32>> = Vec::new();
+                let (stab_slice, stab_n_vars, enc_label, stab_ord, eff_ord, stab_sel, stab_cl) =
+                    if *with_stab {
+                        let (_h, stab, _) = &stab_cache[&bk];
+                        (
+                            stab.clauses.as_slice(),
+                            stab.n_vars,
+                            format!("{enc}+{STAB_H_V2_TAG}"),
+                            Some(stab.stab_group_order),
+                            Some(stab.eff_c_group_order),
+                            Some(stab.selected_matrices.len()),
+                            Some(stab.clauses.len()),
+                        )
+                    } else {
+                        (empty_stab.as_slice(), 0usize, enc.clone(), None, None, None, None)
+                    };
+                let n_vars = base.n_vars.max(extra.n_vars).max(stab_n_vars);
+                let n_clauses = base.clauses.len() + extra.clauses.len() + stab_slice.len();
+                let cnf_path = cli_dir.join(format!(
+                    "{wname}_b{bid:03}_m{}_{enc_label}.cnf",
+                    if *am { 1 } else { 0 }
+                ));
+                if *with_stab {
+                    write_dimacs_cnf_3(&cnf_path, n_vars, &base.clauses, &extra.clauses, stab_slice);
+                } else {
+                    write_dimacs_cnf(&cnf_path, n_vars, &base.clauses, &extra.clauses);
+                }
 
                 let t0 = Instant::now();
                 let out = Command::new(&nodus_bin)
@@ -3452,105 +3939,90 @@ fn main() {
                 let code = out.status.code();
                 let stdout = String::from_utf8_lossy(&out.stdout);
 
+                let mk_res = |verified_on_tc: bool, clauses_verified: usize, status: &str| {
+                    CliCheckResult {
+                        witness: wname.clone(),
+                        target_id: tid.clone(),
+                        branch_id: *bid,
+                        assume_minimal: *am,
+                        encoding: enc_label.clone(),
+                        n_vars,
+                        n_clauses,
+                        exit_code: code,
+                        wall_sec,
+                        verified_on_tc,
+                        clauses_verified,
+                        status: status.to_string(),
+                        stab_order: stab_ord,
+                        eff_c_order: eff_ord,
+                        stab_selected_matrices: stab_sel,
+                        stab_clauses: stab_cl,
+                    }
+                };
+
                 if code == Some(10) {
                     let (model, _n_seen) = parse_dimacs_model(&stdout, n_vars);
                     if let Some((ci, cl)) = find_first_violated_clause(&base.clauses, &model) {
-                        let res = CliCheckResult {
-                            witness: wname.clone(),
-                            target_id: tid.clone(),
-                            branch_id: *bid,
-                            assume_minimal: *am,
-                            encoding: enc.clone(),
-                            n_vars,
-                            n_clauses,
-                            exit_code: code,
-                            wall_sec,
-                            verified_on_tc: false,
-                            clauses_verified: 0,
-                            status: "FAIL_BASE_CLAUSE".to_string(),
-                        };
-                        let fail = FailureRecord {
-                            phase: "CLI_SAT_base_clause_violated".to_string(),
-                            case_label: wname.clone(),
-                            reason: format!("base clause #{ci} violated: {cl:?}"),
-                            details: serde_json::json!({"cnf": cnf_path}),
-                        };
-                        return Err((res, Some(fail)));
+                        return Err((
+                            mk_res(false, 0, "FAIL_BASE_CLAUSE"),
+                            Some(FailureRecord {
+                                phase: "CLI_SAT_base_clause_violated".to_string(),
+                                case_label: format!("{wname} {enc_label}"),
+                                reason: format!("base clause #{ci} violated: {cl:?}"),
+                                details: serde_json::json!({"cnf": cnf_path}),
+                            }),
+                        ));
                     }
                     if let Some((ci, cl)) = find_first_violated_clause(&extra.clauses, &model) {
-                        let res = CliCheckResult {
-                            witness: wname.clone(),
-                            target_id: tid.clone(),
-                            branch_id: *bid,
-                            assume_minimal: *am,
-                            encoding: enc.clone(),
-                            n_vars,
-                            n_clauses,
-                            exit_code: code,
-                            wall_sec,
-                            verified_on_tc: false,
-                            clauses_verified: 0,
-                            status: "FAIL_EXTRA_CLAUSE".to_string(),
-                        };
-                        let fail = FailureRecord {
-                            phase: "CLI_SAT_extra_clause_violated".to_string(),
-                            case_label: wname.clone(),
-                            reason: format!("extra clause #{ci} violated: {cl:?}"),
-                            details: serde_json::json!({"cnf": cnf_path}),
-                        };
-                        return Err((res, Some(fail)));
+                        return Err((
+                            mk_res(false, 0, "FAIL_EXTRA_CLAUSE"),
+                            Some(FailureRecord {
+                                phase: "CLI_SAT_extra_clause_violated".to_string(),
+                                case_label: format!("{wname} {enc_label}"),
+                                reason: format!("extra clause #{ci} violated: {cl:?}"),
+                                details: serde_json::json!({"cnf": cnf_path}),
+                            }),
+                        ));
+                    }
+                    if let Some((ci, cl)) = find_first_violated_clause(stab_slice, &model) {
+                        return Err((
+                            mk_res(false, 0, "FAIL_STAB_CLAUSE"),
+                            Some(FailureRecord {
+                                phase: "CLI_SAT_stab_clause_violated".to_string(),
+                                case_label: format!("{wname} {enc_label}"),
+                                reason: format!("stab-h-v2 clause #{ci} violated: {cl:?}"),
+                                details: serde_json::json!({"cnf": cnf_path}),
+                            }),
+                        ));
                     }
                     let (da, db, dc) =
                         match decode_factors_from_model(&base.layout, *q, base.rank, &model) {
                             Ok(t) => t,
                             Err(e) => {
-                                let res = CliCheckResult {
-                                    witness: wname.clone(),
-                                    target_id: tid.clone(),
-                                    branch_id: *bid,
-                                    assume_minimal: *am,
-                                    encoding: enc.clone(),
-                                    n_vars,
-                                    n_clauses,
-                                    exit_code: code,
-                                    wall_sec,
-                                    verified_on_tc: false,
-                                    clauses_verified: 0,
-                                    status: "FAIL_DECODE".to_string(),
-                                };
-                                let fail = FailureRecord {
-                                    phase: "CLI_SAT_decode".to_string(),
-                                    case_label: wname.clone(),
-                                    reason: e,
-                                    details: serde_json::json!({"cnf": cnf_path}),
-                                };
-                                return Err((res, Some(fail)));
+                                return Err((
+                                    mk_res(false, 0, "FAIL_DECODE"),
+                                    Some(FailureRecord {
+                                        phase: "CLI_SAT_decode".to_string(),
+                                        case_label: format!("{wname} {enc_label}"),
+                                        reason: e,
+                                        details: serde_json::json!({"cnf": cnf_path}),
+                                    }),
+                                ));
                             }
                         };
                     let (ua, ub, uc) = unpermute_factors(*mode_perm, da, db, dc);
                     let ok = tc.verify_decomp(&ua, &ub, &uc);
-                    let res = CliCheckResult {
-                        witness: wname.clone(),
-                        target_id: tid.clone(),
-                        branch_id: *bid,
-                        assume_minimal: *am,
-                        encoding: enc.clone(),
-                        n_vars,
-                        n_clauses,
-                        exit_code: code,
-                        wall_sec,
-                        verified_on_tc: ok,
-                        clauses_verified: n_clauses,
-                        status: if ok { "SAT_VERIFIED".to_string() } else { "FAIL_VERIFY_TC".to_string() },
-                    };
+                    let res = mk_res(ok, n_clauses, if ok { "SAT_VERIFIED" } else { "FAIL_VERIFY_TC" });
                     if !ok {
-                        let fail = FailureRecord {
-                            phase: "CLI_SAT_verify_tc".to_string(),
-                            case_label: wname.clone(),
-                            reason: "decoded CLI SAT model failed Tc verification".to_string(),
-                            details: serde_json::json!({"cnf": cnf_path}),
-                        };
-                        return Err((res, Some(fail)));
+                        return Err((
+                            res,
+                            Some(FailureRecord {
+                                phase: "CLI_SAT_verify_tc".to_string(),
+                                case_label: format!("{wname} {enc_label}"),
+                                reason: "decoded CLI SAT model failed Tc verification".to_string(),
+                                details: serde_json::json!({"cnf": cnf_path}),
+                            }),
+                        ));
                     }
                     Ok(res)
                 } else {
@@ -3559,31 +4031,20 @@ fn main() {
                         Some(0) => "INTERRUPTED_TIMEOUT",
                         _ => "ERROR",
                     };
-                    let res = CliCheckResult {
-                        witness: wname.clone(),
-                        target_id: tid.clone(),
-                        branch_id: *bid,
-                        assume_minimal: *am,
-                        encoding: enc.clone(),
-                        n_vars,
-                        n_clauses,
-                        exit_code: code,
-                        wall_sec,
-                        verified_on_tc: false,
-                        clauses_verified: 0,
-                        status: st.to_string(),
-                    };
+                    let res = mk_res(false, 0, st);
                     let fail = if code == Some(20) {
                         Some(FailureRecord {
                             phase: "CLI_SAT_FALSE_UNSAT".to_string(),
-                            case_label: wname.clone(),
-                            reason: format!("frontier-nodus returned FALSE UNSAT (20) on achievable-rank {wname}"),
+                            case_label: format!("{wname} {enc_label}"),
+                            reason: format!(
+                                "frontier-nodus returned FALSE UNSAT (20) on achievable-rank {wname} ({enc_label})"
+                            ),
                             details: serde_json::json!({"cnf": cnf_path, "exit_code": code}),
                         })
                     } else {
                         Some(FailureRecord {
                             phase: "CLI_SAT_NON_SAT".to_string(),
-                            case_label: wname.clone(),
+                            case_label: format!("{wname} {enc_label}"),
                             reason: format!("frontier-nodus returned exit code {code:?} ({st})"),
                             details: serde_json::json!({"cnf": cnf_path, "exit_code": code, "wall_sec": wall_sec}),
                         })
@@ -3598,21 +4059,33 @@ fn main() {
     for item in cli_results {
         match item {
             Ok(r) => {
+                let stab_info = if let Some(so) = r.stab_order {
+                    format!(
+                        " | |H|={} |H_eff|={} sel={} stab_cl={}",
+                        so,
+                        r.eff_c_order.unwrap_or(0),
+                        r.stab_selected_matrices.unwrap_or(0),
+                        r.stab_clauses.unwrap_or(0)
+                    )
+                } else {
+                    String::new()
+                };
                 println!(
-                    "  CLI {:18} | b{:03} m{} {:23} | exit={:?} | {:6.2}s | verified={}",
+                    "  CLI {:18} | b{:03} m{} {:33} | exit={:?} | {:6.2}s | verified={}{}",
                     r.witness,
                     r.branch_id,
                     if r.assume_minimal { 1 } else { 0 },
                     r.encoding,
                     r.exit_code,
                     r.wall_sec,
-                    r.verified_on_tc
+                    r.verified_on_tc,
+                    stab_info
                 );
                 cli_summary_rows.push(r);
             }
             Err((r, fail)) => {
                 println!(
-                    "  CLI {:18} | b{:03} m{} {:23} | exit={:?} | {:6.2}s | STATUS={}",
+                    "  CLI {:18} | b{:03} m{} {:33} | exit={:?} | {:6.2}s | STATUS={}",
                     r.witness,
                     r.branch_id,
                     if r.assume_minimal { 1 } else { 0 },
@@ -3701,6 +4174,7 @@ fn main() {
 
     let summary = serde_json::json!({
         "verdict": verdict,
+        "zero_python_subprocesses": true,
         "threads": rayon::current_num_threads(),
         "seed": args.seed,
         "total_wall_sec": total_sec,
@@ -3713,6 +4187,15 @@ fn main() {
             "total_clauses_evaluated": part_a_clauses,
             "violations": 0,
             "per_witness": witness_infos,
+        },
+        "part_c_stab_h_v2": {
+            "wall_sec": part_c_sec,
+            "tag": STAB_H_V2_TAG,
+            "active_cases_evaluated": part_c_checked,
+            "trivial_or_guarded_skipped": part_c_trivial,
+            "total_clauses_evaluated": part_c_total_clauses,
+            "violations": 0,
+            "per_target": part_c_per_target,
         },
         "unfixed_cli_sat_checks": {
             "wall_sec": cli_sec,
