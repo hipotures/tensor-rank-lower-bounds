@@ -1,4 +1,5 @@
 # Scratch & temporary work directories
+.a2/
 work/
 work/bin/
 tmp/
@@ -27,6 +28,9 @@ venv/
 # Large compressed SAT/LRAT proofs (SHA-256 hashes recorded in run reports)
 runs/*/results/proofs/*.lrat.gz
 runs/*/results/proofs/*.tar.gz
+runs/*/status_history.jsonl
+runs/2026-12-10-run022-f2-frontier/
+runs/2026-12-10-run023-kg3-kt4/
 
 # Lean 4 build cache
 formal/.lake/
