@@ -20,7 +20,8 @@ Architecture (pure algebraic slice classification — zero 14,000-pair tables!):
 3. Complete algebraic slice classification and 4-term pair exclusion for `ss3`, `sw3`, and `ww3`
    over ANY field `K` with `char K ≠ 2`:
    - `sliceMat_rank_ge_3`: every nonzero slice has rank `≥ 3`.
-   - `sliceMat_rank_3_classify`: rank-3 slices are precisely `u ⊗ v^t` (plus `λ I_3` for `sw3`).
+   - `sliceMat_rank_3_classify`: every nonzero `X` with `MatRankLE (sliceMat sa sb X) 3` is either
+     rank-1 (`u ⊗ v^t`) or (when `sa * sb = -1`) a nonzero scalar `λ I_3`.
    - `sliceMat_pair_not_span4`: no two linearly independent rank-3 slices lie in the span of 4 rank-1 matrices.
 4. Systematic-generator pivoting + 9-into-7 pigeonhole over `F3`:
    `f3_rank_ge_13_of_slice_contract`, instantiated for `ss3`, `sw3`, and `ww3`.
@@ -1610,7 +1611,7 @@ private theorem sliceMat_rank2_not_le3 {K : Type} [CField K]
 /-- **Invertible Parameter Theorem**: If `X` is invertible (`HasRankWitness X 3`) over a field of
 `char ≠ 2`:
 1. `¬ MatRankLE (sliceMat sa sb X) 2` (slice rank ≥ 3).
-2. If `MatRankLE (sliceMat sa sb X) 3`, then `sa = 1 ∧ sb = -1` (i.e. `sw3`) and `X = λ I_3` (`λ ≠ 0`). -/
+2. If `MatRankLE (sliceMat sa sb X) 3`, then `sa * sb = -1` (allowing both `(+1,-1)` and `(-1,+1)`) and `X = λ I_3` (`λ ≠ 0`). -/
 private theorem sliceMat_rank3_props {K : Type} [CField K]
     {sa sb : K} (hsa : sa = CRing.one ∨ sa = CRing.neg CRing.one)
     (hsb : sb = CRing.one ∨ sb = CRing.neg CRing.one)
@@ -1722,7 +1723,7 @@ private theorem sliceMat_rank3_props {K : Type} [CField K]
     have hb0 := hInj bComb hbCombKer hbCombCz
     obtain ⟨t0, ht0⟩ := hcnz
     exact ht0 (hBind c hb0 t0)
-  · -- Part 2: `MatRankLE (sliceMat sa sb X) 3` forces `sa = 1, sb = -1` and `X = λ I_3`
+  · -- Part 2: `MatRankLE (sliceMat sa sb X) 3` forces `sa * sb = -1` (either `(+1,-1)` or `(-1,+1)`) and `X = λ I_3`
     intro hle3
     obtain ⟨B, hBind, hBker⟩ := matRankLE_imp_indep_kerR (by decide : 3 ≤ 6) hle3
     -- Show `t ↦ coordsN (toD (B t))` is `LinIndep` in `K^3`

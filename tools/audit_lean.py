@@ -246,6 +246,9 @@ def check_python_lean_tensor_agreement() -> Dict[str, object]:
         ("uw3", st.build_structured_tensor("uw", 3)),
         ("st3", st.build_structured_tensor("st", 3)),
         ("wt3", st.build_structured_tensor("wt", 3)),
+        ("ss3", st.build_structured_tensor("ss", 3)),
+        ("sw3", st.build_structured_tensor("sw", 3)),
+        ("ww3", st.build_structured_tensor("ww", 3)),
         ("kt4", st.build_structured_tensor("kt", 4)),
         ("mm222", peeling.MM_222),
         ("mm223", peeling.MM_223),
@@ -333,9 +336,9 @@ def main() -> None:
         f"{r3['theorems_audited']} theorems audited, ONLY {r3['allowed_axioms']}"
     )
 
-    print("=== [4/4] Python-to-Lean Tensor Cross-Check (37 Tensors) ===")
+    print("=== [4/4] Python-to-Lean Tensor Cross-Check (40 Tensors) ===")
     r4 = check_python_lean_tensor_agreement()
-    print(f"  PASS: {r4['tensors_cross_checked']}/37 tensors bit-for-bit identical to Python!")
+    print(f"  PASS: {r4['tensors_cross_checked']}/40 tensors bit-for-bit identical to Python!")
 
     summary = {
         "status": "PASS",
