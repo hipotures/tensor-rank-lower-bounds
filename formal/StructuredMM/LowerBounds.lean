@@ -1,6 +1,7 @@
 import StructuredMM.LowerBounds.Algebra
 import StructuredMM.LowerBounds.Reductions
 import StructuredMM.LowerBounds.CNFSoundness
+import StructuredMM.LowerBounds.ContractionSoundness
 import StructuredMM.LowerBounds.StructuredTensors
 import StructuredMM.LowerBounds.Certificates
 

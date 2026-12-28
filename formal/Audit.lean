@@ -50,6 +50,26 @@ open StructuredMM.LowerBounds
 #print axioms f2_encoding_sound_minimal
 #print axioms f2_orbit_partition_sound
 
+-- Theorem 8: Sylvester Contraction Encoding Soundness (`f2-v2/v3/v4` & `f3-v1/v2`, ContractionSoundness.lean)
+#print axioms mat_rank_le_or_witness
+#print axioms sylvester_excess_inequality
+#print axioms tensor_contraction_sylvester
+#print axioms contraction_active_count_ge
+#print axioms contraction_k_eq_rho
+#print axioms contraction_k_le_rho_add_1
+#print axioms contraction_k_le_rho_add_2
+#print axioms contraction_k_le_rho_add_3
+#print axioms f2_rank_le_1_iff_factorized
+#print axioms f3_rank_le_1_iff_factorized
+#print axioms f3_q2_rank_le_1_exists_line
+#print axioms f2_q3_rank_le_2_exists_mask
+#print axioms parityChainClauses_sound
+#print axioms thresholdStepClauses_sound
+#print axioms f2RankLe1Clauses_sound
+#print axioms f2RankLe2Q3Clauses_sound
+#print axioms contraction_v4_all_guards_sound
+#print axioms stabilizer_c0_canonicalization_sound
+
 -- Concrete arbitrary-field peeling closures & base-core reductions (Certificates.lean)
 #print axioms uu3_rank_ge_10
 #print axioms ut3_rank_ge_10
