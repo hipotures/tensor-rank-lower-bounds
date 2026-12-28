@@ -1,5 +1,5 @@
 {
-  "ts": "2026-12-28T14:24:52Z",
+  "ts": "2026-12-28T15:04:22Z",
   "passed": true,
   "tree_closed": true,
   "lower_bound_established": true,
@@ -36,9 +36,11 @@
   "verified_leaves": 65,
   "failed_leaves": 0,
   "missing_leaves": 0,
-  "manifest_sha256": "c6dbfb7bd9b05d6fe0510aebb0168c89a307478405f45de0cc38984e56abc449",
+  "manifest_sha256": "761e3489c455b3898f24c4c2a437432d083cb49abb1f24cd9ad28a1ce6cb970a",
   "checker_path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
   "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3",
+  "zstd_path": "/usr/bin/zstd",
+  "zstd_sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c",
   "trusted_external_binaries": [
     {
       "role": "lrat_checker",
@@ -51,7 +53,7 @@
       "sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c"
     }
   ],
-  "wall_sec": 2.691,
-  "check_cpu_sec": 1.518,
+  "wall_sec": 2.767,
+  "check_cpu_sec": 1.458,
   "failures": []
 }

@@ -49,10 +49,26 @@ fn resolve_nodus_bin(repo_root: &Path) -> PathBuf {
     PathBuf::from("frontier-nodus")
 }
 
+fn resolve_bin_on_path(name: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let cand = dir.join(name);
+        if fs::metadata(&cand).map(|m| m.is_file()).unwrap_or(false) {
+            return Some(cand);
+        }
+    }
+    None
+}
+
 impl ToolPaths {
     pub fn from_repo_root(repo_root: &Path) -> Self {
-        let zstd = if Path::new("/usr/bin/zstd").exists() {
+        let zstd = if fs::metadata("/usr/bin/zstd")
+            .map(|m| m.is_file())
+            .unwrap_or(false)
+        {
             PathBuf::from("/usr/bin/zstd")
+        } else if let Some(found) = resolve_bin_on_path("zstd") {
+            found
         } else {
             PathBuf::from("zstd")
         };

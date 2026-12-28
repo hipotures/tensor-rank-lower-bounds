@@ -729,20 +729,28 @@ pub(crate) fn select_recube_cubes(
     let mut cuber_sec = 0.0;
     if try_factor {
         let t_fc = thread_cpu();
-        let (fc_opt, label) = if cuber_mode == CuberMode::FactorLookahead2Ply {
+        let (fc_res, label) = if cuber_mode == CuberMode::FactorLookahead2Ply {
             (
-                active_bcp0.factor_lookahead_2ply_cubes(cube_lits, &bd.primary_factor_vars, depth),
+                active_bcp0.try_factor_lookahead_2ply_cubes(
+                    cube_lits,
+                    &bd.primary_factor_vars,
+                    depth,
+                ),
                 "factor_lookahead_2ply",
             )
         } else {
             (
-                active_bcp0.factor_lookahead_cubes(cube_lits, &bd.primary_factor_vars, depth),
+                active_bcp0.try_factor_lookahead_cubes(cube_lits, &bd.primary_factor_vars, depth),
                 "factor_lookahead",
             )
         };
         cuber_sec += thread_cpu() - t_fc;
-        if let Some(fc_cubes) = fc_opt {
-            return (fc_cubes, label, false, cuber_sec);
+        match fc_res {
+            Ok(Some(fc_cubes)) => return (fc_cubes, label, false, cuber_sec),
+            Ok(None) => {}
+            Err(e) => {
+                errln!("[CUBER_ERR] {} rejected assumptions: {}", label, e);
+            }
         }
     }
 
@@ -2139,6 +2147,18 @@ fn init_target_native(
     let mut pending: Vec<LeafSpec> = Vec::new();
     let tree_log = run_dir.join(format!("recube_trees_{tid}.jsonl"));
 
+    // H1: Under stabilizer_c0=true, never silently adopt a pre-existing split journal that
+    // could have been generated before root-frozen stab-h-v2 was bound.
+    if stabilizer_c0 && tree_log.exists() {
+        let existing = fs::read_to_string(&tree_log).map_err(|e| e.to_string())?;
+        if !existing.trim().is_empty() {
+            return Err(format!(
+                "Refusing to initialize stabilizer_c0=true target '{tid}' over pre-existing non-empty split journal {}",
+                tree_log.display()
+            ));
+        }
+    }
+
     if n_branches < 16 {
         // Load any pre-existing durable L0 rows on crash recovery before first checkpoint.
         let mut initial: HashMap<String, RecubeTreeEdge> = HashMap::new();
@@ -2215,7 +2235,7 @@ fn init_target_native(
                 .filter(|e| *e != KG3_ENCODING)
                 .and_then(|e| cache.symbolic_contraction(&bd, e).ok());
             let active_bcp0 = sym_arc.as_ref().map(|s| s.bcp0(&bd)).unwrap_or(&bd.bcp0);
-            let cubes_opt = active_bcp0.factor_lookahead_cubes(&[], &bd.primary_factor_vars, 4);
+            let cubes_opt = active_bcp0.try_factor_lookahead_cubes(&[], &bd.primary_factor_vars, 4)?;
             if let Some(cubes) = cubes_opt {
                 let ref_tag = format!("{root_tag}_L1_ref");
                 let child_tags: Vec<String> = (0..cubes.len())
@@ -2525,7 +2545,7 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
 
     // Automatic JSONL crash-recovery sync + deduplicate pending vs verified
     for (tid, tm) in &mut state.targets {
-        let vset = crate::recovery::reconcile(&cfg.run_dir, tm)?;
+        let vset = crate::recovery::reconcile_for_target(&cfg.run_dir, Some(&cfg.repo_root), tid, tm)?;
         if cfg.retry_hard_timeouts
             && cfg.targets.contains(tid)
             && tm.status != "SAT"
@@ -2792,6 +2812,7 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                     .count();
                 let mut target_status = json!({
                     "status": tm.status,
+                    "unverified_until_strict_closure": true,
                     "imported_verified": tm.imported_verified_count,
                     "new_verified": tm.new_verified_count,
                     "total_verified": tm.imported_verified_count + tm.new_verified_count,
@@ -2805,7 +2826,7 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                     "witness_file": tm.witness_file,
                 });
                 if cfg.closure_telemetry {
-                    target_status["certified_closure"] =
+                    target_status["advisory_closure"] =
                         crate::closure::summarize(&cfg.run_dir, tm);
                 }
                 t_sum.insert(tid.clone(), target_status);
@@ -3187,7 +3208,7 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                             && tm.pending_specs.is_empty()
                             && tm.hard_timeout_specs.is_empty()
                         {
-                            crate::recovery::check_complete(&cfg.run_dir, tm)?;
+                            crate::recovery::check_complete_for_target(&cfg.run_dir, tid, tm)?;
                             tm.status = "UNSAT_LRAT".to_string();
                             // C3: Reserve certification language strictly for independent `verify-closure`.
                             outln!(
@@ -3413,7 +3434,11 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                             && rem_infl == 0
                             && tm.hard_timeout_specs.is_empty()
                         {
-                            crate::recovery::check_complete(&cfg.run_dir, tm)?;
+                            crate::recovery::check_complete_for_target(
+                                &cfg.run_dir,
+                                &spec.target_id,
+                                tm,
+                            )?;
                             tm.status = "UNSAT_LRAT".to_string();
                             // C3: Reserve certification language strictly for independent `verify-closure`.
                             outln!(

@@ -1,5 +1,5 @@
 {
-  "ts": "2026-12-28T14:24:41Z",
+  "ts": "2026-12-28T15:04:18Z",
   "passed": true,
   "tree_closed": true,
   "lower_bound_established": true,
@@ -10,12 +10,14 @@
     {
       "target_id": "kt4_f2_r12_m0",
       "assume_minimal": false,
+      "stabilizer_c0": true,
       "core_rank": 12,
       "established_core_lower_bound": 13,
       "core_tensor_sha256": "906a56e9bf1b7c5694cfc28a9ef8d0f196c8a949566ff246af09e6870cc5f36e",
       "verified_leaves": 63,
-      "manifest_sha256": "fe16d9dbc0243cbd286d0bf5540b5c08ae23c74b42763b3744109a59aa2998f6",
-      "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3"
+      "manifest_sha256": "3b40e2c3cc7509f283ae4720173b8740efe02c8f9ab09d948837c0425d36784c",
+      "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3",
+      "zstd_sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c"
     }
   ],
   "obligation": {
@@ -48,9 +50,11 @@
   "verified_leaves": 267,
   "failed_leaves": 0,
   "missing_leaves": 0,
-  "manifest_sha256": "27b2a8d49061a8274a426c33c8070dd361ed6bb59b93d563033ab6aa5913e939",
+  "manifest_sha256": "6cf209dd93231d772ab593f6a4ad3322756f6e0b5ee140c6e16f86e8811c374a",
   "checker_path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
   "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3",
+  "zstd_path": "/usr/bin/zstd",
+  "zstd_sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c",
   "trusted_external_binaries": [
     {
       "role": "lrat_checker",
@@ -63,7 +67,7 @@
       "sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c"
     }
   ],
-  "wall_sec": 41.229,
-  "check_cpu_sec": 494.59,
+  "wall_sec": 44.485,
+  "check_cpu_sec": 517.508,
   "failures": []
 }

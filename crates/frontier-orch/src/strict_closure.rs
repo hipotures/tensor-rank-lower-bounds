@@ -60,6 +60,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
@@ -107,12 +109,14 @@ pub struct PredecessorSpec {
 pub struct PredecessorGroundingSummary {
     pub target_id: String,
     pub assume_minimal: bool,
+    pub stabilizer_c0: bool,
     pub core_rank: usize,
     pub established_core_lower_bound: usize,
     pub core_tensor_sha256: String,
     pub verified_leaves: usize,
     pub manifest_sha256: String,
     pub checker_sha256: String,
+    pub zstd_sha256: String,
 }
 
 #[derive(Debug, Clone)]
@@ -131,14 +135,23 @@ pub struct StrictClosureConfig {
     pub pin_mode: PinMode,
     pub timeout_sec: f64,
     /// Assertion against explicit `_m0`/`_m1` suffixes (error on mismatch; NEVER overrides an
-    /// explicit suffix). For suffixless legacy targets, explicitly binds the minimality mode.
+    /// explicit suffix). Required for suffixless legacy targets.
     pub expected_assume_minimal: Option<bool>,
-    /// Optional explicit assertion for the frozen root stabilizer policy (`stab-h-v2`).
+    /// Mandatory explicit root stabilizer policy binding (`stab-h-v2`); `state.json` may NEVER
+    /// self-declare `stabilizer_c0` in strict publication verification (H1).
     pub expected_stabilizer_c0: Option<bool>,
-    /// Optional expected lowercase 64-hex SHA-256 pinning the external LRAT checker executable.
+    /// Mandatory lowercase 64-hex SHA-256 pinning the external LRAT checker executable (H2).
     pub expected_checker_sha256: Option<String>,
-    /// Ordered predecessor chain (from `m0` base upward) to independently replay in-process
-    /// before grounding an `m1` lower bound on the identical reconstructed core.
+    /// Mandatory lowercase 64-hex SHA-256 pinning the external `zstd` executable (H2/H3).
+    pub expected_zstd_sha256: Option<String>,
+    /// By default (`false`, i.e. `--require-established`), an ungrounded `m1` conditional tree
+    /// closure fails (`passed=false`, non-zero exit). Set `true` (`--allow-conditional`) only
+    /// when auditing a standalone conditional `m1` tree closure without claiming an established
+    /// numeric lower bound (C1).
+    pub allow_conditional: bool,
+    /// Ordered predecessor chain (from `m0` base upward, strictly +1 rank per link, ending at
+    /// `target_rank - 1`) to independently replay in-process before grounding an `m1` lower bound
+    /// on the identical reconstructed core.
     pub predecessors: Vec<PredecessorSpec>,
 }
 
@@ -188,11 +201,14 @@ pub struct StrictClosureReport {
     pub verified_leaves: usize,
     pub failed_leaves: usize,
     pub missing_leaves: usize,
-    /// Cryptographic digest binding the obligation, core tensor, tree, regenerated leaf CNFs,
-    /// and both raw and compressed LRAT proofs.
+    /// Cryptographic digest binding the obligation, conclusion/grounding state, predecessor chain,
+    /// pinned external tool hashes, complete canonical split tree edges, leaf encodings,
+    /// regenerated leaf CNFs, and both raw and compressed LRAT proofs.
     pub manifest_sha256: String,
     pub checker_path: String,
     pub checker_sha256: String,
+    pub zstd_path: String,
+    pub zstd_sha256: String,
     pub trusted_external_binaries: Vec<TrustedExternalBinary>,
     pub wall_sec: f64,
     pub check_cpu_sec: f64,
@@ -233,6 +249,9 @@ fn resolve_stabilizer_policy(
     target_state: &TargetState,
     expected_stabilizer_c0: Option<bool>,
 ) -> Result<(bool, String), String> {
+    let exp = expected_stabilizer_c0.ok_or_else(|| {
+        "Strict closure requires explicit --stabilizer-c0 0|1 policy binding (state.json may not self-declare stabilizer_c0)".to_string()
+    })?;
     if let Some(tag) = target_state
         .aut_meta
         .get("stabilizer_tag")
@@ -244,7 +263,14 @@ fn resolve_stabilizer_policy(
             ));
         }
         if tag != STAB_H_V2_TAG {
-            return Err(format!("Unsupported stabilizer_tag '{tag}' in state.json aut_meta"));
+            return Err(format!(
+                "Unsupported stabilizer_tag '{tag}' in state.json aut_meta"
+            ));
+        }
+        if !exp {
+            return Err(format!(
+                "Stabilizer policy mismatch: explicit policy is stabilizer_c0=false, but state.json carries stabilizer_tag='{tag}'"
+            ));
         }
     }
     let state_stab = match target_state.aut_meta.get("stabilizer_c0") {
@@ -256,19 +282,17 @@ fn resolve_stabilizer_policy(
             ));
         }
     };
-    if let Some(exp) = expected_stabilizer_c0 {
-        if exp != state_stab {
-            return Err(format!(
-                "Stabilizer policy mismatch: expected stabilizer_c0={exp}, but state.json aut_meta has {state_stab}"
-            ));
-        }
+    if exp != state_stab {
+        return Err(format!(
+            "Stabilizer policy mismatch: explicit expected stabilizer_c0={exp}, but state.json aut_meta has {state_stab}"
+        ));
     }
-    let policy = if state_stab {
+    let policy = if exp {
         format!("root-frozen:{STAB_H_V2_TAG}")
     } else {
         "none".to_string()
     };
-    Ok((state_stab, policy))
+    Ok((exp, policy))
 }
 
 fn checked_strict_next_level(
@@ -829,26 +853,71 @@ pub fn validate_closure_structure(
     }
 }
 
-/// Confine archive lookup strictly to regular (non-symlink) files inside canonicalized `lrat_root`.
-/// Never falls back to untrusted `rec.lrat_zst_path` (H3).
-fn find_archive_confined(
+/// Open a regular (non-symlink) archive file strictly confined inside canonicalized `lrat_root`
+/// using `O_NOFOLLOW` + `fstat` on the opened descriptor, eliminating post-check path swaps (H2/H3).
+/// Never falls back to untrusted `rec.lrat_zst_path`.
+fn open_archive_confined_nofollow(
     lrat_root: &Path,
     target_id: &str,
     branch_tag: &str,
-) -> Result<PathBuf, String> {
+) -> Result<fs::File, String> {
     if !is_safe_tag(branch_tag) || !is_safe_tag(target_id) {
         return Err(format!("Unsafe archive tag '{target_id}/{branch_tag}'"));
     }
     let fname = format!("{branch_tag}.lrat.zst");
-    for cand in [lrat_root.join(target_id).join(&fname), lrat_root.join(&fname)] {
-        let md = match fs::symlink_metadata(&cand) {
-            Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("Failed inspecting {}: {e}", cand.display())),
-        };
-        if !md.file_type().is_file() {
+    let subdir = lrat_root.join(target_id);
+    let mut candidates: Vec<PathBuf> = Vec::with_capacity(2);
+    match fs::symlink_metadata(&subdir) {
+        Ok(md) => {
+            if !md.file_type().is_dir() {
+                return Err(format!(
+                    "Archive subdirectory {} is not a real directory (symlinks forbidden)",
+                    subdir.display()
+                ));
+            }
+            let real_sub = fs::canonicalize(&subdir)
+                .map_err(|e| format!("Failed canonicalizing {}: {e}", subdir.display()))?;
+            if !real_sub.starts_with(lrat_root) {
+                return Err(format!(
+                    "Archive subdirectory {} escapes confined archive root {}",
+                    real_sub.display(),
+                    lrat_root.display()
+                ));
+            }
+            candidates.push(real_sub.join(&fname));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
             return Err(format!(
-                "Archive candidate {} is not a regular file (symlinks/special files forbidden)",
+                "Failed inspecting archive subdirectory {}: {e}",
+                subdir.display()
+            ));
+        }
+    }
+    candidates.push(lrat_root.join(&fname));
+
+    for cand in candidates {
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&cand)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
+                return Err(format!(
+                    "Archive candidate {} is a symlink (forbidden under O_NOFOLLOW)",
+                    cand.display()
+                ));
+            }
+            Err(e) => return Err(format!("Failed opening {}: {e}", cand.display())),
+        };
+        let fd_md = file
+            .metadata()
+            .map_err(|e| format!("Failed fstat on {}: {e}", cand.display()))?;
+        if !fd_md.file_type().is_file() {
+            return Err(format!(
+                "Archive candidate {} is not a regular file (special files forbidden)",
                 cand.display()
             ));
         }
@@ -861,7 +930,15 @@ fn find_archive_confined(
                 lrat_root.display()
             ));
         }
-        return Ok(real);
+        let real_md = fs::metadata(&real)
+            .map_err(|e| format!("Failed stat on {}: {e}", real.display()))?;
+        if real_md.dev() != fd_md.dev() || real_md.ino() != fd_md.ino() {
+            return Err(format!(
+                "Concurrent path swap detected while opening archive {}",
+                cand.display()
+            ));
+        }
+        return Ok(file);
     }
     Err(format!(
         "Missing regular .lrat.zst archive for '{branch_tag}' under {}",
@@ -877,37 +954,108 @@ struct VerifiedPredecessor {
 
 struct LeafReplayDigest {
     branch_tag: String,
+    branch_id: usize,
+    is_refutation: bool,
+    rec_level: usize,
+    cnf_encoding: Option<String>,
     leaf_cnf_sha256: String,
+    raw_lrat_bytes: u64,
     raw_lrat_sha256: String,
+    lrat_zst_bytes: u64,
     lrat_zst_sha256: String,
     check_cpu_sec: f64,
 }
 
-fn compute_manifest_sha256(obligation: &ProofObligation, leaves: &mut [LeafReplayDigest]) -> String {
+#[allow(clippy::too_many_arguments)]
+fn compute_manifest_sha256(
+    obligation: &ProofObligation,
+    lower_bound_established: bool,
+    conclusion_kind: &str,
+    established_core_lb: Option<usize>,
+    established_full_lb: Option<usize>,
+    checker_sha256: &str,
+    zstd_sha256: &str,
+    predecessor_chain: &[PredecessorGroundingSummary],
+    edges: &[RecubeTreeEdge],
+    leaves: &mut [LeafReplayDigest],
+) -> String {
     leaves.sort_by(|a, b| a.branch_tag.cmp(&b.branch_tag));
+    let mut sorted_edges: Vec<&RecubeTreeEdge> = edges.iter().collect();
+    sorted_edges.sort_by(|a, b| a.parent_tag.cmp(&b.parent_tag));
+
     let mut h = Sha256::new();
-    h.update(b"frontier-strict-manifest-v1\n");
-    h.update(obligation.target_id.as_bytes());
-    h.update(b"\n");
-    h.update(obligation.core_tensor_sha256.as_bytes());
-    h.update(b"\n");
+    h.update(b"frontier-strict-manifest-v2\n");
     h.update(format!(
-        "q={} r={} peel={} am={} stab={}\n",
+        "obligation target={} q={} core_rank={} peel={} cond_lb={} dims={:?} perm={:?} core_sha={} roots={} am={} am_src={} stab={} stab_policy={}\n",
+        obligation.target_id,
         obligation.q,
         obligation.core_rank,
         obligation.peel_cost,
+        obligation.conditional_full_lb_if_premise_holds,
+        obligation.core_dims,
+        obligation.mode_perm,
+        obligation.core_tensor_sha256,
+        obligation.n_base_branches,
         u8::from(obligation.assume_minimal),
-        u8::from(obligation.stabilizer_c0)
+        obligation.minimality_source,
+        u8::from(obligation.stabilizer_c0),
+        obligation.stabilizer_policy,
     ));
+    h.update(format!(
+        "verdict established={} kind={} est_core_lb={:?} est_full_lb={:?}\n",
+        u8::from(lower_bound_established),
+        conclusion_kind,
+        established_core_lb,
+        established_full_lb,
+    ));
+    h.update(format!(
+        "tools checker_sha256={} zstd_sha256={}\n",
+        checker_sha256, zstd_sha256
+    ));
+    h.update(format!("predecessors count={}\n", predecessor_chain.len()));
+    for p in predecessor_chain {
+        h.update(format!(
+            "pred target={} am={} stab={} rank={} est_core_lb={} core_sha={} leaves={} manifest={} checker={} zstd={}\n",
+            p.target_id,
+            u8::from(p.assume_minimal),
+            u8::from(p.stabilizer_c0),
+            p.core_rank,
+            p.established_core_lower_bound,
+            p.core_tensor_sha256,
+            p.verified_leaves,
+            p.manifest_sha256,
+            p.checker_sha256,
+            p.zstd_sha256,
+        ));
+    }
+    h.update(format!("edges count={}\n", sorted_edges.len()));
+    for e in sorted_edges {
+        h.update(format!(
+            "edge parent={} bid={} lvl={} next={:?} ref={} children={:?} cubes={:?}\n",
+            e.parent_tag,
+            e.branch_id,
+            e.rec_level,
+            e.next_level,
+            e.ref_tag,
+            e.child_tags,
+            e.cubes,
+        ));
+    }
+    h.update(format!("leaves count={}\n", leaves.len()));
     for leaf in leaves.iter() {
-        h.update(leaf.branch_tag.as_bytes());
-        h.update(b" ");
-        h.update(leaf.leaf_cnf_sha256.as_bytes());
-        h.update(b" ");
-        h.update(leaf.raw_lrat_sha256.as_bytes());
-        h.update(b" ");
-        h.update(leaf.lrat_zst_sha256.as_bytes());
-        h.update(b"\n");
+        h.update(format!(
+            "leaf tag={} bid={} ref={} lvl={} enc={} cnf={} raw_bytes={} raw_sha={} zst_bytes={} zst_sha={}\n",
+            leaf.branch_tag,
+            leaf.branch_id,
+            u8::from(leaf.is_refutation),
+            leaf.rec_level,
+            leaf.cnf_encoding.as_deref().unwrap_or("base"),
+            leaf.leaf_cnf_sha256,
+            leaf.raw_lrat_bytes,
+            leaf.raw_lrat_sha256,
+            leaf.lrat_zst_bytes,
+            leaf.lrat_zst_sha256,
+        ));
     }
     let dig = h.finalize();
     let mut hex = String::with_capacity(64);
@@ -918,32 +1066,151 @@ fn compute_manifest_sha256(obligation: &ProofObligation, leaves: &mut [LeafRepla
     hex
 }
 
-fn resolve_zstd_sha(tools: &ToolPaths) -> String {
-    if tools.zstd.is_file() {
-        sha256_file(&tools.zstd).unwrap_or_else(|_| "unavailable".to_string())
-    } else {
-        "path-resolved".to_string()
+fn require_pinned_binary_sha256(
+    role: &str,
+    path: &Path,
+    expected: Option<&str>,
+) -> Result<String, String> {
+    if !path.is_file() {
+        return Err(format!(
+            "Required external {role} executable not found at {}",
+            path.display()
+        ));
     }
+    let got = sha256_file(path)
+        .map_err(|e| format!("Failed hashing external {role} {}: {e}", path.display()))?;
+    if !is_valid_sha256_hex(&got) {
+        return Err(format!(
+            "Unexpected non-64-hex SHA-256 '{got}' for external {role}"
+        ));
+    }
+    let pinned = expected.ok_or_else(|| {
+        format!(
+            "Strict closure requires an explicit SHA-256 pin for external {role} (resolved {} has sha256={got})",
+            path.display()
+        )
+    })?;
+    let p_norm = pinned.trim().to_ascii_lowercase();
+    if !is_valid_sha256_hex(&p_norm) {
+        return Err(format!(
+            "Invalid SHA-256 pin '{pinned}' for external {role} (must be 64 hex chars)"
+        ));
+    }
+    if got != p_norm {
+        return Err(format!(
+            "External {role} SHA-256 mismatch: expected={p_norm} got={got} ({})",
+            path.display()
+        ));
+    }
+    Ok(got)
 }
 
 /// Full end-to-end strict Rust closure & LRAT replay verification.
 ///
 /// Writes the resulting report atomically to a fresh non-existent `cfg.out_path`.
-/// Returns `Ok(report)` where `report.tree_closed == true` iff every canonical root closed
-/// via replayed LRAT proofs, and `report.lower_bound_established == true` ONLY if the
-/// target is `m0` OR a freshly replayed predecessor chain on the identical reconstructed
-/// core established `core_rank >= r`.
+/// Enforces:
+/// - Strict predecessor chain contract (C1): `m0` targets forbid predecessors; `m1` predecessor
+///   chains must start with an `m0` base on the identical reconstructed core, advance strictly by
+///   `+1` rank per distinct `m1` step, and end at `target_rank - 1`.
+/// - Explicit stabilizer policy binding on target and every predecessor (H1).
+/// - Mandatory SHA-256 pinning of BOTH external `lrat-check` and `zstd` binaries (H2/H3).
+/// - By default (`allow_conditional == false`), ungrounded `m1` closures fail (`passed == false`)
+///   so conditional tree closures cannot silently pass a publication gate with exit code 0 (C1).
 pub fn run_strict_closure_audit(cfg: StrictClosureConfig) -> Result<StrictClosureReport, String> {
-    // H2: refuse to overwrite an existing report file so stale `passed:true` files can never
-    // survive an early error.
-    if cfg.out_path.exists() {
+    // H2: refuse to overwrite an existing report file (even a dangling symlink) so stale
+    // `passed:true` files can never survive an early error.
+    if fs::symlink_metadata(&cfg.out_path).is_ok() {
         return Err(format!(
             "Output report path {} already exists; specify a fresh --out path",
             cfg.out_path.display()
         ));
     }
 
-    // Independently replay any supplied predecessor chain first (never trusting JSON files).
+    // C1: Validate target obligation & strict predecessor chain structure BEFORE replaying!
+    let target_ctx = build_target_context_fresh(&cfg.target_id)?;
+    let (target_am, _) = resolve_obligation_minimality(&target_ctx, cfg.expected_assume_minimal)?;
+
+    if !target_am && !cfg.predecessors.is_empty() {
+        return Err(format!(
+            "Unconditional m0 target '{}' forbids --predecessor arguments (got {})",
+            cfg.target_id,
+            cfg.predecessors.len()
+        ));
+    }
+
+    if !cfg.predecessors.is_empty() {
+        let mut seen_tids: HashSet<String> = HashSet::with_capacity(cfg.predecessors.len());
+        let mut prev_rank: Option<usize> = None;
+        for (idx, pred) in cfg.predecessors.iter().enumerate() {
+            if !seen_tids.insert(pred.target_id.clone()) {
+                return Err(format!(
+                    "Duplicate or revisiting predecessor '{}' in --predecessor chain",
+                    pred.target_id
+                ));
+            }
+            if pred.target_id == cfg.target_id {
+                return Err(format!(
+                    "Predecessor '{}' cannot equal target '{}'",
+                    pred.target_id, cfg.target_id
+                ));
+            }
+            if pred.expected_stabilizer_c0.is_none() {
+                return Err(format!(
+                    "Predecessor '{}' missing explicit stabilizer_c0 policy binding (H1)",
+                    pred.target_id
+                ));
+            }
+            let pred_ctx = build_target_context_fresh(&pred.target_id)?;
+            let (pred_am, _) =
+                resolve_obligation_minimality(&pred_ctx, pred.expected_assume_minimal)?;
+            if !same_reconstructed_core(&pred_ctx, &target_ctx) {
+                return Err(format!(
+                    "Predecessor '{}' core tensor differs from target '{}' core tensor",
+                    pred.target_id, cfg.target_id
+                ));
+            }
+            if idx == 0 {
+                if pred_am {
+                    return Err(format!(
+                        "Predecessor chain must start with an unconditional m0 base, but first link '{}' is m1",
+                        pred.target_id
+                    ));
+                }
+            } else {
+                if !pred_am {
+                    return Err(format!(
+                        "Predecessor link #{} ('{}') after m0 base must be an m1 step, not m0",
+                        idx + 1,
+                        pred.target_id
+                    ));
+                }
+                let expected_rank = prev_rank
+                    .and_then(|r| r.checked_add(1))
+                    .ok_or_else(|| "Predecessor rank overflow".to_string())?;
+                if pred_ctx.core_rank != expected_rank {
+                    return Err(format!(
+                        "Predecessor chain rank step invalid at '{}': expected core_rank={}, got {} (must be strictly prev_rank + 1)",
+                        pred.target_id, expected_rank, pred_ctx.core_rank
+                    ));
+                }
+            }
+            prev_rank = Some(pred_ctx.core_rank);
+        }
+        let expected_final_rank = target_ctx.core_rank.checked_sub(1).ok_or_else(|| {
+            format!(
+                "Target '{}' core_rank={} cannot have a predecessor",
+                cfg.target_id, target_ctx.core_rank
+            )
+        })?;
+        if prev_rank != Some(expected_final_rank) {
+            return Err(format!(
+                "Predecessor chain must end at core_rank={} (target_rank - 1), but ended at {:?}",
+                expected_final_rank, prev_rank
+            ));
+        }
+    }
+
+    // Independently replay the validated predecessor chain in order (never trusting JSON files).
     let mut grounded_pred: Option<VerifiedPredecessor> = None;
     for pred in &cfg.predecessors {
         let pred_cfg = StrictClosureConfig {
@@ -961,6 +1228,8 @@ pub fn run_strict_closure_audit(cfg: StrictClosureConfig) -> Result<StrictClosur
             expected_assume_minimal: pred.expected_assume_minimal,
             expected_stabilizer_c0: pred.expected_stabilizer_c0,
             expected_checker_sha256: cfg.expected_checker_sha256.clone(),
+            expected_zstd_sha256: cfg.expected_zstd_sha256.clone(),
+            allow_conditional: false,
             predecessors: Vec::new(),
         };
         let (pred_ctx, pred_rep) =
@@ -984,12 +1253,14 @@ pub fn run_strict_closure_audit(cfg: StrictClosureConfig) -> Result<StrictClosur
         let summary = PredecessorGroundingSummary {
             target_id: pred_rep.obligation.target_id.clone(),
             assume_minimal: pred_rep.obligation.assume_minimal,
+            stabilizer_c0: pred_rep.obligation.stabilizer_c0,
             core_rank: pred_rep.obligation.core_rank,
             established_core_lower_bound: est_core_lb,
             core_tensor_sha256: pred_rep.obligation.core_tensor_sha256.clone(),
             verified_leaves: pred_rep.verified_leaves,
             manifest_sha256: pred_rep.manifest_sha256.clone(),
             checker_sha256: pred_rep.checker_sha256.clone(),
+            zstd_sha256: pred_rep.zstd_sha256.clone(),
         };
         let mut chain = pred_rep.predecessor_chain;
         chain.push(summary.clone());
@@ -1002,7 +1273,7 @@ pub fn run_strict_closure_audit(cfg: StrictClosureConfig) -> Result<StrictClosur
 
     let (_ctx, report) = run_strict_closure_audit_inner(&cfg, grounded_pred.as_ref())?;
 
-    // H2: checked atomic write to fresh non-existent path (never ignores write errors!)
+    // H2: checked atomic write to fresh non-existent path inside private 0o700 sibling dir.
     atomic_write_fresh_json(&cfg.out_path, &report, false)
         .map_err(|e| format!("Failed writing fresh report {}: {e}", cfg.out_path.display()))?;
 
@@ -1038,36 +1309,17 @@ fn run_strict_closure_audit_inner(
         .map_err(|e| format!("Failed creating exclusive private scratch dir: {e}"))?;
 
     let tools = ToolPaths::from_repo_root(&cfg.repo_root);
-    if !tools.lrat_check.is_file() {
-        return Err(format!(
-            "LRAT checker not found at {}",
-            tools.lrat_check.display()
-        ));
-    }
-    // H2: propagate checker hashing failure (NEVER default to "") and support pinning!
-    let checker_sha = sha256_file(&tools.lrat_check).map_err(|e| {
-        format!(
-            "Failed hashing LRAT checker {}: {e}",
-            tools.lrat_check.display()
-        )
-    })?;
-    if !is_valid_sha256_hex(&checker_sha) {
-        return Err(format!("Unexpected non-64-hex checker SHA-256 '{checker_sha}'"));
-    }
-    if let Some(ref pinned) = cfg.expected_checker_sha256 {
-        let p_norm = pinned.trim().to_ascii_lowercase();
-        if !is_valid_sha256_hex(&p_norm) {
-            return Err(format!(
-                "Invalid --expected-checker-sha256 '{pinned}' (must be 64 hex chars)"
-            ));
-        }
-        if checker_sha != p_norm {
-            return Err(format!(
-                "Checker SHA-256 mismatch: expected={p_norm} got={checker_sha} ({})",
-                tools.lrat_check.display()
-            ));
-        }
-    }
+    // H2/H3: hash AND pin BOTH external executables (`lrat-check-frontier` and `zstd`)!
+    let checker_sha = require_pinned_binary_sha256(
+        "lrat_checker",
+        &tools.lrat_check,
+        cfg.expected_checker_sha256.as_deref(),
+    )?;
+    let zstd_sha = require_pinned_binary_sha256(
+        "zstd_decompressor",
+        &tools.zstd,
+        cfg.expected_zstd_sha256.as_deref(),
+    )?;
     let trusted_external_binaries = vec![
         TrustedExternalBinary {
             role: "lrat_checker".to_string(),
@@ -1077,7 +1329,7 @@ fn run_strict_closure_audit_inner(
         TrustedExternalBinary {
             role: "zstd_decompressor".to_string(),
             path: tools.zstd.display().to_string(),
-            sha256: resolve_zstd_sha(&tools),
+            sha256: zstd_sha.clone(),
         },
     ];
 
@@ -1087,20 +1339,29 @@ fn run_strict_closure_audit_inner(
         resolve_obligation_minimality(&ctx, cfg.expected_assume_minimal)?;
     let core_sha = core_tensor_sha256(&ctx);
 
-    // If a predecessor was supplied, verify identical reconstructed core AND rank discharge!
+    // If a predecessor was supplied, verify identical reconstructed core AND exact rank discharge!
     let mut pred_grounding_ok = false;
     let mut pred_chain: Vec<PredecessorGroundingSummary> = Vec::new();
     if let Some(vp) = verified_pred {
+        if !assume_minimal {
+            return Err(format!(
+                "Unconditional m0 target '{}' cannot accept a predecessor",
+                ctx.target_id
+            ));
+        }
         if !same_reconstructed_core(&vp.ctx, &ctx) {
             return Err(format!(
                 "Predecessor '{}' core tensor (sha={}) differs from target '{}' core tensor (sha={})",
                 vp.summary.target_id, vp.summary.core_tensor_sha256, ctx.target_id, core_sha
             ));
         }
-        if vp.summary.established_core_lower_bound < ctx.core_rank {
+        if vp.summary.core_rank.checked_add(1) != Some(ctx.core_rank)
+            || vp.summary.established_core_lower_bound != ctx.core_rank
+        {
             return Err(format!(
-                "Predecessor '{}' establishes core rank >= {}, which does not discharge m1 premise core_rank >= {} for '{}'",
+                "Predecessor '{}' (core_rank={}, established_core_lb={}) does not strictly discharge m1 premise core_rank >= {} for '{}'",
                 vp.summary.target_id,
+                vp.summary.core_rank,
                 vp.summary.established_core_lower_bound,
                 ctx.core_rank,
                 ctx.target_id
@@ -1130,7 +1391,7 @@ fn run_strict_closure_audit_inner(
     let ver_list: Vec<VerifiedRecord> = load_jsonl_strict(&ver_path)?;
     let edges: Vec<RecubeTreeEdge> = load_jsonl_strict(&edges_path)?;
 
-    // H1: freeze root stabilizer policy strictly from state/explicit policy, NEVER from leaf records!
+    // H1: require explicit stabilizer policy binding; never let state.json self-declare it!
     let (stabilizer_c0, stabilizer_policy) =
         resolve_stabilizer_policy(target_state, cfg.expected_stabilizer_c0)?;
 
@@ -1176,6 +1437,8 @@ fn run_strict_closure_audit_inner(
                 manifest_sha256: String::new(),
                 checker_path: tools.lrat_check.display().to_string(),
                 checker_sha256: checker_sha,
+                zstd_path: tools.zstd.display().to_string(),
+                zstd_sha256: zstd_sha,
                 trusted_external_binaries,
                 wall_sec: (t0.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
                 check_cpu_sec: 0.0,
@@ -1186,12 +1449,12 @@ fn run_strict_closure_audit_inner(
     };
 
     // 2. Canonicalize archive root for strict confinement (H3)
-    let lrat_root = fs::canonicalize(&cfg.lrat_dir).map_err(|e| {
+    let lrat_root = Arc::new(fs::canonicalize(&cfg.lrat_dir).map_err(|e| {
         format!(
             "Failed canonicalizing archive root {}: {e}",
             cfg.lrat_dir.display()
         )
-    })?;
+    })?);
 
     // 3. Purely in-memory fresh context, layout, base CNFs, contractions & stabilizers (H3)
     let cache = Arc::new(BaseCnfCache::new_in_memory(cfg.repo_root.clone()));
@@ -1200,27 +1463,17 @@ fn run_strict_closure_audit_inner(
     needed_bids.dedup();
     cache.preload_target_branches(&cfg.target_id, &needed_bids, obligation.assume_minimal)?;
 
-    // 4. Locate confined regular archive files for every required leaf
-    let mut replay_jobs: Vec<(usize, LeafSpec, VerifiedRecord, PathBuf)> =
-        Vec::with_capacity(required_leaves.len());
-    let mut missing_leaves = 0usize;
-    for (job_idx, (spec, rec)) in required_leaves.iter().enumerate() {
-        match find_archive_confined(&lrat_root, &cfg.target_id, &spec.branch_tag) {
-            Ok(p) => replay_jobs.push((job_idx, spec.clone(), rec.clone(), p)),
-            Err(detail) => {
-                missing_leaves += 1;
-                failures.push(ClosureFailure {
-                    code: "MISSING_OR_CONFINED_ARCHIVE_ERR".into(),
-                    detail,
-                });
-            }
-        }
-    }
+    // 4. Queue every required leaf for single-open O_NOFOLLOW snapshot + replay (zero TOCTOU)
+    let replay_jobs: Vec<(usize, LeafSpec, VerifiedRecord)> = required_leaves
+        .iter()
+        .enumerate()
+        .map(|(job_idx, (spec, rec))| (job_idx, spec.clone(), rec.clone()))
+        .collect();
 
     let n_workers = cfg.workers.max(1).min(replay_jobs.len().max(1));
     let cpus = discover_cpus(cfg.pin_mode);
     let stop = Arc::new(AtomicBool::new(false));
-    let (tx_job, rx_job) = bounded::<(usize, LeafSpec, VerifiedRecord, PathBuf)>(n_workers * 4);
+    let (tx_job, rx_job) = bounded::<(usize, LeafSpec, VerifiedRecord)>(n_workers * 4);
     let (tx_res, rx_res) = bounded::<Result<LeafReplayDigest, ClosureFailure>>(n_workers * 4);
 
     let mut handles = Vec::with_capacity(n_workers);
@@ -1229,6 +1482,7 @@ fn run_strict_closure_audit_inner(
         let tx = tx_res.clone();
         let tools_c = tools.clone();
         let cache_c = Arc::clone(&cache);
+        let lrat_root_c = Arc::clone(&lrat_root);
         let scratch_dir = scratch.0.clone();
         let stop_c = Arc::clone(&stop);
         let pin_cpu = if cpus.is_empty() {
@@ -1242,15 +1496,15 @@ fn run_strict_closure_audit_inner(
                 let _ = pin_current_thread(cpu);
                 set_worker_pin_cpu(Some(cpu));
             }
-            while let Ok((job_idx, spec, rec, arch_path)) = rx.recv() {
+            while let Ok((job_idx, spec, rec)) = rx.recv() {
                 let res = replay_one_strict(
                     &tools_c,
                     &cache_c,
+                    &lrat_root_c,
                     &scratch_dir,
                     job_idx,
                     &spec,
                     &rec,
-                    &arch_path,
                     to_sec,
                     &stop_c,
                 );
@@ -1275,6 +1529,7 @@ fn run_strict_closure_audit_inner(
 
     let mut verified_leaves = 0usize;
     let mut failed_leaves = 0usize;
+    let mut missing_leaves = 0usize;
     let mut check_cpu_sec = 0.0f64;
     let mut leaf_digests: Vec<LeafReplayDigest> = Vec::with_capacity(required_leaves.len());
     for res in rx_res {
@@ -1285,7 +1540,11 @@ fn run_strict_closure_audit_inner(
                 leaf_digests.push(dig);
             }
             Err(fail) => {
-                failed_leaves += 1;
+                if fail.code == "MISSING_OR_CONFINED_ARCHIVE_ERR" {
+                    missing_leaves += 1;
+                } else {
+                    failed_leaves += 1;
+                }
                 failures.push(fail);
             }
         }
@@ -1346,15 +1605,39 @@ fn run_strict_closure_audit_inner(
             )
         };
 
+    // C1: By default (`allow_conditional == false`), an ungrounded m1 conditional closure MUST
+    // NOT pass a publication gate with exit code 0!
+    if tree_closed && !lower_bound_established && !cfg.allow_conditional {
+        failures.push(ClosureFailure {
+            code: "UNGROUNDED_M1_LOWER_BOUND".into(),
+            detail: format!(
+                "Target '{}' closed conditionally under m1 without a verified predecessor chain establishing core_rank >= {}; pass --predecessor to ground the lower bound or --allow-conditional for diagnostic-only tree closure",
+                obligation.target_id, obligation.core_rank
+            ),
+        });
+    }
+    let passed = tree_closed && (lower_bound_established || cfg.allow_conditional);
+
     let manifest_sha256 = if tree_closed {
-        compute_manifest_sha256(&obligation, &mut leaf_digests)
+        compute_manifest_sha256(
+            &obligation,
+            lower_bound_established,
+            &conclusion_kind,
+            established_core_lb,
+            established_full_lb,
+            &checker_sha,
+            &zstd_sha,
+            &pred_chain,
+            &edges,
+            &mut leaf_digests,
+        )
     } else {
         String::new()
     };
 
     let report = StrictClosureReport {
         ts: utc_now_iso(),
-        passed: tree_closed,
+        passed,
         tree_closed,
         lower_bound_established,
         conclusion_kind,
@@ -1373,6 +1656,8 @@ fn run_strict_closure_audit_inner(
         manifest_sha256,
         checker_path: tools.lrat_check.display().to_string(),
         checker_sha256: checker_sha,
+        zstd_path: tools.zstd.display().to_string(),
+        zstd_sha256: zstd_sha,
         trusted_external_binaries,
         wall_sec: (t0.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
         check_cpu_sec: (check_cpu_sec * 1000.0).round() / 1000.0,
@@ -1386,11 +1671,11 @@ fn run_strict_closure_audit_inner(
 fn replay_one_strict(
     tools: &ToolPaths,
     cache: &BaseCnfCache,
+    lrat_root: &Path,
     scratch_dir: &Path,
     job_idx: usize,
     spec: &LeafSpec,
     rec: &VerifiedRecord,
-    arch_path: &Path,
     timeout_sec: f64,
     stop: &AtomicBool,
 ) -> Result<LeafReplayDigest, ClosureFailure> {
@@ -1399,17 +1684,25 @@ fn replay_one_strict(
         detail: format!("{}: {detail}", spec.branch_tag),
     };
 
-    // 1. Mandatory compressed archive byte-size & SHA-256 verification (H2)
+    // 1. Mandatory compressed archive byte-size & SHA-256 verification via single-open O_NOFOLLOW
+    //    snapshot into our private 0o700 scratch dir (zero TOCTOU: external path is never reopened).
     if !is_valid_sha256_hex(&rec.lrat_zst_sha256) || rec.lrat_zst_bytes == 0 {
         return Err(mk_err(
             "MISSING_OR_INVALID_DIGEST",
             "Missing mandatory lrat_zst_sha256 or lrat_zst_bytes".into(),
         ));
     }
-    let arch_md = fs::symlink_metadata(arch_path)
+    let mut arch_file =
+        open_archive_confined_nofollow(lrat_root, &spec.target_id, &spec.branch_tag)
+            .map_err(|detail| mk_err("MISSING_OR_CONFINED_ARCHIVE_ERR", detail))?;
+    let arch_md = arch_file
+        .metadata()
         .map_err(|e| mk_err("ARCHIVE_STAT_ERR", e.to_string()))?;
     if !arch_md.file_type().is_file() {
-        return Err(mk_err("ARCHIVE_NOT_REGULAR", "Archive is not a regular file".into()));
+        return Err(mk_err(
+            "ARCHIVE_NOT_REGULAR",
+            "Archive is not a regular file".into(),
+        ));
     }
     if arch_md.len() != rec.lrat_zst_bytes {
         return Err(mk_err(
@@ -1417,8 +1710,85 @@ fn replay_one_strict(
             format!("expected={} got={}", rec.lrat_zst_bytes, arch_md.len()),
         ));
     }
-    let got_zst = sha256_file(arch_path).map_err(|e| mk_err("SHA256_ERR", e.to_string()))?;
+
+    // H3: opaque internally allocated filenames inside private 0o700 scratch dir!
+    // Raw descendant tag strings NEVER enter filesystem paths.
+    let stem = format!("leaf_{job_idx:06}");
+    let snapshot_zst_path = scratch_dir.join(format!("{stem}.lrat.zst"));
+    let cnf_path = scratch_dir.join(format!("{stem}.cnf"));
+    let lrat_path = scratch_dir.join(format!("{stem}.lrat"));
+    let out_path = scratch_dir.join(format!("{stem}.lcout"));
+    let err_path = scratch_dir.join(format!("{stem}.lcerr"));
+
+    let cleanup = || {
+        let _ = fs::remove_file(&snapshot_zst_path);
+        let _ = fs::remove_file(&cnf_path);
+        let _ = fs::remove_file(&lrat_path);
+        let _ = fs::remove_file(&out_path);
+        let _ = fs::remove_file(&err_path);
+    };
+
+    let (copied_zst_bytes, got_zst) = {
+        let mut snap = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&snapshot_zst_path)
+            .map_err(|e| {
+                cleanup();
+                mk_err("SNAPSHOT_CREATE_ERR", e.to_string())
+            })?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 1 << 18];
+        let mut total = 0u64;
+        loop {
+            let n = arch_file.read(&mut buf).map_err(|e| {
+                cleanup();
+                mk_err("ARCHIVE_READ_ERR", e.to_string())
+            })?;
+            if n == 0 {
+                break;
+            }
+            total = total.checked_add(n as u64).ok_or_else(|| {
+                cleanup();
+                mk_err("ZST_SIZE_OVERFLOW", "Compressed archive byte count overflow".into())
+            })?;
+            if total > rec.lrat_zst_bytes {
+                cleanup();
+                return Err(mk_err(
+                    "ZST_SIZE_MISMATCH",
+                    format!("expected={} got>{}", rec.lrat_zst_bytes, total),
+                ));
+            }
+            hasher.update(&buf[..n]);
+            snap.write_all(&buf[..n]).map_err(|e| {
+                cleanup();
+                mk_err("SNAPSHOT_WRITE_ERR", e.to_string())
+            })?;
+        }
+        snap.flush().map_err(|e| {
+            cleanup();
+            mk_err("SNAPSHOT_FLUSH_ERR", e.to_string())
+        })?;
+        let dig = hasher.finalize();
+        let mut hex = String::with_capacity(64);
+        for b in dig {
+            use std::fmt::Write as _;
+            let _ = write!(hex, "{:02x}", b);
+        }
+        (total, hex)
+    };
+    drop(arch_file);
+
+    if copied_zst_bytes != rec.lrat_zst_bytes {
+        cleanup();
+        return Err(mk_err(
+            "ZST_SIZE_MISMATCH",
+            format!("expected={} got={copied_zst_bytes}", rec.lrat_zst_bytes),
+        ));
+    }
     if got_zst != rec.lrat_zst_sha256 {
+        cleanup();
         return Err(mk_err(
             "ZST_SHA256_MISMATCH",
             format!("expected={} got={got_zst}", rec.lrat_zst_sha256),
@@ -1427,22 +1797,10 @@ fn replay_one_strict(
 
     let bd = cache
         .get(&spec.target_id, spec.branch_id, spec.assume_minimal)
-        .map_err(|e| mk_err("BASE_CNF_ERR", e))?;
-
-    // H3: opaque internally allocated filenames inside private 0o700 scratch dir!
-    // Raw descendant tag strings NEVER enter filesystem paths.
-    let stem = format!("leaf_{job_idx:06}");
-    let cnf_path = scratch_dir.join(format!("{stem}.cnf"));
-    let lrat_path = scratch_dir.join(format!("{stem}.lrat"));
-    let out_path = scratch_dir.join(format!("{stem}.lcout"));
-    let err_path = scratch_dir.join(format!("{stem}.lcerr"));
-
-    let cleanup = || {
-        let _ = fs::remove_file(&cnf_path);
-        let _ = fs::remove_file(&lrat_path);
-        let _ = fs::remove_file(&out_path);
-        let _ = fs::remove_file(&err_path);
-    };
+        .map_err(|e| {
+            cleanup();
+            mk_err("BASE_CNF_ERR", e)
+        })?;
 
     if let Err(e) =
         cache.write_job_exclusive(&bd, spec, rec.cnf_encoding.as_deref(), None, &cnf_path)
@@ -1458,10 +1816,11 @@ fn replay_one_strict(
         }
     };
 
-    // 2. Decompress .lrat.zst into an exclusively created opaque .lrat file (O_CREAT | O_EXCL; H3)
+    // 2. Decompress ONLY our private verified snapshot into an exclusively created opaque .lrat file
     let flrat = OpenOptions::new()
         .write(true)
         .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(&lrat_path)
         .map_err(|e| {
             cleanup();
@@ -1470,7 +1829,7 @@ fn replay_one_strict(
     let mut zcmd = Command::new(&tools.zstd);
     zcmd.arg("-dq")
         .arg("-c")
-        .arg(arch_path)
+        .arg(&snapshot_zst_path)
         .stdout(Stdio::from(flrat))
         .stderr(Stdio::null());
     let mut zch = match spawn_in_new_session(&mut zcmd) {
@@ -1535,10 +1894,11 @@ fn replay_one_strict(
         ));
     }
 
-    // 4. Stream through external independent LRAT checker (exclusive output files)
+    // 4. Stream through external pinned LRAT checker (exclusive output files inside private scratch)
     let fout = OpenOptions::new()
         .write(true)
         .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(&out_path)
         .map_err(|e| {
             cleanup();
@@ -1547,6 +1907,7 @@ fn replay_one_strict(
     let ferr = OpenOptions::new()
         .write(true)
         .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(&err_path)
         .map_err(|e| {
             cleanup();
@@ -1593,8 +1954,14 @@ fn replay_one_strict(
     }
     Ok(LeafReplayDigest {
         branch_tag: spec.branch_tag.clone(),
+        branch_id: spec.branch_id,
+        is_refutation: spec.is_refutation,
+        rec_level: spec.rec_level,
+        cnf_encoding: rec.cnf_encoding.clone(),
         leaf_cnf_sha256,
+        raw_lrat_bytes: rec.raw_lrat_bytes,
         raw_lrat_sha256: got_raw,
+        lrat_zst_bytes: rec.lrat_zst_bytes,
         lrat_zst_sha256: got_zst,
         check_cpu_sec: check_cpu,
     })
@@ -1754,16 +2121,24 @@ mod tests {
         (run_dir, lrat_dir)
     }
 
+    fn pinned_tool_hashes(root: &Path) -> (Option<String>, Option<String>) {
+        let tools = ToolPaths::from_repo_root(root);
+        let c = tools.lrat_check.is_file().then(|| sha256_file(&tools.lrat_check).ok()).flatten();
+        let z = tools.zstd.is_file().then(|| sha256_file(&tools.zstd).ok()).flatten();
+        (c, z)
+    }
+
     /// Regression test for Audit C1 (Astra's exact counterexample):
     /// 1. `rect1x1x1_f2_r2_m0` with `expected_assume_minimal = Some(true)` and Astra's exact
     ///    1-line m1 LRAT proof MUST be rejected (explicit `_m0` suffix cannot be overridden).
-    /// 2. The exact same proof under `rect1x1x1_f2_r2_m1` (with no predecessor) is a valid
-    ///    CONDITIONAL tree closure ONLY (`tree_closed=true`, `lower_bound_established=false`,
-    ///    `established_full_lower_bound=None`, `conclusion_kind="CONDITIONAL_TREE_CLOSURE_ONLY"`).
+    /// 2. Under `rect1x1x1_f2_r2_m1` with default `allow_conditional = false` (`--require-established`),
+    ///    the ungrounded m1 proof MUST fail (`passed=false`, `UNGROUNDED_M1_LOWER_BOUND`).
+    /// 3. Under `allow_conditional = true`, it replays as CONDITIONAL ONLY (`tree_closed=true`,
+    ///    `lower_bound_established=false`, `established_full_lower_bound=None`).
     #[test]
     fn c1_astra_rect1x1x1_m0_override_rejected_and_m1_conditional_only() {
         let root = repo_root();
-        let tools = ToolPaths::from_repo_root(&root);
+        let (checker_pin, zstd_pin) = pinned_tool_hashes(&root);
         let scratch = Scratch::new(&std::env::temp_dir()).unwrap();
 
         // 1. Explicit `_m0` with `expected_assume_minimal = Some(true)` MUST be rejected!
@@ -1782,8 +2157,10 @@ mod tests {
             pin_mode: PinMode::Off,
             timeout_sec: 30.0,
             expected_assume_minimal: Some(true),
-            expected_stabilizer_c0: None,
-            expected_checker_sha256: None,
+            expected_stabilizer_c0: Some(false),
+            expected_checker_sha256: checker_pin.clone(),
+            expected_zstd_sha256: zstd_pin.clone(),
+            allow_conditional: false,
             predecessors: Vec::new(),
         })
         .expect_err("C1: explicit _m0 target MUST reject expected_assume_minimal=Some(true)");
@@ -1793,12 +2170,43 @@ mod tests {
         );
         assert!(!out_m0.exists(), "Rejected override must not write report");
 
-        // 2. Under `rect1x1x1_f2_r2_m1`, Astra's 1-line LRAT proof replays cleanly (if checker
-        //    present) as CONDITIONAL ONLY with lower_bound_established == false!
-        if !tools.lrat_check.is_file() {
+        // 2 & 3. Under `rect1x1x1_f2_r2_m1` (if external tools present):
+        if checker_pin.is_none() || zstd_pin.is_none() {
             return;
         }
         let (run_m1, lrat_m1) = build_astra_c1_archive(&scratch.0, "rect1x1x1_f2_r2_m1");
+
+        // 2. Default publication gate (`allow_conditional = false`) MUST mark passed=false!
+        let out_m1_strict = scratch.0.join("out_m1_strict.json");
+        let rep_strict = run_strict_closure_audit(StrictClosureConfig {
+            repo_root: root.clone(),
+            run_dir: run_m1.clone(),
+            target_id: "rect1x1x1_f2_r2_m1".into(),
+            lrat_dir: lrat_m1.clone(),
+            specs_cache_dir: PathBuf::new(),
+            base_cache_dir: PathBuf::new(),
+            tmp_dir: scratch.0.join("tmp_m1_strict"),
+            out_path: out_m1_strict,
+            workers: 1,
+            pin_mode: PinMode::Off,
+            timeout_sec: 30.0,
+            expected_assume_minimal: Some(true),
+            expected_stabilizer_c0: Some(false),
+            expected_checker_sha256: checker_pin.clone(),
+            expected_zstd_sha256: zstd_pin.clone(),
+            allow_conditional: false,
+            predecessors: Vec::new(),
+        })
+        .expect("Strict m1 audit should emit report with passed=false");
+        assert!(!rep_strict.passed, "Ungrounded m1 MUST fail publication gate");
+        assert!(rep_strict.tree_closed);
+        assert!(!rep_strict.lower_bound_established);
+        assert!(rep_strict
+            .failures
+            .iter()
+            .any(|f| f.code == "UNGROUNDED_M1_LOWER_BOUND"));
+
+        // 3. Explicit `--allow-conditional` passes ONLY as conditional tree closure!
         let out_m1 = scratch.0.join("out_m1.json");
         let rep = run_strict_closure_audit(StrictClosureConfig {
             repo_root: root,
@@ -1808,16 +2216,18 @@ mod tests {
             specs_cache_dir: PathBuf::new(),
             base_cache_dir: PathBuf::new(),
             tmp_dir: scratch.0.join("tmp_m1"),
-            out_path: out_m1.clone(),
+            out_path: out_m1,
             workers: 1,
             pin_mode: PinMode::Off,
             timeout_sec: 30.0,
             expected_assume_minimal: Some(true),
-            expected_stabilizer_c0: None,
-            expected_checker_sha256: None,
+            expected_stabilizer_c0: Some(false),
+            expected_checker_sha256: checker_pin,
+            expected_zstd_sha256: zstd_pin,
+            allow_conditional: true,
             predecessors: Vec::new(),
         })
-        .expect("Valid m1 proof under rect1x1x1_f2_r2_m1 should replay cleanly");
+        .expect("Valid m1 proof under allow_conditional=true should replay cleanly");
         assert!(rep.passed, "Expected valid m1 replay to pass, failures={:?}", rep.failures);
         assert!(rep.tree_closed);
         assert!(
@@ -1829,6 +2239,366 @@ mod tests {
         assert_eq!(rep.established_full_lower_bound, None);
         assert!(rep.conditional_premise.is_some());
         assert_eq!(rep.manifest_sha256.len(), 64);
+    }
+
+    /// Regression test for Round-2 C1 + H1:
+    /// - Revisiting / superfluous / skipped / non-m0-base predecessor chains MUST be rejected.
+    /// - Any `--predecessor` supplied for an `m0` target MUST be rejected.
+    /// - Suffixless legacy target without explicit `--assume-minimal` MUST be rejected.
+    /// - Omitted or mismatched `expected_stabilizer_c0` on target or predecessor MUST be rejected.
+    #[test]
+    fn c1_h1_strict_predecessor_chain_suffixless_and_stabilizer_policy_rejected() {
+        let root = repo_root();
+        let (checker_pin, zstd_pin) = pinned_tool_hashes(&root);
+        let scratch = Scratch::new(&std::env::temp_dir()).unwrap();
+
+        let mk_pred = |tid: &str, stab: Option<bool>| PredecessorSpec {
+            target_id: tid.into(),
+            run_dir: scratch.0.join("missing_run"),
+            lrat_dir: scratch.0.join("missing_lrat"),
+            expected_assume_minimal: None,
+            expected_stabilizer_c0: stab,
+        };
+        let mk_cfg = |tid: &str,
+                      am: Option<bool>,
+                      stab: Option<bool>,
+                      preds: Vec<PredecessorSpec>,
+                      out_name: &str| {
+            StrictClosureConfig {
+                repo_root: root.clone(),
+                run_dir: scratch.0.join("missing_run"),
+                target_id: tid.into(),
+                lrat_dir: scratch.0.join("missing_lrat"),
+                specs_cache_dir: PathBuf::new(),
+                base_cache_dir: PathBuf::new(),
+                tmp_dir: scratch.0.join("tmp_chain"),
+                out_path: scratch.0.join(out_name),
+                workers: 1,
+                pin_mode: PinMode::Off,
+                timeout_sec: 10.0,
+                expected_assume_minimal: am,
+                expected_stabilizer_c0: stab,
+                expected_checker_sha256: checker_pin.clone(),
+                expected_zstd_sha256: zstd_pin.clone(),
+                allow_conditional: false,
+                predecessors: preds,
+            }
+        };
+
+        // 1. Revisiting predecessor chain `r12_m0 -> r13_m1 -> r12_m1 -> r13_m1` rejected!
+        let err = run_strict_closure_audit(mk_cfg(
+            "ss3_f2_r14_m1",
+            Some(true),
+            Some(true),
+            vec![
+                mk_pred("ss3_f2_r12_m0", Some(false)),
+                mk_pred("ss3_f2_r13_m1", Some(true)),
+                mk_pred("ss3_f2_r12_m1", Some(false)),
+                mk_pred("ss3_f2_r13_m1", Some(true)),
+            ],
+            "out_revisit.json",
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("strictly prev_rank + 1") || err.contains("Duplicate or revisiting"),
+            "unexpected: {err}"
+        );
+
+        // 1b. Exact duplicate predecessor rejected!
+        let err = run_strict_closure_audit(mk_cfg(
+            "ss3_f2_r14_m1",
+            Some(true),
+            Some(true),
+            vec![
+                mk_pred("ss3_f2_r12_m0", Some(false)),
+                mk_pred("ss3_f2_r12_m0", Some(false)),
+            ],
+            "out_dup.json",
+        ))
+        .unwrap_err();
+        assert!(err.contains("Duplicate or revisiting"), "unexpected: {err}");
+
+        // 2. Superfluous backward step `r12_m0 -> r13_m1 -> r12_m1` (even without exact duplicate) rejected!
+        let err = run_strict_closure_audit(mk_cfg(
+            "ss3_f2_r14_m1",
+            Some(true),
+            Some(true),
+            vec![
+                mk_pred("ss3_f2_r12_m0", Some(false)),
+                mk_pred("ss3_f2_r13_m1", Some(true)),
+                mk_pred("ss3_f2_r12_m1", Some(false)),
+            ],
+            "out_backward.json",
+        ))
+        .unwrap_err();
+        assert!(err.contains("strictly prev_rank + 1"), "unexpected: {err}");
+
+        // 3. Predecessor supplied for unconditional m0 target rejected!
+        let err = run_strict_closure_audit(mk_cfg(
+            "ss3_f2_r12_m0",
+            Some(false),
+            Some(false),
+            vec![mk_pred("ss3_f2_r11_m0", Some(false))],
+            "out_m0_pred.json",
+        ))
+        .unwrap_err();
+        assert!(err.contains("forbids --predecessor"), "unexpected: {err}");
+
+        // 4. Predecessor chain starting with m1 instead of m0 rejected!
+        let err = run_strict_closure_audit(mk_cfg(
+            "ss3_f2_r14_m1",
+            Some(true),
+            Some(true),
+            vec![mk_pred("ss3_f2_r13_m1", Some(true))],
+            "out_no_m0_base.json",
+        ))
+        .unwrap_err();
+        assert!(err.contains("unconditional m0 base"), "unexpected: {err}");
+
+        // 5. Rank gap (`ss3_f2_r12_m0` directly for `ss3_f2_r14_m1`) rejected!
+        let err = run_strict_closure_audit(mk_cfg(
+            "ss3_f2_r14_m1",
+            Some(true),
+            Some(true),
+            vec![mk_pred("ss3_f2_r12_m0", Some(false))],
+            "out_gap.json",
+        ))
+        .unwrap_err();
+        assert!(err.contains("target_rank - 1"), "unexpected: {err}");
+
+        // 6. Suffixless legacy target `ss3_f2_r11` without explicit --assume-minimal rejected!
+        let err = run_strict_closure_audit(mk_cfg(
+            "ss3_f2_r11",
+            None,
+            Some(false),
+            Vec::new(),
+            "out_suffixless.json",
+        ))
+        .unwrap_err();
+        assert!(
+            err.contains("requires explicit --assume-minimal"),
+            "unexpected: {err}"
+        );
+
+        // 7. H1: Omitted stabilizer policy on predecessor rejected!
+        let err = run_strict_closure_audit(mk_cfg(
+            "ss3_f2_r13_m1",
+            Some(true),
+            Some(true),
+            vec![mk_pred("ss3_f2_r12_m0", None)],
+            "out_pred_nostab.json",
+        ))
+        .unwrap_err();
+        assert!(err.contains("explicit stabilizer_c0 policy"), "unexpected: {err}");
+
+        // 8. H1: Omitted or mismatched stabilizer policy on target rejected (state.json cannot self-declare)!
+        let tstate = make_target_state("rect1x1x1_f2_r2_m1", 2, vec![], false);
+        assert!(resolve_stabilizer_policy(&tstate, None)
+            .unwrap_err()
+            .contains("requires explicit --stabilizer-c0"));
+        assert!(resolve_stabilizer_policy(&tstate, Some(true))
+            .unwrap_err()
+            .contains("Stabilizer policy mismatch"));
+        assert!(resolve_stabilizer_policy(&tstate, Some(false)).is_ok());
+    }
+
+    #[test]
+    fn h2_h3_manifest_v2_sensitivity_and_binary_pinning() {
+        let base_ob = ProofObligation {
+            target_id: "rect1x1x1_f2_r2_m1".into(),
+            q: 2,
+            core_rank: 2,
+            peel_cost: 0,
+            conditional_full_lb_if_premise_holds: 3,
+            core_dims: [1, 1, 1],
+            mode_perm: [0, 1, 2],
+            core_tensor_sha256: dummy_hex('c'),
+            n_base_branches: 1,
+            assume_minimal: true,
+            minimality_source: "explicit_suffix_m1".into(),
+            stabilizer_c0: false,
+            stabilizer_policy: "none".into(),
+        };
+        let edge1 = RecubeTreeEdge {
+            parent_tag: "t_b000".into(),
+            branch_id: 0,
+            rec_level: 0,
+            next_level: Some(1),
+            reason: None,
+            used_fallback_cubes: None,
+            ref_tag: "t_b000_L1_ref".into(),
+            child_tags: vec!["t_b000_L1_c000".into(), "t_b000_L1_c001".into()],
+            n_cubes: 2,
+            cubes: vec![vec![-1], vec![1]],
+            cuber: None,
+            ts: None,
+        };
+        let leaf1 = LeafReplayDigest {
+            branch_tag: "t_b000_L1_c000".into(),
+            branch_id: 0,
+            is_refutation: false,
+            rec_level: 1,
+            cnf_encoding: Some("f2-contraction-tight-v4".into()),
+            leaf_cnf_sha256: dummy_hex('1'),
+            raw_lrat_bytes: 100,
+            raw_lrat_sha256: dummy_hex('2'),
+            lrat_zst_bytes: 50,
+            lrat_zst_sha256: dummy_hex('3'),
+            check_cpu_sec: 0.01,
+        };
+        let chk = dummy_hex('4');
+        let zst = dummy_hex('5');
+
+        let digest_of = |ob: &ProofObligation,
+                         est: bool,
+                         kind: &str,
+                         c_sha: &str,
+                         z_sha: &str,
+                         preds: &[PredecessorGroundingSummary],
+                         edges: &[RecubeTreeEdge],
+                         enc: Option<&str>| {
+            let mut l = vec![LeafReplayDigest {
+                branch_tag: leaf1.branch_tag.clone(),
+                branch_id: leaf1.branch_id,
+                is_refutation: leaf1.is_refutation,
+                rec_level: leaf1.rec_level,
+                cnf_encoding: enc.map(|s| s.to_string()),
+                leaf_cnf_sha256: leaf1.leaf_cnf_sha256.clone(),
+                raw_lrat_bytes: leaf1.raw_lrat_bytes,
+                raw_lrat_sha256: leaf1.raw_lrat_sha256.clone(),
+                lrat_zst_bytes: leaf1.lrat_zst_bytes,
+                lrat_zst_sha256: leaf1.lrat_zst_sha256.clone(),
+                check_cpu_sec: 0.01,
+            }];
+            compute_manifest_sha256(
+                ob,
+                est,
+                kind,
+                est.then_some(3),
+                est.then_some(3),
+                c_sha,
+                z_sha,
+                preds,
+                edges,
+                &mut l,
+            )
+        };
+
+        let d_base = digest_of(
+            &base_ob,
+            false,
+            "CONDITIONAL_TREE_CLOSURE_ONLY",
+            &chk,
+            &zst,
+            &[],
+            &[edge1.clone()],
+            Some("f2-contraction-tight-v4"),
+        );
+
+        // 1. Renamed internal split tag changes manifest_sha256
+        let mut edge_renamed = edge1.clone();
+        edge_renamed.parent_tag = "t_b000_renamed".into();
+        let d_renamed = digest_of(
+            &base_ob,
+            false,
+            "CONDITIONAL_TREE_CLOSURE_ONLY",
+            &chk,
+            &zst,
+            &[],
+            &[edge_renamed],
+            Some("f2-contraction-tight-v4"),
+        );
+        assert_ne!(d_base, d_renamed);
+
+        // 2. Changed split cube literal changes manifest_sha256
+        let mut edge_cube = edge1.clone();
+        edge_cube.cubes = vec![vec![-2], vec![2]];
+        assert_ne!(
+            d_base,
+            digest_of(
+                &base_ob,
+                false,
+                "CONDITIONAL_TREE_CLOSURE_ONLY",
+                &chk,
+                &zst,
+                &[],
+                &[edge_cube],
+                Some("f2-contraction-tight-v4"),
+            )
+        );
+
+        // 3. Changed leaf encoding changes manifest_sha256
+        assert_ne!(
+            d_base,
+            digest_of(
+                &base_ob,
+                false,
+                "CONDITIONAL_TREE_CLOSURE_ONLY",
+                &chk,
+                &zst,
+                &[],
+                &[edge1.clone()],
+                None,
+            )
+        );
+
+        // 4. Conditional vs grounded changes manifest_sha256
+        assert_ne!(
+            d_base,
+            digest_of(
+                &base_ob,
+                true,
+                "GROUNDED_M1_LOWER_BOUND",
+                &chk,
+                &zst,
+                &[],
+                &[edge1.clone()],
+                Some("f2-contraction-tight-v4"),
+            )
+        );
+
+        // 5. Changed external binary SHA-256 changes manifest_sha256
+        assert_ne!(
+            d_base,
+            digest_of(
+                &base_ob,
+                false,
+                "CONDITIONAL_TREE_CLOSURE_ONLY",
+                &dummy_hex('9'),
+                &zst,
+                &[],
+                &[edge1.clone()],
+                Some("f2-contraction-tight-v4"),
+            )
+        );
+        assert_ne!(
+            d_base,
+            digest_of(
+                &base_ob,
+                false,
+                "CONDITIONAL_TREE_CLOSURE_ONLY",
+                &chk,
+                &dummy_hex('8'),
+                &[],
+                &[edge1],
+                Some("f2-contraction-tight-v4"),
+            )
+        );
+
+        // 6. Missing or mismatched external binary pin fails cleanly!
+        let scratch = Scratch::new(&std::env::temp_dir()).unwrap();
+        let fake_bin = scratch.0.join("fake_tool");
+        fs::write(&fake_bin, b"hello").unwrap();
+        assert!(require_pinned_binary_sha256("zstd_decompressor", &fake_bin, None).is_err());
+        assert!(
+            require_pinned_binary_sha256("zstd_decompressor", &fake_bin, Some(&dummy_hex('0')))
+                .is_err()
+        );
+        let actual = sha256_file(&fake_bin).unwrap();
+        assert_eq!(
+            require_pinned_binary_sha256("zstd_decompressor", &fake_bin, Some(&actual)).unwrap(),
+            actual
+        );
     }
 
     #[test]
@@ -1986,22 +2756,29 @@ mod tests {
             pin_mode: PinMode::Off,
             timeout_sec: 10.0,
             expected_assume_minimal: None,
-            expected_stabilizer_c0: None,
+            expected_stabilizer_c0: Some(false),
             expected_checker_sha256: None,
+            expected_zstd_sha256: None,
+            allow_conditional: false,
             predecessors: Vec::new(),
         })
         .unwrap_err();
         assert!(err.contains("already exists"), "Unexpected error: {err}");
 
-        // H3: traversal and symlinks outside lrat_dir MUST be rejected!
+        // H3: traversal, symlinked files, and symlinked subdirectories outside lrat_dir MUST be rejected!
         let lrat_root = scratch.0.join("lrat_root");
         let outside = scratch.0.join("outside.lrat.zst");
+        let outside_dir = scratch.0.join("outside_dir");
         fs::create_dir_all(&lrat_root).unwrap();
+        fs::create_dir_all(&outside_dir).unwrap();
         fs::write(&outside, b"outside").unwrap();
+        fs::write(outside_dir.join("sub_b000.lrat.zst"), b"outside").unwrap();
         let sym_inside = lrat_root.join("t_b000.lrat.zst");
         std::os::unix::fs::symlink(&outside, &sym_inside).unwrap();
+        std::os::unix::fs::symlink(&outside_dir, lrat_root.join("sub")).unwrap();
         let canon = fs::canonicalize(&lrat_root).unwrap();
-        assert!(find_archive_confined(&canon, "t", "t_b000").is_err());
-        assert!(find_archive_confined(&canon, "t", "../outside").is_err());
+        assert!(open_archive_confined_nofollow(&canon, "t", "t_b000").is_err());
+        assert!(open_archive_confined_nofollow(&canon, "sub", "sub_b000").is_err());
+        assert!(open_archive_confined_nofollow(&canon, "t", "../outside").is_err());
     }
 }

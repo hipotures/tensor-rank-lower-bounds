@@ -6,29 +6,39 @@ $$R_{\mathbb{R}}(T_{\mathbb{O}}) \ge (8 - k) + R_{\mathbb{R}}(S_k).$$
 
 ## Certified Theorems & Ring-Separation Table (2026-12-28)
 
-All lower bounds below are **100% pure-Rust `frontier-orch verify-closure` + `lrat-check-frontier` certified** (`passed = true`, `failed_leaves = 0`, `missing_leaves = 0`, zero `IMP:` imports, freshly regenerated CNFs). Lightweight verification manifests (`strict_closure.json`, `SHA256SUMS.txt`) and upper-bound witnesses are tracked in [`certificates/2026-12-28/`](certificates/2026-12-28/README.md); compressed `.lrat.zst` proof blobs (`~36 GiB` total) are archived externally (NAS / Zenodo) and cryptographically bound via `SHA256SUMS.txt`.
+All lower bounds below are **certified via isolated Rust `frontier-orch verify-closure` + pinned external `lrat-check-frontier` & `zstd` replay** (`passed = true`, `tree_closed = true`, `lower_bound_established = true`, `failed_leaves = 0`, `missing_leaves = 0`, zero `IMP:` imports, freshly regenerated in-memory CNFs, zero Python). Lightweight verification manifests (`strict_closure.json`, `SHA256SUMS.txt`) and upper-bound witnesses are tracked in [`certificates/2026-12-28/`](certificates/2026-12-28/README.md); compressed `.lrat.zst` proof blobs (`~36 GiB` total) are archived externally (NAS / Zenodo) and cryptographically bound via `SHA256SUMS.txt` and `manifest_sha256` (v2).
 
-| Tensor Family | $\mathbb{F}_2$ | $\mathbb{Z}_T$ / $\mathbb{Z}$ | $\mathbb{Z}[1/2]$ / $\mathbb{Q}$ | Certified Theorem & Ring Separation | Grounded Proof Chain (`m0` $\to$ `m1`) |
+| Tensor Family | $\mathbb{F}_2$ | $\mathbb{Z}_T$ / $\mathbb{Z}$ | $\mathbb{Z}[1/2]$ / $\mathbb{Q}$ | Certified Theorem & Ring Separation | Grounded Proof Chain (`m0` $\to$ `m1`) & `manifest_sha256` / `SHA256SUMS.txt` Prefix |
 | :--- | :---: | :---: | :---: | :--- | :--- |
-| **`ss3`** ($S_1 \cdot S_2$) | **`= 15`** | **`= 15`** | $\le 14$ ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_2} = R_{\mathbb{Z}} = R_{\mathbb{Z}_T} = 15 > 14 \ge R_{\mathbb{Z}[1/2]} \ge R_{\mathbb{Q}}$** *(strict char-2 / necessary $1/2$ separation)* | [`ss3_f2_r12_m0`](certificates/2026-12-28/ss3_f2_r12_m0/strict_closure.json) $\to$ [`ss3_f2_r13_m1`](certificates/2026-12-28/ss3_f2_r13_m1/strict_closure.json) $\to$ [`ss3_f2_r14_m1`](certificates/2026-12-28/ss3_f2_r14_m1/strict_closure.json) (`97879e5f01d3ad2d`) |
+| **`ss3`** ($S_1 \cdot S_2$) | **`= 15`** | **`= 15`** | $\le 14$ ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_2} = R_{\mathbb{Z}} = R_{\mathbb{Z}_T} = 15 > 14 \ge R_{\mathbb{Z}[1/2]} \ge R_{\mathbb{Q}}$** *(strict char-2 / necessary $1/2$ separation)* | [`ss3_f2_r12_m0`](certificates/2026-12-28/ss3_f2_r12_m0/strict_closure.json) $\to$ [`ss3_f2_r13_m1`](certificates/2026-12-28/ss3_f2_r13_m1/strict_closure.json) $\to$ [`ss3_f2_r14_m1`](certificates/2026-12-28/ss3_f2_r14_m1/strict_closure.json) (`b637a1870df20e35` / `1a94ba7668bf51a5`) |
 | **`sw3`** ($S \cdot W$) | **`= 15`** | **`= 15`** | $\le 14$ ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_2} = R_{\mathbb{Z}} = R_{\mathbb{Z}_T} = 15 > 14 \ge R_{\mathbb{Z}[1/2]} \ge R_{\mathbb{Q}}$** *(strict char-2 / necessary $1/2$ separation; $\mathrm{sw}_3 \equiv \mathrm{ss}_3 \pmod 2$)* | Same grounded chain (`ss3_f2_r12_m0` $\to$ `r13_m1` $\to$ `r14_m1`) + [`sw-333-rank14/15`](certificates/2026-12-28/witnesses/sw-333-rank14-rec-0-2-1-q.txt) |
 | **`ww3`** ($W_1 \cdot W_2$) | **`= 15`** | **`= 15`** | $\le 15$ | **$R_{\mathbb{F}_2} = R_{\mathbb{Z}} = R_{\mathbb{Z}_T} = 15$** *($\mathrm{ww}_3 \equiv \mathrm{ss}_3 \pmod 2$)* | Same grounded chain (`ss3_f2_r12_m0` $\to$ `r13_m1` $\to$ `r14_m1`) + [`ww-333-rank15`](certificates/2026-12-28/witnesses/ww-333-rank15-rec-0-0-0-z.txt) |
-| **`kg3`** ($K \cdot G$) | **`= 15`** | **`= 15`** | **`= 14`** ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_2} = R_{\mathbb{Z}} = R_{\mathbb{Z}_T} = 15 > 14 = R_{\mathbb{Z}[1/2]} = R_{\mathbb{Q}}$** *(exact separation across all rings)* | [`kg3_f2_r13_m0`](certificates/2026-12-28/kg3_f2_r13_m0/strict_closure.json) $\to$ [`kg3_f2_r14_m1`](certificates/2026-12-28/kg3_f2_r14_m1/strict_closure.json) (`3cf72a7d96fe485b`) + Lean $\mathcal{K}_1$ |
-| **`kt4`** ($K_4 \cdot T_4$) | **$\ge 14$** | **$\ge 14$** | $\le 15$ | **$R_{\mathbb{F}_2}(\mathrm{kt}_4) \ge 14 \implies R_{\mathbb{Z}}(\mathrm{kt}_4) \ge 14$** *(depth-0, zero peeling)* | [`kt4_f2_r12_m0`](certificates/2026-12-28/kt4_f2_r12_m0/strict_closure.json) $\to$ [`kt4_f2_r13_m1`](certificates/2026-12-28/kt4_f2_r13_m1/strict_closure.json) (`19a55f2a73ea8253`) |
-| **`st3`** ($S \cdot T$) | `= 11` | `= 11` | **`= 10`** ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_3}(\mathrm{st}_3) = R_{\mathbb{Z}[1/2]}(\mathrm{st}_3) = 10 < 11 = R_{\mathbb{F}_2} = R_{\mathbb{Z}}$** *(unconditional `peel_cost=2`)* | [`st3_pp_f3_r7_m0`](certificates/2026-12-28/st3_pp_f3_r7_m0/strict_closure.json) (`d8d6bc59be83c292`) + [`st-333-rank10`](certificates/2026-12-28/witnesses/st-333-rank10-rec-0-3-0-q.txt) |
-| **`wt3`** ($W \cdot T$) | $\ge 10$ | $\ge 10$ | **$\ge 10$** ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_3}(\mathrm{wt}_3) \ge 10 \implies R_{\mathbb{Z}[1/2]}(\mathrm{wt}_3) \ge 10$** *(unconditional `peel_cost=2`)* | [`wt3_pp_f3_r7_m0`](certificates/2026-12-28/wt3_pp_f3_r7_m0/strict_closure.json) (`4a7080810ba3a220`) |
+| **`kg3`** ($K \cdot G$) | **`= 15`** | **`= 15`** | **`= 14`** ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_2} = R_{\mathbb{Z}} = R_{\mathbb{Z}_T} = 15 > 14 = R_{\mathbb{Z}[1/2]} = R_{\mathbb{Q}}$** *(exact separation across all rings)* | [`kg3_f2_r13_m0`](certificates/2026-12-28/kg3_f2_r13_m0/strict_closure.json) $\to$ [`kg3_f2_r14_m1`](certificates/2026-12-28/kg3_f2_r14_m1/strict_closure.json) (`8d4e0d449ec111d5` / `bcf90eb711806136`) + Lean $\mathcal{K}_1$ |
+| **`kt4`** ($K_4 \cdot T_4$) | **$\ge 14$** | **$\ge 14$** | $\le 15$ | **$R_{\mathbb{F}_2}(\mathrm{kt}_4) \ge 14 \implies R_{\mathbb{Z}}(\mathrm{kt}_4) \ge 14$** *(depth-0, zero peeling)* | [`kt4_f2_r12_m0`](certificates/2026-12-28/kt4_f2_r12_m0/strict_closure.json) $\to$ [`kt4_f2_r13_m1`](certificates/2026-12-28/kt4_f2_r13_m1/strict_closure.json) (`6cf209dd93231d77` / `f6201e167f947d4e`) |
+| **`st3`** ($S \cdot T$) | `= 11` | `= 11` | **`= 10`** ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_3}(\mathrm{st}_3) = R_{\mathbb{Z}[1/2]}(\mathrm{st}_3) = 10 < 11 = R_{\mathbb{F}_2} = R_{\mathbb{Z}}$** *(unconditional `peel_cost=2`)* | [`st3_pp_f3_r7_m0`](certificates/2026-12-28/st3_pp_f3_r7_m0/strict_closure.json) (`de1c2039f9c8795a` / `40276ee01dd90275`) + [`st-333-rank10`](certificates/2026-12-28/witnesses/st-333-rank10-rec-0-3-0-q.txt) |
+| **`wt3`** ($W \cdot T$) | $\ge 10$ | $\ge 10$ | **$\ge 10$** ($\mathbb{Z}[1/2]$) | **$R_{\mathbb{F}_3}(\mathrm{wt}_3) \ge 10 \implies R_{\mathbb{Z}[1/2]}(\mathrm{wt}_3) \ge 10$** *(unconditional `peel_cost=2`)* | [`wt3_pp_f3_r7_m0`](certificates/2026-12-28/wt3_pp_f3_r7_m0/strict_closure.json) (`6ae2ae2e9bd8029f` / `2b3554e2a8fd4176`) |
 
-### Formal Soundness Audit (Lean `4.36.0`) & Pure-Rust Verification
+### Formal Soundness Audit (Lean `4.36.0`) & Isolated Strict Replay
 
 - **Lean `4.36.0` Formalization (`formal/`)**: **`138` audited theorems, `0` `sorry`**, zero external dependencies (Core Lean only), axioms strictly within `{propext, Classical.choice, Quot.sound}` (verified via [`formal/Audit.lean`](formal/Audit.lean)). Formally proves homomorphism monotonicity, rational/dyadic lifting, `assume_minimal` soundness, corner peeling, Koszul $\mathcal{K}_1$ bounds, SAT CNF & cube-splitting soundness, Sylvester contraction encodings (`f2-v2/v3/v4`, `f3-v1/v2`), and root-level stabilizer $H$ canonicalization (`stab-h-v2`).
-- **Pure-Rust Replay (Zero Python)**:
+- **Isolated Strict Replay (Rust + pinned external `zstd` & `lrat-check-frontier`, zero Python)**:
   ```bash
   RUSTFLAGS="-C target-cpu=native" cargo build --release --locked \
     --manifest-path crates/frontier-orch/Cargo.toml --bin frontier-orch
+  # Example: replay ss3_f2_r14_m1 with full in-process m0 -> m1 predecessor chain,
+  # explicit stabilizer policy per link, and pinned lrat-check-frontier + zstd SHA-256:
   ./crates/frontier-orch/target/release/frontier-orch --repo-root . verify-closure \
-    --run-dir <ARCHIVE>/<TARGET>/run --target <TARGET> --lrat-dir <ARCHIVE>/<TARGET>/lrat \
-    --tmp-dir work/verify_<TARGET> --out work/verify_<TARGET>/strict_closure.json \
-    --workers 16 --pin-mode off --timeout-sec 300 --assume-minimal 1
+    --run-dir "<ARCHIVE_DIR>/2026-12-28__ss3_f2_r14_m1__certified/run" \
+    --target ss3_f2_r14_m1 \
+    --lrat-dir "<ARCHIVE_DIR>/2026-12-28__ss3_f2_r14_m1__certified/lrat" \
+    --tmp-dir "work/verify_ss3_f2_r14_m1_tmp" \
+    --out "work/verify_ss3_f2_r14_m1_fresh.json" \
+    --workers 16 --pin-mode off --timeout-sec 300 \
+    --assume-minimal 1 --stabilizer-c0 1 --require-established \
+    --expected-checker-sha256 48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3 \
+    --expected-zstd-sha256 bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c \
+    --predecessor "ss3_f2_r12_m0::<ARCHIVE_DIR>/2026-12-28__ss3_f2_r12_m0__certified/run::<ARCHIVE_DIR>/2026-12-28__ss3_f2_r12_m0__certified/lrat::stab=0" \
+    --predecessor "ss3_f2_r13_m1::<ARCHIVE_DIR>/2026-12-28__ss3_f2_r13_m1__certified/run::<ARCHIVE_DIR>/2026-12-28__ss3_f2_r13_m1__certified/lrat::stab=1"
   ```
   See [`certificates/2026-12-28/README.md`](certificates/2026-12-28/README.md) for all 13 manifests, checksums, and external cold-archive (NAS/Zenodo) verification instructions.
 

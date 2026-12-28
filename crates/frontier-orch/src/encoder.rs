@@ -281,12 +281,20 @@ impl CnfBuilder {
     }
 
     #[inline]
-    pub fn new_var(&mut self) -> i32 {
-        self.n_vars = self
+    pub fn try_new_var(&mut self) -> Result<i32, String> {
+        let next = self
             .n_vars
             .checked_add(1)
-            .expect("CNF variable count overflow");
-        i32::try_from(self.n_vars).expect("CNF variable ID exceeds i32::MAX")
+            .ok_or_else(|| "CNF variable count overflow".to_string())?;
+        let id = i32::try_from(next)
+            .map_err(|_| format!("CNF variable ID {next} exceeds i32::MAX"))?;
+        self.n_vars = next;
+        Ok(id)
+    }
+
+    #[inline]
+    pub fn new_var(&mut self) -> i32 {
+        self.try_new_var().expect("CNF variable ID overflow")
     }
 
     #[inline]
@@ -821,6 +829,45 @@ pub fn encode_f3_rank(
     }
 }
 
+/// Conservative upper-bound preflight check ensuring `build_encoded_branch`
+/// returns a clean `Err` before overflowing `i32::MAX` variable IDs (H6).
+fn check_encoded_var_budget(q: u32, dims: [usize; 3], rank: usize) -> Result<(), String> {
+    let [d0, d1, d2] = dims;
+    let sum_d = d0
+        .checked_add(d1)
+        .and_then(|s| s.checked_add(d2))
+        .ok_or_else(|| "Encoded tensor dimension sum overflow".to_string())?;
+    let prod_ab = d0
+        .checked_mul(d1)
+        .ok_or_else(|| "Encoded tensor d_a * d_b overflow".to_string())?;
+    let prod_abc = prod_ab
+        .checked_mul(d2)
+        .ok_or_else(|| "Encoded tensor d_a * d_b * d_c overflow".to_string())?;
+    let factor_mult = if q == 3 { 2usize } else { 1usize };
+    let factor_vars = sum_d
+        .checked_mul(rank)
+        .and_then(|v| v.checked_mul(factor_mult))
+        .ok_or_else(|| "Encoded factor variable count overflow".to_string())?;
+    let pair_vars = prod_ab
+        .checked_mul(rank)
+        .and_then(|v| v.checked_mul(factor_mult))
+        .ok_or_else(|| "Encoded pair variable count overflow".to_string())?;
+    let triple_vars = prod_abc
+        .checked_mul(rank)
+        .and_then(|v| v.checked_mul(if q == 3 { 4 } else { 2 }))
+        .ok_or_else(|| "Encoded triple variable count overflow".to_string())?;
+    let est = factor_vars
+        .checked_add(pair_vars)
+        .and_then(|v| v.checked_add(triple_vars))
+        .ok_or_else(|| "Encoded CNF variable count overflow".to_string())?;
+    if est > i32::MAX as usize {
+        return Err(format!(
+            "Encoded CNF variable estimate {est} exceeds i32::MAX for dims={dims:?}, rank={rank}, q={q}"
+        ));
+    }
+    Ok(())
+}
+
 pub fn build_encoded_branch(
     ctx: &TargetContext,
     branch_id: usize,
@@ -830,6 +877,12 @@ pub fn build_encoded_branch(
         .branch_specs
         .get(branch_id)
         .ok_or_else(|| format!("branch_id {branch_id} out of range for {}", ctx.target_id))?;
+    let dims_abc = [
+        ctx.tc.dims[ctx.mode_perm[0]],
+        ctx.tc.dims[ctx.mode_perm[1]],
+        ctx.tc.dims[ctx.mode_perm[2]],
+    ];
+    check_encoded_var_budget(ctx.q, dims_abc, ctx.core_rank)?;
     let lex_start = if sp.fixed_a0.is_some() || sp.fixed_b0.is_some() {
         1
     } else {
@@ -974,23 +1027,42 @@ pub fn build_branch_meta(
 pub fn parse_sat_model_text(raw: &str) -> Result<HashMap<i32, bool>, String> {
     let trimmed = raw.trim_start();
     if trimmed.starts_with('{') {
-        let map: HashMap<String, bool> =
-            serde_json::from_str(trimmed).map_err(|e| format!("Invalid JSON model: {e}"))?;
-        let mut out = HashMap::with_capacity(map.len());
-        for (k, v) in map {
-            let var = k
-                .parse::<i32>()
-                .map_err(|e| format!("Invalid var key '{k}': {e}"))?;
-            if var <= 0 {
-                return Err(format!("Invalid non-positive JSON var key '{k}'"));
+        struct UniqueModelVisitor;
+        impl<'de> serde::de::Visitor<'de> for UniqueModelVisitor {
+            type Value = HashMap<i32, bool>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object mapping positive integer variable IDs to booleans without duplicate keys")
             }
-            if let Some(&prev) = out.get(&var) {
-                if prev != v {
-                    return Err(format!("Contradictory JSON model assignment for var {var}"));
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                let mut out = HashMap::new();
+                while let Some((k, v)) = map.next_entry::<String, bool>()? {
+                    let var = k.parse::<i32>().map_err(|e| {
+                        serde::de::Error::custom(format!("Invalid var key '{k}': {e}"))
+                    })?;
+                    if var <= 0 {
+                        return Err(serde::de::Error::custom(format!(
+                            "Invalid non-positive JSON var key '{k}'"
+                        )));
+                    }
+                    if out.insert(var, v).is_some() {
+                        return Err(serde::de::Error::custom(format!(
+                            "Duplicate JSON model key for var {var}"
+                        )));
+                    }
                 }
+                Ok(out)
             }
-            out.insert(var, v);
         }
+        let mut de = serde_json::Deserializer::from_str(trimmed);
+        let out = serde::Deserializer::deserialize_map(&mut de, UniqueModelVisitor)
+            .map_err(|e| format!("Invalid JSON model: {e}"))?;
+        de.end()
+            .map_err(|e| format!("Trailing data after JSON model: {e}"))?;
         return Ok(out);
     }
     let mut model = HashMap::new();
@@ -1322,5 +1394,13 @@ mod tests {
         assert!(parse_sat_model_text("v 1 -1 0\n").is_err());
         assert!(parse_sat_model_text(r#"{"0": true}"#).is_err());
         assert!(parse_sat_model_text(r#"{"-1": true}"#).is_err());
+        // Round-2 H6: duplicate JSON keys (contradictory or identical) must be rejected.
+        assert!(parse_sat_model_text(r#"{"1": true, "1": false}"#).is_err());
+        assert!(parse_sat_model_text(r#"{"1": true, "1": true}"#).is_err());
+        assert!(parse_sat_model_text(r#"{"1": true, "2": false}"#).is_ok());
+        // Round-2 H6: variable ID overflow returns Err cleanly instead of panicking.
+        let mut cnf = CnfBuilder::with_start_vars(i32::MAX as usize);
+        assert!(cnf.try_new_var().is_err());
+        assert!(check_encoded_var_budget(2, [10_000, 10_000, 10_000], 10).is_err());
     }
 }

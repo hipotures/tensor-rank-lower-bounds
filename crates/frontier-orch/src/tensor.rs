@@ -168,9 +168,9 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
         let d_u = struct_dim(a_s, n)?;
         let d_v = struct_dim(b_s, n)?;
         let d_w = if packed_upper {
-            n * (n + 1) / 2
+            struct_dim("s", n)?
         } else {
-            n * n
+            struct_dim("g", n)?
         };
         for i in 0..n {
             for k in 0..n {
@@ -180,7 +180,9 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
                 let c_idx = if packed_upper {
                     sym_pack(i, k, n)
                 } else {
-                    i * n + k
+                    i.checked_mul(n)
+                        .and_then(|v| v.checked_add(k))
+                        .ok_or_else(|| format!("Structured output index overflow for {op}{n}"))?
                 };
                 for j in 0..n {
                     let Some((a_idx, s_a)) = entry_policy(a_s, i, j, n) else {
@@ -189,7 +191,13 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
                     let Some((b_idx, s_b)) = entry_policy(b_s, j, k, n) else {
                         continue;
                     };
-                    *entries.entry((a_idx, b_idx, c_idx)).or_insert(0) += s_a * s_b;
+                    let prod = s_a
+                        .checked_mul(s_b)
+                        .ok_or_else(|| format!("Tensor coefficient overflow for {op}{n}"))?;
+                    let slot = entries.entry((a_idx, b_idx, c_idx)).or_insert(0);
+                    *slot = slot
+                        .checked_add(prod)
+                        .ok_or_else(|| format!("Tensor entry accumulation overflow for {op}{n}"))?;
                 }
             }
         }
@@ -203,7 +211,7 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
     if let Some(s) = t_op_spec(op) {
         let d_u = struct_dim(s, n)?;
         let d_v = d_u;
-        let d_w = n * (n + 1) / 2;
+        let d_w = struct_dim("s", n)?;
         for i in 0..n {
             for k in i..n {
                 let c_idx = sym_pack(i, k, n);
@@ -214,7 +222,13 @@ pub fn build_structured_tensor(op: &str, n: usize) -> Result<IntTensor, String> 
                     let Some((b_idx, s_b)) = entry_policy(s, k, j, n) else {
                         continue;
                     };
-                    *entries.entry((a_idx, b_idx, c_idx)).or_insert(0) += s_a * s_b;
+                    let prod = s_a
+                        .checked_mul(s_b)
+                        .ok_or_else(|| format!("Tensor coefficient overflow for {op}{n}"))?;
+                    let slot = entries.entry((a_idx, b_idx, c_idx)).or_insert(0);
+                    *slot = slot
+                        .checked_add(prod)
+                        .ok_or_else(|| format!("Tensor entry accumulation overflow for {op}{n}"))?;
                 }
             }
         }
@@ -1807,6 +1821,9 @@ pub fn explicit_target_minimality(target_id: &str) -> Option<bool> {
 
 /// Resolve the authoritative `assume_minimal` obligation for `ctx`, treating any explicit
 /// `_m0` / `_m1` suffix as authoritative and `expected` strictly as an assertion.
+///
+/// For suffixless legacy targets (`ctx.explicit_assume_minimal == None`), strict verification
+/// MUST pass an explicit `expected: Some(bool)` — silent defaulting is forbidden (Audit C1).
 /// Returns `(effective_assume_minimal, source_tag)`.
 pub fn resolve_obligation_minimality(
     ctx: &TargetContext,
@@ -1834,7 +1851,10 @@ pub fn resolve_obligation_minimality(
         }
         None => match expected {
             Some(exp) => Ok((exp, "legacy_explicit_bound")),
-            None => Ok((ctx.default_assume_minimal, "legacy_default")),
+            None => Err(format!(
+                "Suffixless legacy target '{}' requires explicit --assume-minimal (0 or 1); silent default is forbidden",
+                ctx.target_id
+            )),
         },
     }
 }

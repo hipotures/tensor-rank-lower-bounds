@@ -440,7 +440,7 @@ enum Commands {
         #[arg(long)]
         limit: Option<usize>,
     },
-    /// Strict pure-Rust proof-obligation & full LRAT tree-closure audit (replaces verify_target_closure.py).
+    /// Strict Rust proof-obligation & LRAT tree-closure audit (spawns pinned external zstd & lrat-check-frontier).
     VerifyClosure {
         /// Campaign run directory containing state.json, verified_<target>.jsonl, and recube_trees_<target>.jsonl
         #[arg(long)]
@@ -460,7 +460,7 @@ enum Commands {
         /// Temporary scratch directory for fresh CNF regeneration and LRAT decompression
         #[arg(long, default_value = "work/verify_closure_tmp")]
         tmp_dir: PathBuf,
-        /// Output JSON strict closure audit report path
+        /// Output JSON strict closure audit report path (must not already exist)
         #[arg(long)]
         out: PathBuf,
         /// Number of parallel checker worker threads
@@ -472,16 +472,25 @@ enum Commands {
         /// Per-leaf checker timeout in seconds
         #[arg(long, default_value_t = 300.0, value_parser = seconds)]
         timeout_sec: f64,
-        /// Optional minimality assertion (0 or 1); must match explicit _m0/_m1 suffix (never overrides it); binds legacy suffixless targets
+        /// Minimality assertion (0 or 1); must match explicit _m0/_m1 suffix (never overrides it); required for suffixless legacy targets
         #[arg(long)]
         assume_minimal: Option<u8>,
-        /// Optional explicit root stabilizer policy assertion (0 or 1)
+        /// Required explicit root stabilizer policy binding (0 or 1); state.json may not self-declare stabilizer_c0
         #[arg(long)]
         stabilizer_c0: Option<u8>,
-        /// Optional lowercase 64-hex SHA-256 pinning the external LRAT checker binary
+        /// Required lowercase 64-hex SHA-256 pinning the external LRAT checker binary
         #[arg(long)]
         expected_checker_sha256: Option<String>,
-        /// Repeatable predecessor chain link `TARGET::RUN_DIR::LRAT_DIR` (ordered from m0 base upward) to independently replay in-process before grounding an m1 lower bound
+        /// Required lowercase 64-hex SHA-256 pinning the external zstd binary
+        #[arg(long)]
+        expected_zstd_sha256: Option<String>,
+        /// Require an established lower bound (default enforced; conflicts with --allow-conditional)
+        #[arg(long, default_value_t = false, conflicts_with = "allow_conditional")]
+        require_established: bool,
+        /// Allow a diagnostic-only conditional m1 tree closure to exit 0 (never claims an established lower bound)
+        #[arg(long, default_value_t = false, conflicts_with = "require_established")]
+        allow_conditional: bool,
+        /// Repeatable predecessor link `TARGET::RUN_DIR::LRAT_DIR::stab=0|1[::am=0|1]` (strictly ordered m0 base -> +1 m1 steps -> target_rank-1)
         #[arg(long = "predecessor")]
         predecessors: Vec<String>,
     },
@@ -860,6 +869,9 @@ fn main() {
             assume_minimal,
             stabilizer_c0,
             expected_checker_sha256,
+            expected_zstd_sha256,
+            require_established: _require_established,
+            allow_conditional,
             predecessors,
         } => {
             let run_dir_p = resolve_path(&repo_root, run_dir);
@@ -882,17 +894,61 @@ fn main() {
                 let mut out_preds = Vec::with_capacity(predecessors.len());
                 for raw in &predecessors {
                     let parts: Vec<&str> = raw.split("::").collect();
-                    if parts.len() != 3 || parts.iter().any(|p| p.trim().is_empty()) {
+                    if parts.len() < 4
+                        || parts.len() > 5
+                        || parts.iter().any(|p| p.trim().is_empty())
+                    {
                         return Err(format!(
-                            "Invalid --predecessor '{raw}' (expected TARGET::RUN_DIR::LRAT_DIR)"
+                            "Invalid --predecessor '{raw}' (expected TARGET::RUN_DIR::LRAT_DIR::stab=0|1[::am=0|1])"
+                        ));
+                    }
+                    let mut exp_stab: Option<bool> = None;
+                    let mut exp_am: Option<bool> = None;
+                    for kv in &parts[3..] {
+                        let kv = kv.trim();
+                        if let Some(val) = kv.strip_prefix("stab=") {
+                            if exp_stab.is_some() {
+                                return Err(format!("Duplicate stab= in --predecessor '{raw}'"));
+                            }
+                            exp_stab = Some(match val {
+                                "0" | "false" => false,
+                                "1" | "true" => true,
+                                _ => {
+                                    return Err(format!(
+                                        "Invalid stab value '{val}' in --predecessor '{raw}' (expected 0 or 1)"
+                                    ));
+                                }
+                            });
+                        } else if let Some(val) = kv.strip_prefix("am=") {
+                            if exp_am.is_some() {
+                                return Err(format!("Duplicate am= in --predecessor '{raw}'"));
+                            }
+                            exp_am = Some(match val {
+                                "0" | "false" => false,
+                                "1" | "true" => true,
+                                _ => {
+                                    return Err(format!(
+                                        "Invalid am value '{val}' in --predecessor '{raw}' (expected 0 or 1)"
+                                    ));
+                                }
+                            });
+                        } else {
+                            return Err(format!(
+                                "Unknown option '{kv}' in --predecessor '{raw}' (expected stab=0|1 and optional am=0|1)"
+                            ));
+                        }
+                    }
+                    if exp_stab.is_none() {
+                        return Err(format!(
+                            "Missing required stab=0|1 in --predecessor '{raw}'"
                         ));
                     }
                     out_preds.push(strict_closure::PredecessorSpec {
                         target_id: parts[0].trim().to_string(),
                         run_dir: resolve_path(&repo_root, PathBuf::from(parts[1].trim())),
                         lrat_dir: resolve_path(&repo_root, PathBuf::from(parts[2].trim())),
-                        expected_assume_minimal: None,
-                        expected_stabilizer_c0: None,
+                        expected_assume_minimal: exp_am,
+                        expected_stabilizer_c0: exp_stab,
                     });
                 }
                 Ok(out_preds)
@@ -916,6 +972,8 @@ fn main() {
                         expected_assume_minimal: exp_am,
                         expected_stabilizer_c0: exp_stab,
                         expected_checker_sha256,
+                        expected_zstd_sha256,
+                        allow_conditional,
                         predecessors: preds,
                     })
                 })
@@ -1518,18 +1576,19 @@ mod tests {
             rec_level: 1,
             cube_lits: Vec::new(),
         });
+        let tiny_ctx = tensor::build_target_context_fresh("tiny_sat_ss2_f2_r6").unwrap();
         targets.insert(
             "tiny_sat_ss2_f2_r6".to_string(),
             TargetState {
                 target_id: "tiny_sat_ss2_f2_r6".to_string(),
                 status: "ACTIVE".to_string(),
-                q: 2,
-                core_rank: 6,
-                peel_cost: 0,
-                implied_full_lb_if_unsat: 7,
-                core_dims: vec![3, 3, 3],
-                mode_perm: vec![0, 1, 2],
-                n_base_branches: 1,
+                q: tiny_ctx.q,
+                core_rank: tiny_ctx.core_rank,
+                peel_cost: tiny_ctx.peel_cost,
+                implied_full_lb_if_unsat: tiny_ctx.implied_full_lb_if_unsat,
+                core_dims: tiny_ctx.tc.dims.to_vec(),
+                mode_perm: tiny_ctx.mode_perm.to_vec(),
+                n_base_branches: tiny_ctx.branch_specs.len(),
                 aut_meta: serde_json::json!({}),
                 imported_from: None,
                 imported_verified_count: 0,

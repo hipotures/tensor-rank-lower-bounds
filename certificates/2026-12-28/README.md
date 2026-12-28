@@ -6,23 +6,23 @@ This directory stores the lightweight cryptographic verification artifacts (`str
 
 ## 1. Fresh Isolated Strict-Closure Manifests (`13/13` Tree Closed; `11/13` Lower Bounds Established)
 
-All 13 archives below passed **fresh isolated `frontier-orch verify-closure`** with in-memory CNF/context/layout regeneration (`f2-contraction-tight-v4` / `f3-contraction-tight-v2` + root-frozen `stab-h-v2` where authorized), authoritative `_m0`/`_m1` suffix enforcement, mandatory raw & compressed SHA-256/byte-size verification, zero `IMP:` imports, exclusive private `0o700` scratch dirs with opaque filenames, confined archive reads, and 100% leaf + split-refutation replay through the pinned external checker `lrat-check-frontier` (`SHA-256: 48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3`):
+All 13 archives below passed **fresh isolated `frontier-orch verify-closure`** with in-memory CNF/context/layout regeneration (`f2-contraction-tight-v4` / `f3-contraction-tight-v2` + explicit root-frozen `stab-h-v2` where authorized), authoritative `_m0`/`_m1` suffix enforcement, mandatory raw & compressed SHA-256/byte-size verification via single-open `O_NOFOLLOW` private snapshots (zero TOCTOU), zero `IMP:` imports, exclusive private `0o700` scratch dirs with opaque filenames, confined archive reads, v2 `manifest_sha256` binding the complete split tree, leaf encodings, stabilizer policy, predecessor chain, and both pinned external binaries (`lrat-check-frontier` SHA-256 `48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3` and `/usr/bin/zstd` SHA-256 `bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c`):
 
 | Target | Field / Mode | Core Dims / Peel | Roots | Verified Leaves | Verdict (`lower_bound_established`) | `manifest_sha256` / `SHA256SUMS.txt` Prefix | Lower Bound & Predecessor Grounding |
 | :--- | :---: | :---: | ---: | ---: | :---: | :--- | :--- |
-| [`ss3_f2_r14_m1`](ss3_f2_r14_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `6×6×9` / `0` | 37/37 | 337/337 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `49e02d9034470bac` / `3ac616a83b678f3f` | **$R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) = R_{\mathbb{Z}} = R_{\mathbb{Z}_T} = 15$** (chain-replayed `ss3_f2_r12_m0` $\to$ `ss3_f2_r13_m1`) |
-| [`ss3_f2_r13_m1`](ss3_f2_r13_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `6×6×9` / `0` | 37/37 | 37/37 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `8f85d72b4c54dbc6` / `d04a1d3c0e2c3b61` | $R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) \ge 14$ (chain-replayed `ss3_f2_r12_m0`) |
-| [`ss3_f2_r12_m0`](ss3_f2_r12_m0/strict_closure.json) | $\mathbb{F}_2$ / **`m0`** | `6×6×9` / `0` | 37/37 | 37/37 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `ffa56a1326e35b7f` / `fcf9c25c287f015e` | $R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) \ge 13$ (unconditional base for `r13_m1` $\to$ `r14_m1`) |
-| [`ss3_f2_r12_m1`](ss3_f2_r12_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `6×6×9` / `0` | 37/37 | 37/37 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `cd52adab3529b73f` / `9fe9b762a4ec8423` | $R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) \ge 13$ (chain-replayed `ss3_f2_r11_m0`) |
-| [`ss3_f2_r11_m0`](ss3_f2_r11_m0/strict_closure.json) | $\mathbb{F}_2$ / **`m0`** | `6×6×9` / `0` | 37/37 | 37/37 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `72160f3abf58a129` / `b92818f19cb215a2` | $R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) \ge 12$ (unconditional) |
-| [`ss3_f2_r11`](ss3_f2_r11/strict_closure.json) | $\mathbb{F}_2$ / legacy `m1` | `6×6×9` / `0` | 37/37 | 37/37 | `CONDITIONAL_TREE_CLOSURE_ONLY` (`false`) | `59c345764c8c297c` / `6fe8ec9c092a9a17` | Conditional tree closure only (ungrounded legacy `m1`; superseded by `ss3_f2_r11_m0`) |
-| [`kg3_f2_r14_m1`](kg3_f2_r14_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `3×9×9` / `0` | 5/5 | 85/85 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `3144e8eb7d24a8e3` / `544683ae354eaa74` | **$R_{\mathbb{F}_2}(\mathrm{kg}_3) = R_{\mathbb{Z}}(\mathrm{kg}_3) = R_{\mathbb{Z}_T}(\mathrm{kg}_3) = 15 > 14 = R_{\mathbb{Z}[1/2]}(\mathrm{kg}_3) = R_{\mathbb{Q}}(\mathrm{kg}_3)$** (chain-replayed `kg3_f2_r13_m0`) |
-| [`kg3_f2_r13_m0`](kg3_f2_r13_m0/strict_closure.json) | $\mathbb{F}_2$ / **`m0`** | `3×9×9` / `0` | 5/5 | 65/65 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `c6dbfb7bd9b05d6f` / `0b82f65c2e9b2749` | $R_{\mathbb{F}_2}(\mathrm{kg}_3) \ge 14$ (unconditional base for `kg3_f2_r14_m1`) |
-| [`kg3_f2_r13_m1`](kg3_f2_r13_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `3×9×9` / `0` | 5/5 | 85/85 | `CONDITIONAL_TREE_CLOSURE_ONLY` (`false`) | `3454dbde25df9c10` / `b8b6073bf8435c43` | Conditional tree closure only (ungrounded `m1`; superseded by `kg3_f2_r13_m0`) |
-| [`kt4_f2_r13_m1`](kt4_f2_r13_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `6×6×9` / `0` | 63/63 | 267/267 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `27b2a8d49061a827` / `f687b7d090ebd424` | **$R_{\mathbb{F}_2}(\mathrm{kt}_4) \ge 14 \implies R_{\mathbb{Z}}(\mathrm{kt}_4) \ge 14$** (depth-0, zero peeling; chain-replayed `kt4_f2_r12_m0`) |
-| [`kt4_f2_r12_m0`](kt4_f2_r12_m0/strict_closure.json) | $\mathbb{F}_2$ / **`m0`** | `6×6×9` / `0` | 63/63 | 63/63 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `fe16d9dbc0243cbd` / `bb9981e67846452e` | $R_{\mathbb{F}_2}(\mathrm{kt}_4) \ge 13$ (unconditional depth-0 base for `kt4_f2_r13_m1`) |
-| [`st3_pp_f3_r7_m0`](st3_pp_f3_r7_m0/strict_closure.json) | $\mathbb{F}_3$ / **`m0`** | `4×4×6` / **`2`** | 11/11 | 156/156 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `4cd1e87b8c265635` / `5cd9b53956d7b153` | $R_{\mathbb{F}_3}(\mathrm{st}_3'') \ge 8 \implies$ **$R_{\mathbb{F}_3}(\mathrm{st}_3) = R_{\mathbb{Z}[1/2]}(\mathrm{st}_3) = 10$** (unconditional) |
-| [`wt3_pp_f3_r7_m0`](wt3_pp_f3_r7_m0/strict_closure.json) | $\mathbb{F}_3$ / **`m0`** | `4×4×6` / **`2`** | 11/11 | 156/156 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `8a79b7bf605e5244` / `14d8ded3584e540c` | $R_{\mathbb{F}_3}(\mathrm{wt}_3'') \ge 8 \implies$ **$R_{\mathbb{F}_3}(\mathrm{wt}_3) \ge 10, R_{\mathbb{Z}[1/2]}(\mathrm{wt}_3) \ge 10$** (unconditional) |
+| [`ss3_f2_r14_m1`](ss3_f2_r14_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `6×6×9` / `0` | 37/37 | 337/337 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `b637a1870df20e35` / `1a94ba7668bf51a5` | **$R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) = R_{\mathbb{Z}} = R_{\mathbb{Z}_T} = 15$** (chain-replayed `ss3_f2_r12_m0` $\to$ `ss3_f2_r13_m1`) |
+| [`ss3_f2_r13_m1`](ss3_f2_r13_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `6×6×9` / `0` | 37/37 | 37/37 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `f0c63dafe9d89980` / `34831879c4ef5795` | $R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) \ge 14$ (chain-replayed `ss3_f2_r12_m0`) |
+| [`ss3_f2_r12_m0`](ss3_f2_r12_m0/strict_closure.json) | $\mathbb{F}_2$ / **`m0`** | `6×6×9` / `0` | 37/37 | 37/37 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `0c759fa0748520be` / `6ca59e053d93fc53` | $R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) \ge 13$ (unconditional base for `r13_m1` $\to$ `r14_m1`) |
+| [`ss3_f2_r12_m1`](ss3_f2_r12_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `6×6×9` / `0` | 37/37 | 37/37 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `ff166b72d38e2df6` / `dcc55ffdc2c9a486` | $R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) \ge 13$ (chain-replayed `ss3_f2_r11_m0`) |
+| [`ss3_f2_r11_m0`](ss3_f2_r11_m0/strict_closure.json) | $\mathbb{F}_2$ / **`m0`** | `6×6×9` / `0` | 37/37 | 37/37 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `6d7884f954bd79fa` / `e49c9bc2bcd922d5` | $R_{\mathbb{F}_2}(\mathrm{ss}_3,\mathrm{sw}_3,\mathrm{ww}_3) \ge 12$ (unconditional) |
+| [`ss3_f2_r11`](ss3_f2_r11/strict_closure.json) | $\mathbb{F}_2$ / legacy `m1` | `6×6×9` / `0` | 37/37 | 37/37 | `CONDITIONAL_TREE_CLOSURE_ONLY` (`false`) | `1eaa702a2982f72d` / `f0cb5b01c90cc259` | Conditional tree closure only (`--allow-conditional`; superseded by `ss3_f2_r11_m0`) |
+| [`kg3_f2_r14_m1`](kg3_f2_r14_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `3×9×9` / `0` | 5/5 | 85/85 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `8d4e0d449ec111d5` / `bcf90eb711806136` | **$R_{\mathbb{F}_2}(\mathrm{kg}_3) = R_{\mathbb{Z}}(\mathrm{kg}_3) = R_{\mathbb{Z}_T}(\mathrm{kg}_3) = 15 > 14 = R_{\mathbb{Z}[1/2]}(\mathrm{kg}_3) = R_{\mathbb{Q}}(\mathrm{kg}_3)$** (chain-replayed `kg3_f2_r13_m0`) |
+| [`kg3_f2_r13_m0`](kg3_f2_r13_m0/strict_closure.json) | $\mathbb{F}_2$ / **`m0`** | `3×9×9` / `0` | 5/5 | 65/65 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `761e3489c455b389` / `87a22472ee22cbfb` | $R_{\mathbb{F}_2}(\mathrm{kg}_3) \ge 14$ (unconditional base for `kg3_f2_r14_m1`) |
+| [`kg3_f2_r13_m1`](kg3_f2_r13_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `3×9×9` / `0` | 5/5 | 85/85 | `CONDITIONAL_TREE_CLOSURE_ONLY` (`false`) | `76182608b38c8c4a` / `fcd8e3f5c566273e` | Conditional tree closure only (`--allow-conditional`; superseded by `kg3_f2_r13_m0`) |
+| [`kt4_f2_r13_m1`](kt4_f2_r13_m1/strict_closure.json) | $\mathbb{F}_2$ / `m1` | `6×6×9` / `0` | 63/63 | 267/267 | `GROUNDED_M1_LOWER_BOUND` (`true`) | `6cf209dd93231d77` / `f6201e167f947d4e` | **$R_{\mathbb{F}_2}(\mathrm{kt}_4) \ge 14 \implies R_{\mathbb{Z}}(\mathrm{kt}_4) \ge 14$** (depth-0, zero peeling; chain-replayed `kt4_f2_r12_m0`) |
+| [`kt4_f2_r12_m0`](kt4_f2_r12_m0/strict_closure.json) | $\mathbb{F}_2$ / **`m0`** | `6×6×9` / `0` | 63/63 | 63/63 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `3b40e2c3cc7509f2` / `619930261193a44e` | $R_{\mathbb{F}_2}(\mathrm{kt}_4) \ge 13$ (unconditional depth-0 base for `kt4_f2_r13_m1`) |
+| [`st3_pp_f3_r7_m0`](st3_pp_f3_r7_m0/strict_closure.json) | $\mathbb{F}_3$ / **`m0`** | `4×4×6` / **`2`** | 11/11 | 156/156 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `de1c2039f9c8795a` / `40276ee01dd90275` | $R_{\mathbb{F}_3}(\mathrm{st}_3'') \ge 8 \implies$ **$R_{\mathbb{F}_3}(\mathrm{st}_3) = R_{\mathbb{Z}[1/2]}(\mathrm{st}_3) = 10$** (unconditional) |
+| [`wt3_pp_f3_r7_m0`](wt3_pp_f3_r7_m0/strict_closure.json) | $\mathbb{F}_3$ / **`m0`** | `4×4×6` / **`2`** | 11/11 | 156/156 | `UNCONDITIONAL_LOWER_BOUND` (`true`) | `6ae2ae2e9bd8029f` / `2b3554e2a8fd4176` | $R_{\mathbb{F}_3}(\mathrm{wt}_3'') \ge 8 \implies$ **$R_{\mathbb{F}_3}(\mathrm{wt}_3) \ge 10, R_{\mathbb{Z}[1/2]}(\mathrm{wt}_3) \ge 10$** (unconditional) |
 
 ## 2. Grounding Dependency Chains (`m0` $\to$ `m1`)
 
@@ -56,32 +56,41 @@ Verified decomposition witnesses (from the ISSAC '26 / `flip-cpd` baseline catal
 ## 4. Trusted Computing Base (TCB) & Independent Replay Command
 
 - **Pure Rust (zero Python):** tensor construction, concise reduction, verified corner peeling, automorphism orbit branching, base CNF encoding, $\mathbb{F}_2$/$\mathbb{F}_3$ symbolic contraction (`v1`–`v4`, `f3-v1`/`v2`), root stabilizer (`stab-h-v2`), SAT witness verification, tree-closure verification, and SHA-256 hashing.
-- **External spawned binaries (explicitly logged in `trusted_external_binaries` inside every `strict_closure.json`):**
-  - `/usr/bin/zstd` — decompression only; decompressed output is verified against mandatory `raw_lrat_sha256` and `raw_lrat_bytes`.
+- **Pinned external spawned binaries (both mandatory via CLI SHA-256 pins and logged in `trusted_external_binaries` inside every `strict_closure.json`):**
   - `work/bin/lrat-check-frontier` — independent LRAT proof checker, pinned via `--expected-checker-sha256 48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3`.
+  - `/usr/bin/zstd` — decompression only (runs solely on a private `0o700` snapshot already verified against `lrat_zst_sha256`; decompressed output is verified against mandatory `raw_lrat_sha256` and `raw_lrat_bytes`), pinned via `--expected-zstd-sha256 bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c`.
 
-After downloading an external `.lrat.zst` archive bundle into `<ARCHIVE_DIR>/<TARGET>/`:
+After extracting external cold-archive bundles into an arbitrary directory `ARCHIVE_DIR` (with layout `$ARCHIVE_DIR/2026-12-28__<TARGET>__certified/{run,lrat}`) from repository root `REPO_ROOT`:
 
 ```bash
-# 1. Verify archive checksums against the Git-tracked manifest
-(cd "<ARCHIVE_DIR>/<TARGET>" && sha256sum -c "$(pwd)/../../certificates/2026-12-28/<TARGET>/SHA256SUMS.txt")
+export REPO_ROOT="/abs/path/to/tensor-rank-lower-bounds"
+export ARCHIVE_DIR="/abs/path/to/external-archives"
+export TARGET="ss3_f2_r14_m1"
 
-# 2. Build pure-Rust verifier (zero Python required)
+# 1. Verify every .lrat.zst archive checksum against the Git-tracked manifest (no CWD assumption)
+(cd "$ARCHIVE_DIR/2026-12-28__${TARGET}__certified" \
+  && grep '  lrat/' "$REPO_ROOT/certificates/2026-12-28/$TARGET/SHA256SUMS.txt" | sha256sum -c -)
+(cd "$REPO_ROOT/certificates/2026-12-28/$TARGET" \
+  && grep '  strict_closure.json$' SHA256SUMS.txt | sha256sum -c -)
+
+# 2. Build the Rust verifier (zero Python required)
 RUSTFLAGS="-C target-cpu=native" cargo build --release --locked \
-  --manifest-path crates/frontier-orch/Cargo.toml --bin frontier-orch
+  --manifest-path "$REPO_ROOT/crates/frontier-orch/Cargo.toml" --bin frontier-orch
 
 # 3. Independently regenerate every leaf CNF in memory and replay 100% of LRAT proofs
-#    (example for ss3_f2_r14_m1 with full in-process predecessor chain replay):
-./crates/frontier-orch/target/release/frontier-orch --repo-root . verify-closure \
-  --run-dir "<ARCHIVE_DIR>/ss3_f2_r14_m1/run" \
+#    (example for ss3_f2_r14_m1 with full in-process predecessor chain, explicit stabilizer
+#    policies on every link, and both pinned external binary SHA-256 digests):
+"$REPO_ROOT/crates/frontier-orch/target/release/frontier-orch" --repo-root "$REPO_ROOT" verify-closure \
+  --run-dir "$ARCHIVE_DIR/2026-12-28__ss3_f2_r14_m1__certified/run" \
   --target "ss3_f2_r14_m1" \
-  --lrat-dir "<ARCHIVE_DIR>/ss3_f2_r14_m1/lrat" \
-  --tmp-dir "/tmp/verify_replay_tmp" \
-  --out "/tmp/verify_replay_ss3_f2_r14_m1_fresh.json" \
+  --lrat-dir "$ARCHIVE_DIR/2026-12-28__ss3_f2_r14_m1__certified/lrat" \
+  --tmp-dir "/var/tmp/verify_replay_tmp" \
+  --out "/var/tmp/verify_replay_ss3_f2_r14_m1_fresh.json" \
   --workers 16 --pin-mode off --timeout-sec 300 \
-  --assume-minimal 1 --stabilizer-c0 1 \
+  --assume-minimal 1 --stabilizer-c0 1 --require-established \
   --expected-checker-sha256 48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3 \
-  --predecessor "ss3_f2_r12_m0::<ARCHIVE_DIR>/ss3_f2_r12_m0/run::<ARCHIVE_DIR>/ss3_f2_r12_m0/lrat" \
-  --predecessor "ss3_f2_r13_m1::<ARCHIVE_DIR>/ss3_f2_r13_m1/run::<ARCHIVE_DIR>/ss3_f2_r13_m1/lrat"
+  --expected-zstd-sha256 bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c \
+  --predecessor "ss3_f2_r12_m0::$ARCHIVE_DIR/2026-12-28__ss3_f2_r12_m0__certified/run::$ARCHIVE_DIR/2026-12-28__ss3_f2_r12_m0__certified/lrat::stab=0" \
+  --predecessor "ss3_f2_r13_m1::$ARCHIVE_DIR/2026-12-28__ss3_f2_r13_m1__certified/run::$ARCHIVE_DIR/2026-12-28__ss3_f2_r13_m1__certified/lrat::stab=1"
 ```
-*(Always supply a fresh, non-existent `--out` path; `--assume-minimal` asserts agreement with explicit `_m0`/`_m1` suffixes and never overrides them.)*
+*(Always supply a fresh, non-existent `--out` path and a scratch `--tmp-dir` with at least ~30 GiB free for 16-worker parallel decompression on large archives. `--assume-minimal` asserts agreement with explicit `_m0`/`_m1` suffixes and is required for suffixless legacy targets; `--stabilizer-c0` and both binary SHA-256 pins are mandatory; `--require-established` is enforced by default and ungrounded `m1` audits exit non-zero unless `--allow-conditional` is passed.)*

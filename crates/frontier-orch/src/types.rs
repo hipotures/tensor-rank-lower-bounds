@@ -88,14 +88,18 @@ pub fn atomic_write_json<T: Serialize>(
     Ok(())
 }
 
-/// Atomically write JSON to a fresh, non-existent path (`create_new` + `hard_link`),
-/// failing if `path` already exists so stale reports can never survive early errors.
+/// Atomically write JSON to a fresh, non-existent path inside a private `0o700`
+/// sibling scratch directory (`O_CREAT | O_EXCL | O_NOFOLLOW` + `hard_link`),
+/// failing if `path` already exists (even as a dangling symlink) so stale reports
+/// or directory-entry swaps can never survive errors.
 pub fn atomic_write_fresh_json<T: Serialize>(
     path: &Path,
     data: &T,
     compact: bool,
 ) -> std::io::Result<()> {
-    if path.exists() {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    if fs::symlink_metadata(path).is_ok() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
             format!(
@@ -113,26 +117,36 @@ pub fn atomic_write_fresh_json<T: Serialize>(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let tmp = parent.join(format!(
-        ".fresh-{}-{:016x}.tmp",
+    let tmp_dir = parent.join(format!(
+        ".fresh-dir-{}-{:016x}",
         std::process::id(),
         rand::random::<u64>()
     ));
+    fs::DirBuilder::new().mode(0o700).create(&tmp_dir)?;
+    struct DirGuard(std::path::PathBuf);
+    impl Drop for DirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _guard = DirGuard(tmp_dir.clone());
+    let tmp = tmp_dir.join("report.json");
     let bytes = if compact {
         serde_json::to_vec(data)
     } else {
         serde_json::to_vec_pretty(data)
     }
     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
-    let write_res = (|| -> std::io::Result<()> {
-        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(&bytes)?;
-        f.sync_all()?;
-        fs::hard_link(&tmp, path)?;
-        Ok(())
-    })();
-    let _ = fs::remove_file(&tmp);
-    write_res?;
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&tmp)?;
+    f.write_all(&bytes)?;
+    f.sync_all()?;
+    drop(f);
+    fs::hard_link(&tmp, path)?;
+    drop(_guard);
     if let Ok(dir) = fs::File::open(parent) {
         let _ = dir.sync_all();
     }

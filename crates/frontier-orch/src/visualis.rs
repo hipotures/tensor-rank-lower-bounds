@@ -374,7 +374,7 @@ fn definition(id: &str, target: &str, meta: RunMeta) -> Value {
         "experiment_id": id,
         "version": 1,
         "title": format!("Frontier · {target}"),
-        "description": "Structural weight is advisory. Only the target verdict establishes completion. Busy counts in-flight exploit jobs. Free and scratch show available proof and temporary space.",
+        "description": "Advisory campaign progress (unverified until independent verify-closure passes). Structural weight is advisory. Busy counts in-flight exploit jobs. Free and scratch show available proof and temporary space.",
         "datasets": [
             {"id":"progress","mode":"append","dimensions":dims},
             {"id":"checkpoint","mode":"snapshot","dimensions":[
@@ -385,7 +385,7 @@ fn definition(id: &str, target: &str, meta: RunMeta) -> Value {
             ]}
         ],
         "widgets": widgets,
-        "layout": [{"title":"Certified frontier","panels":[
+        "layout": [{"title":"Unverified frontier progress","panels":[
             {"title":"Outcome","columns":4,"widgets":["closed","roots","verified","cpu"]},
             {"title":"Status","columns":1,"widgets":["state"]},
             {"title":"Progress","columns":2,"widgets":["closure","rate","queue","branching"]},
@@ -467,7 +467,7 @@ impl Stream {
     }
 
     fn emit(&mut self, p: &Value, target: &str, t: &Value) -> io::Result<()> {
-        let c = &t["certified_closure"];
+        let c = t.get("advisory_closure").unwrap_or(&t["certified_closure"]);
         let ctrl = &p["adaptive_controller"]["targets"][target];
         let cpu = t["cpu_sec"].as_f64().map(|s| s / 3600.);
         let now = cpu
@@ -988,11 +988,11 @@ mod tests {
         let mut p = json!({"ts":"2026-01-01T10:00:00Z","state":"RUNNING","controller_mode":"active",
             "active_solve_tokens":13,"active_verify_tokens":3,"max_cpu_slots":16,"free_disk_gb":70,"free_tmp_gb":18,"lrat_archive_gb":9});
         let mut t = json!({"status":"ACTIVE","total_verified":10,"pending":24,"in_flight":13,"cpu_sec":3600,
-            "certified_closure":{"available":true,"closed_roots":0,"roots":5,"closed_weight":4.9999}});
+            "advisory_closure":{"available":true,"closed_roots":0,"roots":5,"closed_weight":4.9999}});
         s.emit(&p, "demo", &t).unwrap();
         p["ts"] = json!("2026-01-01T10:00:30Z");
         t["cpu_sec"] = json!(4050);
-        t["certified_closure"]["closed_weight"] = json!(4.99991);
+        t["advisory_closure"]["closed_weight"] = json!(4.99991);
         s.emit(&p, "demo", &t).unwrap();
         let mut resumed = Stream::open(&run, &root, "demo", RunMeta::default()).unwrap();
         assert_eq!(s.dir, resumed.dir);
@@ -1166,7 +1166,7 @@ mod tests {
             "pending": 24,
             "in_flight": 13,
             "cpu_sec": 3600.0,
-            "certified_closure": {
+            "advisory_closure": {
                 "available": true,
                 "closed_roots": 0,
                 "roots": 5,

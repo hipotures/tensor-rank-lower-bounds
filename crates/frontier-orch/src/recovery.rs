@@ -9,12 +9,13 @@
 //!   `0..n_base_branches` and durable split/verified journals, validating ALL semantic
 //!   fields (`target_id`, `branch_id`, `assume_minimal`, `is_refutation`, `cube_lits`,
 //!   `refute_cubes`, `rec_level`) of every checkpoint spec.
-use crate::tensor::{build_target_context_fresh, explicit_target_minimality};
+use crate::encoder::verify_decomposition;
+use crate::tensor::{build_target_context_fresh, explicit_target_minimality, Mat, TargetContext};
 use crate::types::{LeafSpec, RecubeTreeEdge, TargetState, VerifiedRecord};
 use serde::de::DeserializeOwned;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Case-insensitive trimmed check for forbidden tag-only `IMP:` import prefixes.
 pub fn is_imp_tag(tag: &str) -> bool {
@@ -424,10 +425,135 @@ fn spec_semantically_matches(actual: &LeafSpec, expected: &LeafSpec) -> bool {
         && actual.refute_cubes == expected.refute_cubes
 }
 
+/// Validate a checkpoint `TargetState` against the requested map key `requested_tid` and,
+/// whenever `requested_tid` is a registered/parseable target, against its freshly reconstructed
+/// `TargetContext` (Audit C3: prevents truncating `n_base_branches` or swapping `target_id`).
+fn validate_checkpoint_identity_and_geometry(
+    requested_tid: &str,
+    tm: &TargetState,
+) -> Result<Option<TargetContext>, String> {
+    if tm.target_id != requested_tid {
+        return Err(format!(
+            "Checkpoint embedded target_id '{}' != requested target '{}'",
+            tm.target_id, requested_tid
+        ));
+    }
+    match build_target_context_fresh(requested_tid) {
+        Ok(ctx) => {
+            if tm.n_base_branches != ctx.branch_specs.len() {
+                return Err(format!(
+                    "Checkpoint root count mismatch for '{}': state.json has n_base_branches={}, fresh context requires {}",
+                    requested_tid,
+                    tm.n_base_branches,
+                    ctx.branch_specs.len()
+                ));
+            }
+            if tm.q != ctx.q
+                || tm.core_rank != ctx.core_rank
+                || tm.peel_cost != ctx.peel_cost
+                || tm.implied_full_lb_if_unsat != ctx.implied_full_lb_if_unsat
+                || tm.core_dims.as_slice() != ctx.tc.dims.as_slice()
+                || tm.mode_perm.as_slice() != ctx.mode_perm.as_slice()
+            {
+                return Err(format!(
+                    "Checkpoint geometry mismatch for '{}': state.json differs from freshly reconstructed TargetContext",
+                    requested_tid
+                ));
+            }
+            Ok(Some(ctx))
+        }
+        Err(_) => {
+            if tm.n_base_branches == 0 {
+                return Err(format!(
+                    "Checkpoint target '{}' has zero canonical roots",
+                    requested_tid
+                ));
+            }
+            Ok(None)
+        }
+    }
+}
+
+/// Validate terminal `SAT` checkpoint evidence instead of blindly trusting `status == "SAT"`.
+/// Requires a non-empty `witness_file` and, when a fresh context and witness file are available,
+/// verifies the decoded core decomposition directly against `ctx.tc` mod `ctx.q`.
+pub fn validate_sat_checkpoint_evidence(
+    repo_root: Option<&Path>,
+    requested_tid: &str,
+    tm: &TargetState,
+    fresh_ctx: Option<&TargetContext>,
+) -> Result<(), String> {
+    let wf = tm
+        .witness_file
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "Untrusted terminal status SAT for '{requested_tid}': missing witness_file"
+            )
+        })?;
+    let wpath = if Path::new(wf).is_absolute() {
+        PathBuf::from(wf)
+    } else if let Some(root) = repo_root {
+        root.join(wf)
+    } else {
+        PathBuf::from(wf)
+    };
+    if let Some(ctx) = fresh_ctx {
+        if !wpath.is_file() {
+            return Err(format!(
+                "Untrusted terminal status SAT for '{requested_tid}': witness file '{}' does not exist",
+                wpath.display()
+            ));
+        }
+        let raw = fs::read_to_string(&wpath)
+            .map_err(|e| format!("Failed reading SAT witness {}: {e}", wpath.display()))?;
+        let val: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|e| format!("Invalid SAT witness JSON {}: {e}", wpath.display()))?;
+        if val.get("target_id").and_then(|v| v.as_str()) != Some(requested_tid) {
+            return Err(format!(
+                "SAT witness {} target_id mismatch for '{requested_tid}'",
+                wpath.display()
+            ));
+        }
+        if val.get("verified_on_core").and_then(|v| v.as_bool()) != Some(true) {
+            return Err(format!(
+                "SAT witness {} missing verified_on_core=true",
+                wpath.display()
+            ));
+        }
+        let factors_c: [Mat; 3] = serde_json::from_value(
+            val.get("factors_c")
+                .cloned()
+                .ok_or_else(|| format!("SAT witness {} missing factors_c", wpath.display()))?,
+        )
+        .map_err(|e| format!("Invalid factors_c in SAT witness {}: {e}", wpath.display()))?;
+        if !verify_decomposition(&ctx.tc, &factors_c, ctx.q) {
+            return Err(format!(
+                "SAT witness {} failed tensor verification on core for '{requested_tid}'",
+                wpath.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// An empty work queue or imported history is NEVER sufficient evidence of closure.
-/// Walk strictly from every canonical base branch `0..n_base_branches` and require exact
-/// proof roles, consistent levels, and zero remaining open nodes or detached records.
+/// Walk strictly from every canonical base branch `0..n_base_branches` (validated against the
+/// fresh `TargetContext`) and require exact proof roles, consistent levels, and zero remaining
+/// open nodes or detached records.
+#[cfg(test)]
 pub fn check_complete(dir: &Path, tm: &TargetState) -> Result<(), String> {
+    check_complete_for_target(dir, &tm.target_id, tm)
+}
+
+pub fn check_complete_for_target(
+    dir: &Path,
+    requested_tid: &str,
+    tm: &TargetState,
+) -> Result<(), String> {
+    let _fresh_ctx = validate_checkpoint_identity_and_geometry(requested_tid, tm)?;
     if tm.imported_from.is_some() || tm.imported_verified_count > 0 {
         return Err(format!(
             "Imported history (imported_from={:?}, imported_verified_count={}) cannot close target '{}'; independent strict verify-closure is required",
@@ -480,15 +606,21 @@ pub fn check_complete(dir: &Path, tm: &TargetState) -> Result<(), String> {
 }
 
 /// Rebuild the pending frontier strictly from canonical roots and durable journals on resume,
-/// verifying all semantic fields (`target_id`, `branch_id`, `assume_minimal`, `is_refutation`,
-/// `cube_lits`, `refute_cubes`, `rec_level`) of every checkpoint spec.
-///
-/// Security fix (Audit C3):
-/// - Rejects untrusted imported history (`imported_from` / `imported_verified_count > 0`)
-///   from discharging canonical roots.
-/// - Never blindly trusts terminal `status == "UNSAT_LRAT"` without reconstructing the tree.
-/// - Rejects any checkpoint spec whose semantic fields disagree with the canonical root/edge tree.
+/// verifying target identity, fresh canonical root count/geometry, terminal SAT/UNSAT_LRAT
+/// evidence, and ALL semantic fields (`target_id`, `branch_id`, `assume_minimal`,
+/// `is_refutation`, `cube_lits`, `refute_cubes`, `rec_level`) of every checkpoint spec.
 pub fn reconcile(dir: &Path, tm: &mut TargetState) -> Result<HashSet<String>, String> {
+    let tid = tm.target_id.clone();
+    reconcile_for_target(dir, None, &tid, tm)
+}
+
+pub fn reconcile_for_target(
+    dir: &Path,
+    repo_root: Option<&Path>,
+    requested_tid: &str,
+    tm: &mut TargetState,
+) -> Result<HashSet<String>, String> {
+    let fresh_ctx = validate_checkpoint_identity_and_geometry(requested_tid, tm)?;
     let tid = tm.target_id.clone();
     if tm.imported_from.is_some() || tm.imported_verified_count > 0 {
         return Err(format!(
@@ -536,7 +668,9 @@ pub fn reconcile(dir: &Path, tm: &mut TargetState) -> Result<HashSet<String>, St
         ));
     }
 
+    // Never bypass validation on terminal SAT status (Audit C3): verify witness evidence!
     if tm.status == "SAT" {
+        validate_sat_checkpoint_evidence(repo_root, requested_tid, tm, fresh_ctx.as_ref())?;
         return Ok(verified_tags_set);
     }
 
@@ -867,5 +1001,84 @@ mod tests {
             err.contains("Checkpoint semantic mismatch"),
             "Expected semantic mismatch error, got: {err}"
         );
+    }
+
+    /// Regression test for Astra v2 Audit C3 counterexample:
+    /// Tamper `ss3_f2_r12_m0` (which canonically has 37 roots) to `n_base_branches = 1`,
+    /// keep only `ss3_f2_r12_m0_b000` in `verified_tags` and journal, and mark terminal
+    /// `status = "UNSAT_LRAT"`. Both `reconcile` and `check_complete` MUST reject it!
+    /// Also verifies mismatched target map key and forged `SAT` status without witness fail.
+    #[test]
+    fn c3_astra_ss3_r12_m0_truncated_root_count_and_forged_sat_rejected() {
+        let scratch = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
+        let dir = &scratch.0;
+        let tid = "ss3_f2_r12_m0";
+        let tag = "ss3_f2_r12_m0_b000";
+        append_jsonl(
+            &dir.join(format!("verified_{tid}.jsonl")),
+            &json!({
+                "branch_tag": tag,
+                "branch_id": 0,
+                "rec_level": 0,
+                "assume_minimal": false,
+                "is_refutation": false,
+                "lrat_verified": true,
+                "raw_lrat_sha256": "a".repeat(64),
+                "lrat_zst_sha256": "b".repeat(64),
+                "raw_lrat_bytes": 64,
+                "lrat_zst_bytes": 32
+            }),
+        )
+        .unwrap();
+
+        let mut truncated: TargetState = serde_json::from_value(json!({
+            "target_id": tid,
+            "n_base_branches": 1, // Tampered! Fresh ss3_f2_r12_m0 requires 37 canonical roots.
+            "status": "UNSAT_LRAT",
+            "q": 2,
+            "core_rank": 12,
+            "peel_cost": 0,
+            "implied_full_lb_if_unsat": 13,
+            "core_dims": [6, 6, 9],
+            "mode_perm": [0, 1, 2],
+            "aut_meta": {},
+            "verified_tags": [tag],
+            "pending_specs": [],
+            "hard_timeout_specs": []
+        }))
+        .unwrap();
+
+        let err_rec = reconcile(dir, &mut truncated)
+            .expect_err("reconcile MUST reject ss3_f2_r12_m0 truncated to n_base_branches=1");
+        assert!(err_rec.contains("root count mismatch"), "Unexpected err: {err_rec}");
+        let err_chk = check_complete(dir, &truncated)
+            .expect_err("check_complete MUST reject ss3_f2_r12_m0 truncated to n_base_branches=1");
+        assert!(err_chk.contains("root count mismatch"), "Unexpected err: {err_chk}");
+
+        // Mismatched requested target key vs embedded target_id MUST fail!
+        let err_key = reconcile_for_target(dir, None, "ss3_f2_r11_m0", &mut truncated)
+            .expect_err("reconcile_for_target MUST reject key/target_id mismatch");
+        assert!(err_key.contains("target_id"), "Unexpected err: {err_key}");
+
+        // Forged terminal SAT status without valid witness MUST fail!
+        let mut forged_sat: TargetState = serde_json::from_value(json!({
+            "target_id": "rect1x1x1_f2_r1_m0",
+            "n_base_branches": 1,
+            "status": "SAT",
+            "q": 2,
+            "core_rank": 1,
+            "peel_cost": 0,
+            "implied_full_lb_if_unsat": 2,
+            "core_dims": [1, 1, 1],
+            "mode_perm": [0, 1, 2],
+            "aut_meta": {},
+            "verified_tags": [],
+            "pending_specs": [],
+            "hard_timeout_specs": []
+        }))
+        .unwrap();
+        let err_sat = reconcile(dir, &mut forged_sat)
+            .expect_err("reconcile MUST reject terminal SAT checkpoint without valid witness");
+        assert!(err_sat.contains("missing witness_file"), "Unexpected err: {err_sat}");
     }
 }

@@ -201,9 +201,12 @@ impl Bcp0Engine {
                 if v == 0 || v > n_vars {
                     return Err(format!("Invalid DIMACS literal {lit} outside 1..={n_vars}"));
                 }
+                if tautology {
+                    continue;
+                }
                 if dedup.contains(&-lit) {
                     tautology = true;
-                    break;
+                    continue;
                 }
                 if !dedup.contains(&lit) {
                     dedup.push(lit);
@@ -535,14 +538,15 @@ impl Bcp0Engine {
     }
 
     /// Fast in-place Level-0 unit propagation starting from an existing `(assign, rem_len)` state.
-    /// Returns `(conflict, base_propagated, total_propagated)` including `init_lits`.
+    /// Returns `Ok((conflict, base_propagated, total_propagated))` including `init_lits`, or `Err`
+    /// if any assumption literal is zero, `i32::MIN`, or outside `1..=n_vars` (H6).
     fn propagate_inplace(
         &self,
         assign: &mut [u8],
         rem_len: &mut [u16],
         init_lits: &[i32],
         queue: &mut Vec<i32>,
-    ) -> (bool, usize, usize) {
+    ) -> Result<(bool, usize, usize), String> {
         queue.clear();
         let mut q_head = 0usize;
         let mut conflict = false;
@@ -550,9 +554,15 @@ impl Bcp0Engine {
         let mut total_prop_count = 0usize;
 
         for &lit in init_lits {
+            if lit == 0 || lit == i32::MIN {
+                return Err(format!("Invalid BCP assumption literal {lit}"));
+            }
             let v = lit.unsigned_abs() as usize;
             if v == 0 || v > self.n_vars {
-                continue;
+                return Err(format!(
+                    "Invalid BCP assumption literal {lit} outside 1..={}",
+                    self.n_vars
+                ));
             }
             let val = if lit > 0 { 1u8 } else { 2u8 };
             let cur = assign[v];
@@ -629,7 +639,7 @@ impl Bcp0Engine {
             }
         }
 
-        (conflict, base_prop_count, total_prop_count)
+        Ok((conflict, base_prop_count, total_prop_count))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -656,11 +666,15 @@ impl Bcp0Engine {
 
             tmp_assign.copy_from_slice(assign);
             tmp_rem_len.copy_from_slice(rem_len);
-            let (cp, pp, _) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue);
+            let (cp, pp, _) = self
+                .propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue)
+                .expect("validated factor variable literal");
 
             tmp_assign.copy_from_slice(assign);
             tmp_rem_len.copy_from_slice(rem_len);
-            let (cn, pn, _) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue);
+            let (cn, pn, _) = self
+                .propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue)
+                .expect("validated factor variable literal");
 
             let nontrivial = cp || cn || pp > 1 || pn > 1;
             let sc = ((pp + 1) as f64) * ((pn + 1) as f64)
@@ -728,12 +742,9 @@ impl Bcp0Engine {
             } else {
                 let mut child_assign = assign.to_vec();
                 let mut child_rem_len = rem_len.to_vec();
-                let (cc, _, _) = self.propagate_inplace(
-                    &mut child_assign,
-                    &mut child_rem_len,
-                    &[branch_lit],
-                    queue,
-                );
+                let (cc, _, _) = self
+                    .propagate_inplace(&mut child_assign, &mut child_rem_len, &[branch_lit], queue)
+                    .expect("validated factor branch literal");
                 if cc {
                     if out_cubes.len() < 16 {
                         out_cubes.push(cur_path.clone());
@@ -764,14 +775,24 @@ impl Bcp0Engine {
     /// Returns `None` if `base_conflict`, `parent_lits` already derives a BCP-0 conflict,
     /// fewer than `depth.max(2)` unassigned primary factor variables remain, no non-trivial
     /// propagation occurs, or fewer than 2 cubes are produced—signaling clean fallback to `march_cu`.
-    pub fn factor_lookahead_cubes(
+    /// Checked entry point for native CSR BCP lookahead cuber. Returns `Err` if any assumption
+    /// in `parent_lits` is illegal (`0`, `i32::MIN`, or outside `1..=n_vars`).
+    pub fn try_factor_lookahead_cubes(
         &self,
         parent_lits: &[i32],
         factor_vars: &[usize],
         depth: usize,
-    ) -> Option<Vec<Vec<i32>>> {
+    ) -> Result<Option<Vec<Vec<i32>>>, String> {
+        for &lit in parent_lits {
+            if lit == 0 || lit == i32::MIN || lit.unsigned_abs() as usize > self.n_vars {
+                return Err(format!(
+                    "Invalid lookahead assumption literal {lit} outside 1..={}",
+                    self.n_vars
+                ));
+            }
+        }
         if self.base_conflict || factor_vars.is_empty() {
-            return None;
+            return Ok(None);
         }
         let eff_depth = depth.clamp(1, 4);
         let mut assign = self.base_assign.clone();
@@ -779,9 +800,9 @@ impl Bcp0Engine {
         let mut queue: Vec<i32> = Vec::with_capacity(128);
 
         let (conf0, _, _) =
-            self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue);
+            self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue)?;
         if conf0 {
-            return None;
+            return Ok(None);
         }
 
         let unassigned_factors = factor_vars
@@ -789,7 +810,7 @@ impl Bcp0Engine {
             .filter(|&&v| v > 0 && v <= self.base_n_vars && assign[v] == 0)
             .count();
         if unassigned_factors < eff_depth.max(2) {
-            return None;
+            return Ok(None);
         }
 
         let mut tmp_assign = vec![0u8; self.n_vars + 1];
@@ -812,10 +833,22 @@ impl Bcp0Engine {
         );
 
         if any_nontrivial && out_cubes.len() >= 2 {
-            Some(out_cubes)
+            Ok(Some(out_cubes))
         } else {
-            None
+            Ok(None)
         }
+    }
+
+    #[cfg(test)]
+    pub fn factor_lookahead_cubes(
+        &self,
+        parent_lits: &[i32],
+        factor_vars: &[usize],
+        depth: usize,
+    ) -> Option<Vec<Vec<i32>>> {
+        self.try_factor_lookahead_cubes(parent_lits, factor_vars, depth)
+            .ok()
+            .flatten()
     }
 
     /// v1 lookahead score of a variable from its two 1-ply probes (failed literals dominate).
@@ -845,10 +878,14 @@ impl Bcp0Engine {
             let vi = v as i32;
             tmp_assign.copy_from_slice(assign);
             tmp_rem_len.copy_from_slice(rem_len);
-            let (cp, pp, _) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue);
+            let (cp, pp, _) = self
+                .propagate_inplace(tmp_assign, tmp_rem_len, &[vi], queue)
+                .expect("validated candidate factor literal");
             tmp_assign.copy_from_slice(assign);
             tmp_rem_len.copy_from_slice(rem_len);
-            let (cn, pn, _) = self.propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue);
+            let (cn, pn, _) = self
+                .propagate_inplace(tmp_assign, tmp_rem_len, &[-vi], queue)
+                .expect("validated candidate factor literal");
             out.push((v, cp, pp, cn, pn));
         }
         out
@@ -875,25 +912,35 @@ impl Bcp0Engine {
     /// Returns `None` (caller falls back to `march_cu`) on a base or parent BCP-0 conflict,
     /// fewer than `depth.max(2)` unassigned factor variables, no non-trivial propagation,
     /// or fewer than 2 cubes.
-    pub fn factor_lookahead_2ply_cubes(
+    /// Checked entry point for two-ply native CSR lookahead cuber. Returns `Err` if any
+    /// assumption in `parent_lits` is illegal (`0`, `i32::MIN`, or outside `1..=n_vars`).
+    pub fn try_factor_lookahead_2ply_cubes(
         &self,
         parent_lits: &[i32],
         factor_vars: &[usize],
         depth: usize,
-    ) -> Option<Vec<Vec<i32>>> {
+    ) -> Result<Option<Vec<Vec<i32>>>, String> {
+        for &lit in parent_lits {
+            if lit == 0 || lit == i32::MIN || lit.unsigned_abs() as usize > self.n_vars {
+                return Err(format!(
+                    "Invalid lookahead assumption literal {lit} outside 1..={}",
+                    self.n_vars
+                ));
+            }
+        }
         if depth == 1 {
-            return self.factor_lookahead_cubes(parent_lits, factor_vars, 1);
+            return self.try_factor_lookahead_cubes(parent_lits, factor_vars, 1);
         }
         if self.base_conflict || factor_vars.is_empty() {
-            return None;
+            return Ok(None);
         }
         let mut assign = self.base_assign.clone();
         let mut rem_len = self.base_lens.clone();
         let mut queue: Vec<i32> = Vec::with_capacity(128);
         let (conf0, _, _) =
-            self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue);
+            self.propagate_inplace(&mut assign, &mut rem_len, parent_lits, &mut queue)?;
         if conf0 {
-            return None;
+            return Ok(None);
         }
         let free: Vec<usize> = factor_vars
             .iter()
@@ -901,7 +948,7 @@ impl Bcp0Engine {
             .filter(|&v| v > 0 && v <= self.base_n_vars && assign[v] == 0)
             .collect();
         if free.len() < depth.clamp(1, 4).max(2) {
-            return None;
+            return Ok(None);
         }
         // A closed (BCP-refuted) leaf counts as reducing every still-unassigned base variable.
         let closed_reduction = assign[1..=self.base_n_vars]
@@ -924,7 +971,7 @@ impl Bcp0Engine {
         if let Some(&(v, ..)) = ranked.iter().find(|r| r.1 && r.3) {
             // Both signs fail: the parent itself is refuted by a failed literal (v1 does the same).
             let vi = v as i32;
-            return Some(vec![vec![-vi], vec![vi]]);
+            return Ok(Some(vec![vec![-vi], vec![vi]]));
         }
         let key1 = |r: &(usize, bool, usize, bool, usize)| {
             (
@@ -963,8 +1010,8 @@ impl Bcp0Engine {
                 }
                 child_assign.copy_from_slice(&assign);
                 child_rem.copy_from_slice(&rem_len);
-                let _ =
-                    self.propagate_inplace(&mut child_assign, &mut child_rem, &[lit], &mut queue);
+                let _ = self
+                    .propagate_inplace(&mut child_assign, &mut child_rem, &[lit], &mut queue)?;
                 let second = self.probe_both_signs(
                     &child_assign,
                     &child_rem,
@@ -1014,9 +1061,21 @@ impl Bcp0Engine {
         }
 
         match best {
-            Some((_, _, cubes, true)) if cubes.len() >= 2 => Some(cubes),
-            _ => None,
+            Some((_, _, cubes, true)) if cubes.len() >= 2 => Ok(Some(cubes)),
+            _ => Ok(None),
         }
+    }
+
+    #[cfg(test)]
+    pub fn factor_lookahead_2ply_cubes(
+        &self,
+        parent_lits: &[i32],
+        factor_vars: &[usize],
+        depth: usize,
+    ) -> Option<Vec<Vec<i32>>> {
+        self.try_factor_lookahead_2ply_cubes(parent_lits, factor_vars, depth)
+            .ok()
+            .flatten()
     }
 }
 
@@ -2116,6 +2175,28 @@ mod cache_tests {
         assert!(eng.try_probe(&[i32::MIN]).is_err());
         assert!(eng.try_probe(&[4]).is_err());
         assert!(eng.try_probe(&[3]).is_ok());
+
+        // Round-2 H6: tautology prefix must NOT skip validating trailing literals in the clause.
+        assert!(
+            Bcp0Engine::try_from_raw_clauses(3, 3, vec![vec![1, -1, 99]]).is_err(),
+            "Out-of-range literal after tautological pair must be rejected"
+        );
+        assert!(
+            Bcp0Engine::try_from_raw_clauses(3, 3, vec![vec![1, -1, 0]]).is_err(),
+            "Zero literal after tautological pair must be rejected"
+        );
+        assert!(
+            Bcp0Engine::try_from_raw_clauses(3, 3, vec![vec![1, -1, i32::MIN]]).is_err(),
+            "i32::MIN literal after tautological pair must be rejected"
+        );
+
+        // Round-2 H6: lookahead cubers must return Err (not silently skip) on illegal assumptions.
+        let eng2 = Bcp0Engine::try_from_raw_clauses(4, 4, vec![vec![1, 2], vec![-1, 3]]).unwrap();
+        assert!(eng2.try_factor_lookahead_cubes(&[0], &[1, 2, 3], 2).is_err());
+        assert!(eng2.try_factor_lookahead_cubes(&[i32::MIN], &[1, 2, 3], 2).is_err());
+        assert!(eng2.try_factor_lookahead_cubes(&[99], &[1, 2, 3], 2).is_err());
+        assert!(eng2.try_factor_lookahead_2ply_cubes(&[0], &[1, 2, 3], 2).is_err());
+        assert!(eng2.try_factor_lookahead_2ply_cubes(&[99], &[1, 2, 3], 2).is_err());
     }
 
     /// Audit §1.5 regression test: base DIMACS body missing canonical trailing newline must be rejected.
