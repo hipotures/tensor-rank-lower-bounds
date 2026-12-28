@@ -207,6 +207,70 @@ impl Scratch {
         fs::DirBuilder::new().mode(0o700).create(&dir)?;
         Ok(Self(dir))
     }
+
+    /// Create a private `0o700` scratch directory directly inside an already-verified parent
+    /// directory descriptor (`mkdirat`) and retain its verified canonical path (Audit H2/H3).
+    pub fn new_in_verified_dir(
+        parent_fd: &std::os::fd::OwnedFd,
+        parent_canon: &Path,
+    ) -> std::io::Result<Self> {
+        use std::ffi::CString;
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+        let name = format!(
+            "{}{}-{:016x}",
+            SPILL_PREFIX,
+            std::process::id(),
+            rand::random::<u64>()
+        );
+        let cname = CString::new(name.as_str()).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "NUL byte in scratch directory name",
+            )
+        })?;
+        let rc = unsafe { libc::mkdirat(parent_fd.as_raw_fd(), cname.as_ptr(), 0o700) };
+        if rc != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let fd = unsafe {
+            libc::openat(
+                parent_fd.as_raw_fd(),
+                cname.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            let err = std::io::Error::last_os_error();
+            unsafe {
+                libc::unlinkat(parent_fd.as_raw_fd(), cname.as_ptr(), libc::AT_REMOVEDIR);
+            }
+            return Err(err);
+        }
+        let dir_fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(dir_fd.as_raw_fd(), &mut st) } != 0 {
+            let err = std::io::Error::last_os_error();
+            drop(dir_fd);
+            unsafe {
+                libc::unlinkat(parent_fd.as_raw_fd(), cname.as_ptr(), libc::AT_REMOVEDIR);
+            }
+            return Err(err);
+        }
+        let euid = unsafe { libc::geteuid() };
+        if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR || st.st_uid != euid {
+            drop(dir_fd);
+            unsafe {
+                libc::unlinkat(parent_fd.as_raw_fd(), cname.as_ptr(), libc::AT_REMOVEDIR);
+            }
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "Created scratch directory failed ownership/type verification",
+            ));
+        }
+        drop(dir_fd);
+        Ok(Self(parent_canon.join(name)))
+    }
 }
 impl Drop for Scratch {
     fn drop(&mut self) {

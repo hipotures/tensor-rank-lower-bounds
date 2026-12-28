@@ -293,11 +293,6 @@ impl CnfBuilder {
     }
 
     #[inline]
-    pub fn new_var(&mut self) -> i32 {
-        self.try_new_var().expect("CNF variable ID overflow")
-    }
-
-    #[inline]
     pub fn add(&mut self, cl: Vec<i32>) {
         self.clauses.push(cl);
     }

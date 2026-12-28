@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::ffi::CString;
+use std::collections::{HashMap, VecDeque};
+use std::ffi::{CString, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn utc_now_iso() -> String {
@@ -250,12 +250,48 @@ pub fn open_dir_chain_nofollow(path: &Path) -> std::io::Result<OwnedFd> {
     Ok(cur)
 }
 
-/// Enforce that `path` and every ancestor directory up to `/` are real directories opened
-/// component-by-component (`openat(..., O_DIRECTORY | O_NOFOLLOW)`), owned by `root` or
-/// current `euid`, and not world-writable or shared-group-writable unless the sticky bit
-/// (`0o1000`) is set (Audit H2/H3). Returns the pinned `OwnedFd` of `path`.
-pub fn verify_protected_dir_chain(path: &Path) -> std::io::Result<OwnedFd> {
-    let canon = fs::canonicalize(path)?;
+const MAX_PROTECTED_SYMLINKS: usize = 40;
+
+#[derive(Debug, Clone)]
+enum PathStep {
+    CurDir,
+    ParentDir,
+    Normal(OsString),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProtectedWalkMode {
+    /// Every component must exist and resolve to a protected directory.
+    #[allow(dead_code)]
+    ExistingDir,
+    /// Existing prefix must be protected directories; missing tail components are created
+    /// directly inside the verified parent descriptor (`mkdirat(..., 0o700)`).
+    CreateDir,
+    /// Existing prefix must be protected directories; stop at the first genuinely missing
+    /// normal component without creating anything (and reject `..` in the missing suffix).
+    ExistingPrefixOnly,
+    /// Every intermediate component resolves to a protected directory and the final component
+    /// resolves to a protected regular file.
+    ExistingRegularFile,
+}
+
+enum ProtectedWalkResult {
+    Dir {
+        fd: OwnedFd,
+        canon: PathBuf,
+    },
+    Prefix {
+        fd: OwnedFd,
+        canon: PathBuf,
+        all_existed: bool,
+    },
+    File {
+        file: fs::File,
+        canon: PathBuf,
+    },
+}
+
+fn open_verified_root() -> std::io::Result<(OwnedFd, PathBuf)> {
     let root_c = CString::new("/").unwrap();
     let root_fd = unsafe {
         libc::open(
@@ -266,155 +302,587 @@ pub fn verify_protected_dir_chain(path: &Path) -> std::io::Result<OwnedFd> {
     if root_fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    let mut cur = unsafe { OwnedFd::from_raw_fd(root_fd) };
-    let mut walked = std::path::PathBuf::from("/");
-
+    let fd = unsafe { OwnedFd::from_raw_fd(root_fd) };
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstat(cur.as_raw_fd(), &mut st) } != 0 {
+    if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
+    if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "/ is not a directory",
+        ));
+    }
     check_protected_stat(&st, "/", true)?;
+    Ok((fd, PathBuf::from("/")))
+}
 
-    for comp in canon.components() {
+fn check_protected_symlink_owner(st: &libc::stat, path_desc: &str) -> std::io::Result<()> {
+    let euid = unsafe { libc::geteuid() };
+    if st.st_uid != 0 && st.st_uid != euid {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "Untrusted symlink owner uid={} on {} (expected root or euid={})",
+                st.st_uid, path_desc, euid
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn readlinkat_os(dir_fd: RawFd, cname: &CString) -> std::io::Result<OsString> {
+    let mut buf = vec![0u8; 256];
+    loop {
+        let n = unsafe {
+            libc::readlinkat(
+                dir_fd,
+                cname.as_ptr(),
+                buf.as_mut_ptr() as *mut libc::c_char,
+                buf.len(),
+            )
+        };
+        if n < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let n = n as usize;
+        if n < buf.len() {
+            buf.truncate(n);
+            return Ok(OsString::from_vec(buf));
+        }
+        let new_len = buf.len().checked_mul(2).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "Symlink target too long")
+        })?;
+        if new_len > 65536 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Symlink target exceeds 64 KiB",
+            ));
+        }
+        buf.resize(new_len, 0);
+    }
+}
+
+fn collect_path_steps(p: &Path) -> std::io::Result<(bool, Vec<PathStep>)> {
+    let mut is_abs = false;
+    let mut steps = Vec::new();
+    for comp in p.components() {
         match comp {
-            Component::RootDir | Component::CurDir => continue,
-            Component::Normal(name) => {
-                walked.push(name);
-                let cname = CString::new(name.as_bytes()).map_err(|_| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "NUL byte in directory path component",
-                    )
-                })?;
+            Component::RootDir => is_abs = true,
+            Component::CurDir => steps.push(PathStep::CurDir),
+            Component::ParentDir => steps.push(PathStep::ParentDir),
+            Component::Normal(s) => steps.push(PathStep::Normal(s.to_os_string())),
+            Component::Prefix(_) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("Unsupported path prefix in {}", p.display()),
+                ));
+            }
+        }
+    }
+    Ok((is_abs, steps))
+}
+
+/// Walk `path` component-by-component from `/` (or verified `current_dir()` if relative) WITHOUT
+/// calling `fs::canonicalize` beforehand. Every ancestor along BOTH the supplied lexical alias
+/// path AND every symlink target path encountered is verified for owner (`root` or `euid`) and
+/// non-writable permissions (allowing sticky `0o1000` or verified sole-member UPG on directories),
+/// and every symlink itself must be owned by `root` or `euid` (Audit H2/H3).
+fn walk_protected_path(path: &Path, mode: ProtectedWalkMode) -> std::io::Result<ProtectedWalkResult> {
+    if path.as_os_str().is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Empty path cannot be verified",
+        ));
+    }
+
+    let (mut cur_fd, mut cur_canon) = open_verified_root()?;
+    let mut queue: VecDeque<PathStep> = VecDeque::new();
+    let (is_abs, path_steps) = collect_path_steps(path)?;
+    if !is_abs {
+        let cwd = std::env::current_dir()?;
+        let (_, cwd_steps) = collect_path_steps(&cwd)?;
+        for s in cwd_steps {
+            queue.push_back(s);
+        }
+    }
+    for s in path_steps {
+        queue.push_back(s);
+    }
+
+    let mut symlink_depth = 0usize;
+    let dotdot_c = CString::new("..").unwrap();
+
+    while let Some(step) = queue.pop_front() {
+        match step {
+            PathStep::CurDir => {
+                if mode == ProtectedWalkMode::ExistingRegularFile && queue.is_empty() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!("{} is a directory, not a regular file", cur_canon.display()),
+                    ));
+                }
+            }
+            PathStep::ParentDir => {
+                if mode == ProtectedWalkMode::ExistingRegularFile && queue.is_empty() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!("{} resolves to a directory, not a regular file", path.display()),
+                    ));
+                }
                 let next_fd = unsafe {
                     libc::openat(
-                        cur.as_raw_fd(),
-                        cname.as_ptr(),
+                        cur_fd.as_raw_fd(),
+                        dotdot_c.as_ptr(),
                         libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
                     )
                 };
                 if next_fd < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
-                cur = unsafe { OwnedFd::from_raw_fd(next_fd) };
-                if unsafe { libc::fstat(cur.as_raw_fd(), &mut st) } != 0 {
+                let next_fd = unsafe { OwnedFd::from_raw_fd(next_fd) };
+                if cur_canon != Path::new("/") {
+                    cur_canon.pop();
+                    if cur_canon.as_os_str().is_empty() {
+                        cur_canon = PathBuf::from("/");
+                    }
+                }
+                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                if unsafe { libc::fstat(next_fd.as_raw_fd(), &mut st) } != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::PermissionDenied,
-                        format!("{} is not a directory", walked.display()),
+                        format!("{} is not a directory", cur_canon.display()),
                     ));
                 }
-                check_protected_stat(&st, &walked.display().to_string(), true)?;
+                check_protected_stat(&st, &cur_canon.display().to_string(), true)?;
+                cur_fd = next_fd;
             }
-            Component::ParentDir | Component::Prefix(_) => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!("Unexpected path component in {}", canon.display()),
-                ));
+            PathStep::Normal(name) => {
+                let cname = CString::new(name.as_bytes()).map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "NUL byte in path component",
+                    )
+                })?;
+                let next_desc_path = cur_canon.join(&name);
+                let is_final_file =
+                    mode == ProtectedWalkMode::ExistingRegularFile && queue.is_empty();
+
+                if is_final_file {
+                    let fd = unsafe {
+                        libc::openat(
+                            cur_fd.as_raw_fd(),
+                            cname.as_ptr(),
+                            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                        )
+                    };
+                    if fd >= 0 {
+                        let file = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+                        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                        if unsafe { libc::fstat(file.as_raw_fd(), &mut st) } != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::PermissionDenied,
+                                format!("{} is not a regular file", next_desc_path.display()),
+                            ));
+                        }
+                        check_protected_stat(&st, &next_desc_path.display().to_string(), false)?;
+                        return Ok(ProtectedWalkResult::File {
+                            file,
+                            canon: next_desc_path,
+                        });
+                    }
+                    let open_err = std::io::Error::last_os_error();
+                    if open_err.raw_os_error() == Some(libc::ELOOP) {
+                        let mut lst: libc::stat = unsafe { std::mem::zeroed() };
+                        if unsafe {
+                            libc::fstatat(
+                                cur_fd.as_raw_fd(),
+                                cname.as_ptr(),
+                                &mut lst,
+                                libc::AT_SYMLINK_NOFOLLOW,
+                            )
+                        } != 0
+                        {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        if (lst.st_mode & libc::S_IFMT) != libc::S_IFLNK {
+                            return Err(open_err);
+                        }
+                        check_protected_symlink_owner(&lst, &next_desc_path.display().to_string())?;
+                        symlink_depth += 1;
+                        if symlink_depth > MAX_PROTECTED_SYMLINKS {
+                            return Err(std::io::Error::from_raw_os_error(libc::ELOOP));
+                        }
+                        let target_os = readlinkat_os(cur_fd.as_raw_fd(), &cname)?;
+                        let target_path = Path::new(&target_os);
+                        let (target_abs, target_steps) = collect_path_steps(target_path)?;
+                        if target_abs {
+                            let (rfd, rcanon) = open_verified_root()?;
+                            cur_fd = rfd;
+                            cur_canon = rcanon;
+                        }
+                        for s in target_steps.into_iter().rev() {
+                            queue.push_front(s);
+                        }
+                        continue;
+                    }
+                    return Err(open_err);
+                }
+
+                // Directory component (intermediate or final directory).
+                let next_fd = unsafe {
+                    libc::openat(
+                        cur_fd.as_raw_fd(),
+                        cname.as_ptr(),
+                        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                    )
+                };
+                if next_fd >= 0 {
+                    let next_fd = unsafe { OwnedFd::from_raw_fd(next_fd) };
+                    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                    if unsafe { libc::fstat(next_fd.as_raw_fd(), &mut st) } != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            format!("{} is not a directory", next_desc_path.display()),
+                        ));
+                    }
+                    check_protected_stat(&st, &next_desc_path.display().to_string(), true)?;
+                    cur_fd = next_fd;
+                    cur_canon = next_desc_path;
+                    continue;
+                }
+
+                let open_err = std::io::Error::last_os_error();
+                let raw = open_err.raw_os_error();
+                if raw == Some(libc::ELOOP) || raw == Some(libc::ENOTDIR) {
+                    let mut lst: libc::stat = unsafe { std::mem::zeroed() };
+                    if unsafe {
+                        libc::fstatat(
+                            cur_fd.as_raw_fd(),
+                            cname.as_ptr(),
+                            &mut lst,
+                            libc::AT_SYMLINK_NOFOLLOW,
+                        )
+                    } == 0
+                        && (lst.st_mode & libc::S_IFMT) == libc::S_IFLNK
+                    {
+                        check_protected_symlink_owner(&lst, &next_desc_path.display().to_string())?;
+                        symlink_depth += 1;
+                        if symlink_depth > MAX_PROTECTED_SYMLINKS {
+                            return Err(std::io::Error::from_raw_os_error(libc::ELOOP));
+                        }
+                        let target_os = readlinkat_os(cur_fd.as_raw_fd(), &cname)?;
+                        let target_path = Path::new(&target_os);
+                        let (target_abs, target_steps) = collect_path_steps(target_path)?;
+                        if target_abs {
+                            let (rfd, rcanon) = open_verified_root()?;
+                            cur_fd = rfd;
+                            cur_canon = rcanon;
+                        }
+                        for s in target_steps.into_iter().rev() {
+                            queue.push_front(s);
+                        }
+                        continue;
+                    }
+                    return Err(open_err);
+                }
+
+                if raw == Some(libc::ENOENT) {
+                    match mode {
+                        ProtectedWalkMode::ExistingDir | ProtectedWalkMode::ExistingRegularFile => {
+                            return Err(open_err);
+                        }
+                        ProtectedWalkMode::ExistingPrefixOnly => {
+                            // Ensure remaining non-existent suffix contains no `..` escapes.
+                            if queue.iter().any(|s| matches!(s, PathStep::ParentDir)) {
+                                return Err(std::io::Error::new(
+                                    std::io::ErrorKind::InvalidInput,
+                                    format!(
+                                        "Parent traversal '..' after missing component in {}",
+                                        path.display()
+                                    ),
+                                ));
+                            }
+                            return Ok(ProtectedWalkResult::Prefix {
+                                fd: cur_fd,
+                                canon: cur_canon,
+                                all_existed: false,
+                            });
+                        }
+                        ProtectedWalkMode::CreateDir => {
+                            let mk_rc = unsafe {
+                                libc::mkdirat(cur_fd.as_raw_fd(), cname.as_ptr(), 0o700)
+                            };
+                            if mk_rc != 0 {
+                                let mk_err = std::io::Error::last_os_error();
+                                if mk_err.raw_os_error() != Some(libc::EEXIST) {
+                                    return Err(mk_err);
+                                }
+                            }
+                            let created_fd = unsafe {
+                                libc::openat(
+                                    cur_fd.as_raw_fd(),
+                                    cname.as_ptr(),
+                                    libc::O_RDONLY
+                                        | libc::O_DIRECTORY
+                                        | libc::O_NOFOLLOW
+                                        | libc::O_CLOEXEC,
+                                )
+                            };
+                            if created_fd < 0 {
+                                return Err(std::io::Error::last_os_error());
+                            }
+                            let created_fd = unsafe { OwnedFd::from_raw_fd(created_fd) };
+                            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                            if unsafe { libc::fstat(created_fd.as_raw_fd(), &mut st) } != 0 {
+                                return Err(std::io::Error::last_os_error());
+                            }
+                            if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
+                                return Err(std::io::Error::new(
+                                    std::io::ErrorKind::PermissionDenied,
+                                    format!("{} is not a directory", next_desc_path.display()),
+                                ));
+                            }
+                            check_protected_stat(&st, &next_desc_path.display().to_string(), true)?;
+                            cur_fd = created_fd;
+                            cur_canon = next_desc_path;
+                            continue;
+                        }
+                    }
+                }
+
+                return Err(open_err);
             }
         }
     }
-    Ok(cur)
+
+    match mode {
+        ProtectedWalkMode::ExistingDir | ProtectedWalkMode::CreateDir => {
+            Ok(ProtectedWalkResult::Dir {
+                fd: cur_fd,
+                canon: cur_canon,
+            })
+        }
+        ProtectedWalkMode::ExistingPrefixOnly => Ok(ProtectedWalkResult::Prefix {
+            fd: cur_fd,
+            canon: cur_canon,
+            all_existed: true,
+        }),
+        ProtectedWalkMode::ExistingRegularFile => Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{} resolves to a directory, not a regular file", cur_canon.display()),
+        )),
+    }
 }
 
-/// Verify that a regular file (e.g. a pinned external tool binary) AND its entire ancestor
-/// directory chain are protected, returning the opened `fs::File` descriptor obtained via
-/// `openat(..., O_NOFOLLOW)` relative to the verified parent directory descriptor (Audit H2/H3).
-pub fn verify_protected_file_and_parents(path: &Path) -> std::io::Result<fs::File> {
-    let canon = fs::canonicalize(path)?;
-    let parent = canon.parent().ok_or_else(|| {
+/// Enforce that `path` and every ancestor directory along BOTH the supplied lexical path AND any
+/// resolved symlink target chain up to `/` are real directories owned by `root` or current `euid`,
+/// and not world-writable or shared-group-writable unless the sticky bit (`0o1000`) is set
+/// (Audit H2/H3). Returns `(pinned_dir_fd, verified_canonical_path)`.
+#[allow(dead_code)]
+pub fn verify_protected_dir_chain(path: &Path) -> std::io::Result<(OwnedFd, PathBuf)> {
+    match walk_protected_path(path, ProtectedWalkMode::ExistingDir)? {
+        ProtectedWalkResult::Dir { fd, canon } => Ok((fd, canon)),
+        _ => unreachable!(),
+    }
+}
+
+/// Verify all existing ancestors of `path` (lexical and symlink targets) and create any missing
+/// tail directory components directly via `mkdirat(..., 0o700)` inside the verified parent FD.
+/// Returns `(pinned_dir_fd, verified_canonical_path)`.
+pub fn ensure_protected_dir_chain(path: &Path) -> std::io::Result<(OwnedFd, PathBuf)> {
+    match walk_protected_path(path, ProtectedWalkMode::CreateDir)? {
+        ProtectedWalkResult::Dir { fd, canon } => Ok((fd, canon)),
+        _ => unreachable!(),
+    }
+}
+
+/// Verify the deepest existing prefix of `path` (along both lexical and symlink target chains)
+/// without creating any directories. Returns `(pinned_dir_fd, verified_canonical_prefix, all_existed)`.
+pub fn verify_protected_existing_prefix(path: &Path) -> std::io::Result<(OwnedFd, PathBuf, bool)> {
+    match walk_protected_path(path, ProtectedWalkMode::ExistingPrefixOnly)? {
+        ProtectedWalkResult::Prefix {
+            fd,
+            canon,
+            all_existed,
+        } => Ok((fd, canon, all_existed)),
+        _ => unreachable!(),
+    }
+}
+
+/// Verify that a regular file (e.g. a pinned external tool binary) AND every ancestor along BOTH
+/// the supplied lexical path AND any resolved symlink target chain are protected, returning
+/// `(opened_file_fd, verified_canonical_path)` obtained via `openat(..., O_NOFOLLOW)` (Audit H2/H3).
+pub fn verify_protected_file_and_parents(path: &Path) -> std::io::Result<(fs::File, PathBuf)> {
+    match walk_protected_path(path, ProtectedWalkMode::ExistingRegularFile)? {
+        ProtectedWalkResult::File { file, canon } => Ok((file, canon)),
+        _ => unreachable!(),
+    }
+}
+
+/// Fallback atomic fresh-file publisher when `O_TMPFILE` is unavailable:
+/// stages the complete synced payload in a private `0o700` staging directory inside the pinned
+/// verified `parent_fd`, atomically links it into `parent_fd` as `c_fname` via `linkat(..., 0)`
+/// (refusing overwrite with `EEXIST`), and always unlinks the staging file and removes the
+/// staging directory so partial/incomplete JSON is never exposed at the destination path.
+pub(crate) fn atomic_write_fresh_fallback(
+    parent_fd: &OwnedFd,
+    c_fname: &CString,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let pid = std::process::id();
+    let mut stage_dir_c: Option<CString> = None;
+    for _ in 0..16 {
+        let name = format!(".fresh-stage-{pid}-{:016x}", rand::random::<u64>());
+        let cname = CString::new(name).unwrap();
+        let rc = unsafe { libc::mkdirat(parent_fd.as_raw_fd(), cname.as_ptr(), 0o700) };
+        if rc == 0 {
+            stage_dir_c = Some(cname);
+            break;
+        }
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::EEXIST) {
+            return Err(err);
+        }
+    }
+    let stage_dir_c = stage_dir_c.ok_or_else(|| {
         std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("Path {} has no parent directory", canon.display()),
+            std::io::ErrorKind::AlreadyExists,
+            "Failed creating unique private staging directory",
         )
     })?;
-    let fname = canon.file_name().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("Path {} has no file name", canon.display()),
-        )
-    })?;
-    let parent_fd = verify_protected_dir_chain(parent)?;
-    let c_fname = CString::new(fname.as_bytes()).map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "NUL byte in file name",
-        )
-    })?;
-    let fd = unsafe {
+
+    struct StageDirGuard<'a> {
+        parent_fd: RawFd,
+        stage_dir_c: &'a CString,
+        stage_dir_fd: Option<OwnedFd>,
+        payload_c: CString,
+        payload_created: bool,
+    }
+    impl Drop for StageDirGuard<'_> {
+        fn drop(&mut self) {
+            if let Some(sfd) = self.stage_dir_fd.take() {
+                if self.payload_created {
+                    unsafe {
+                        libc::unlinkat(sfd.as_raw_fd(), self.payload_c.as_ptr(), 0);
+                    }
+                }
+                drop(sfd);
+            }
+            unsafe {
+                libc::unlinkat(
+                    self.parent_fd,
+                    self.stage_dir_c.as_ptr(),
+                    libc::AT_REMOVEDIR,
+                );
+            }
+        }
+    }
+
+    let payload_c = CString::new("payload.tmp").unwrap();
+    let mut guard = StageDirGuard {
+        parent_fd: parent_fd.as_raw_fd(),
+        stage_dir_c: &stage_dir_c,
+        stage_dir_fd: None,
+        payload_c: payload_c.clone(),
+        payload_created: false,
+    };
+
+    let sfd = unsafe {
         libc::openat(
             parent_fd.as_raw_fd(),
-            c_fname.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            stage_dir_c.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         )
     };
-    if fd < 0 {
+    if sfd < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    let file = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstat(file.as_raw_fd(), &mut st) } != 0 {
+    let sfd = unsafe { OwnedFd::from_raw_fd(sfd) };
+    let stage_raw = sfd.as_raw_fd();
+    guard.stage_dir_fd = Some(sfd);
+
+    let tmp_fd = unsafe {
+        libc::openat(
+            stage_raw,
+            payload_c.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600 as libc::c_uint,
+        )
+    };
+    if tmp_fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            format!("{} is not a regular file", canon.display()),
-        ));
+    guard.payload_created = true;
+    let mut f = fs::File::from(unsafe { OwnedFd::from_raw_fd(tmp_fd) });
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+
+    let link_rc = unsafe {
+        libc::linkat(
+            stage_raw,
+            payload_c.as_ptr(),
+            parent_fd.as_raw_fd(),
+            c_fname.as_ptr(),
+            0,
+        )
+    };
+    if link_rc != 0 {
+        return Err(std::io::Error::last_os_error());
     }
-    check_protected_stat(&st, &canon.display().to_string(), false)?;
-    Ok(file)
+    drop(guard);
+    let _ = unsafe { libc::fsync(parent_fd.as_raw_fd()) };
+    Ok(())
 }
 
 /// Atomically write JSON to a fresh, non-existent path inside a verified protected parent
 /// directory while retaining descriptor identity through publication (Audit H2/H3):
+/// - Verifies every ancestor along both the supplied lexical alias path and any symlink target
+///   chain (`ensure_protected_dir_chain`), returning the verified canonical output path.
 /// - On Linux, creates an unnamed `O_TMPFILE` inode inside the pinned `parent_fd`, writes and
 ///   `sync_all()`s it, then atomically materializes it via `linkat("/proc/self/fd/<fd>", parent_fd,
 ///   fname, AT_SYMLINK_FOLLOW)` (refusing overwrite with `EEXIST`).
-/// - Falls back to opening the final path directly with `O_CREAT | O_EXCL | O_NOFOLLOW` inside
-///   `parent_fd` (unlinking on write error) if the filesystem does not support `O_TMPFILE`.
+/// - Falls back to staging inside a private `0o700` temp directory inside `parent_fd` and
+///   publishing via `linkat(..., 0)` + unlink so partial/incomplete JSON is never exposed.
 pub fn atomic_write_fresh_json<T: Serialize>(
     path: &Path,
     data: &T,
     compact: bool,
-) -> std::io::Result<()> {
+) -> std::io::Result<PathBuf> {
     let fname = path.file_name().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             format!("Output path {} has no file name", path.display()),
         )
     })?;
+    if fname == "." || fname == ".." {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("Invalid output file name in {}", path.display()),
+        ));
+    }
     let c_fname = CString::new(fname.as_bytes()).map_err(|_| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "NUL byte in output file name",
         )
     })?;
-    if fs::symlink_metadata(path).is_ok() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            format!(
-                "Refusing to overwrite existing output file {}; specify a fresh output path",
-                path.display()
-            ),
-        ));
-    }
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    // Verify the deepest existing ancestor is protected BEFORE creating missing subdirectories.
-    let mut existing_anc = parent;
-    while !existing_anc.exists() {
-        existing_anc = existing_anc.parent().unwrap_or_else(|| Path::new("/"));
-    }
-    let _ = verify_protected_dir_chain(existing_anc)?;
-    if !parent.exists() {
-        fs::create_dir_all(parent)?;
-    }
-    let parent_fd = verify_protected_dir_chain(parent)?;
+    let (parent_fd, parent_canon) = ensure_protected_dir_chain(parent)?;
+    let canonical_out = parent_canon.join(fname);
 
     // Reject existing entry (including dangling symlinks) relative to pinned parent_fd.
     let mut existing_st: libc::stat = unsafe { std::mem::zeroed() };
@@ -431,7 +899,7 @@ pub fn atomic_write_fresh_json<T: Serialize>(
             std::io::ErrorKind::AlreadyExists,
             format!(
                 "Refusing to overwrite existing output file {}; specify a fresh output path",
-                path.display()
+                canonical_out.display()
             ),
         ));
     }
@@ -473,7 +941,7 @@ pub fn atomic_write_fresh_json<T: Serialize>(
             }
             drop(f);
             let _ = unsafe { libc::fsync(parent_fd.as_raw_fd()) };
-            return Ok(());
+            return Ok(canonical_out);
         }
         let err = std::io::Error::last_os_error();
         let raw = err.raw_os_error();
@@ -486,29 +954,8 @@ pub fn atomic_write_fresh_json<T: Serialize>(
         }
     }
 
-    // Fallback: open final destination directly via O_CREAT | O_EXCL | O_NOFOLLOW inside parent_fd.
-    let fd = unsafe {
-        libc::openat(
-            parent_fd.as_raw_fd(),
-            c_fname.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            0o600 as libc::c_uint,
-        )
-    };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let mut f = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-    if let Err(e) = f.write_all(&bytes).and_then(|()| f.sync_all()) {
-        drop(f);
-        unsafe {
-            libc::unlinkat(parent_fd.as_raw_fd(), c_fname.as_ptr(), 0);
-        }
-        return Err(e);
-    }
-    drop(f);
-    let _ = unsafe { libc::fsync(parent_fd.as_raw_fd()) };
-    Ok(())
+    atomic_write_fresh_fallback(&parent_fd, &c_fname, &bytes)?;
+    Ok(canonical_out)
 }
 
 pub fn append_jsonl<T: Serialize>(path: &Path, record: &T) -> std::io::Result<()> {

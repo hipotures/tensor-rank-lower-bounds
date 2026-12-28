@@ -50,9 +50,9 @@ use crate::tensor::{
     same_reconstructed_core, TargetContext,
 };
 use crate::types::{
-    atomic_write_fresh_json, open_dir_chain_nofollow, utc_now_iso, verify_protected_dir_chain,
-    verify_protected_file_and_parents, CampaignState, LeafSpec, RecubeTreeEdge, TargetState,
-    VerifiedRecord,
+    atomic_write_fresh_json, ensure_protected_dir_chain, open_dir_chain_nofollow, utc_now_iso,
+    verify_protected_existing_prefix, verify_protected_file_and_parents, CampaignState, LeafSpec,
+    RecubeTreeEdge, TargetState, VerifiedRecord,
 };
 use crossbeam_channel::bounded;
 use serde::{Deserialize, Serialize};
@@ -62,6 +62,7 @@ use std::ffi::CString;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -1083,27 +1084,36 @@ fn compute_manifest_sha256(
     hex
 }
 
+struct VerifiedPinnedBinary {
+    sha256: String,
+    canonical_path: PathBuf,
+    _file: fs::File,
+}
+
 fn require_pinned_binary_sha256(
     role: &str,
     path: &Path,
     expected: Option<&str>,
-) -> Result<String, String> {
-    if !path.is_file() {
-        return Err(format!(
-            "Required external {role} executable not found at {}",
-            path.display()
-        ));
-    }
-    // H2/H3: enforce protected parent directory chain and non-writable binary permissions,
-    // and compute SHA-256 directly on the opened descriptor.
-    let mut bin_file = verify_protected_file_and_parents(path).map_err(|e| {
-        format!(
-            "Unsafe permissions or parent directory chain on external {role} {}: {e}",
-            path.display()
-        )
+) -> Result<VerifiedPinnedBinary, String> {
+    // H2/H3: enforce protected parent directory chain (walking both lexical alias and symlink
+    // target chains without premature canonicalization) and non-writable binary permissions,
+    // compute SHA-256 directly on the opened descriptor, and retain the verified canonical path
+    // and descriptor for execution.
+    let (mut bin_file, canonical_path) = verify_protected_file_and_parents(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            format!(
+                "Required external {role} executable not found at {}: {e}",
+                path.display()
+            )
+        } else {
+            format!(
+                "Unsafe permissions or parent directory chain on external {role} {}: {e}",
+                path.display()
+            )
+        }
     })?;
     let got = sha256_file_fd(&mut bin_file)
-        .map_err(|e| format!("Failed hashing external {role} {}: {e}", path.display()))?;
+        .map_err(|e| format!("Failed hashing external {role} {}: {e}", canonical_path.display()))?;
     if !is_valid_sha256_hex(&got) {
         return Err(format!(
             "Unexpected non-64-hex SHA-256 '{got}' for external {role}"
@@ -1112,7 +1122,7 @@ fn require_pinned_binary_sha256(
     let pinned = expected.ok_or_else(|| {
         format!(
             "Strict closure requires an explicit SHA-256 pin for external {role} (resolved {} has sha256={got})",
-            path.display()
+            canonical_path.display()
         )
     })?;
     let p_norm = pinned.trim().to_ascii_lowercase();
@@ -1124,10 +1134,14 @@ fn require_pinned_binary_sha256(
     if got != p_norm {
         return Err(format!(
             "External {role} SHA-256 mismatch: expected={p_norm} got={got} ({})",
-            path.display()
+            canonical_path.display()
         ));
     }
-    Ok(got)
+    Ok(VerifiedPinnedBinary {
+        sha256: got,
+        canonical_path,
+        _file: bin_file,
+    })
 }
 
 /// Full end-to-end strict Rust closure & LRAT replay verification.
@@ -1142,29 +1156,51 @@ fn require_pinned_binary_sha256(
 /// - By default (`allow_conditional == false`), ungrounded `m1` closures fail (`passed == false`)
 ///   so conditional tree closures cannot silently pass a publication gate with exit code 0 (C1).
 pub fn run_strict_closure_audit(cfg: StrictClosureConfig) -> Result<StrictClosureReport, String> {
-    // H2: refuse to overwrite an existing report file (even a dangling symlink) so stale
-    // `passed:true` files can never survive an early error, and enforce protected output parent.
-    if fs::symlink_metadata(&cfg.out_path).is_ok() {
-        return Err(format!(
-            "Output report path {} already exists; specify a fresh --out path",
+    // H2/H3: verify protected output parent chain (both lexical alias and symlink target paths)
+    // BEFORE checking existence or running replay, and refuse to overwrite any existing entry
+    // (even a dangling symlink) relative to the verified parent descriptor.
+    let out_fname = cfg.out_path.file_name().ok_or_else(|| {
+        format!(
+            "Output report path {} has no file name",
             cfg.out_path.display()
-        ));
-    }
+        )
+    })?;
+    let c_out_fname = CString::new(out_fname.as_bytes()).map_err(|_| {
+        format!(
+            "Output report path {} contains NUL byte",
+            cfg.out_path.display()
+        )
+    })?;
     let out_parent = cfg
         .out_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let mut existing_out_anc = out_parent;
-    while !existing_out_anc.exists() {
-        existing_out_anc = existing_out_anc.parent().unwrap_or_else(|| Path::new("/"));
+    let (out_prefix_fd, _out_prefix_canon, out_parent_existed) =
+        verify_protected_existing_prefix(out_parent).map_err(|e| {
+            format!(
+                "Unsafe output parent directory chain for {}: {e}",
+                cfg.out_path.display()
+            )
+        })?;
+    if out_parent_existed {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe {
+            libc::fstatat(
+                out_prefix_fd.as_raw_fd(),
+                c_out_fname.as_ptr(),
+                &mut st,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        } == 0
+        {
+            return Err(format!(
+                "Output report path {} already exists; specify a fresh --out path",
+                cfg.out_path.display()
+            ));
+        }
     }
-    verify_protected_dir_chain(existing_out_anc).map_err(|e| {
-        format!(
-            "Unsafe output parent directory chain for {}: {e}",
-            cfg.out_path.display()
-        )
-    })?;
+    drop(out_prefix_fd);
 
     // C1: Validate target obligation & strict predecessor chain structure BEFORE replaying!
     let target_ctx = build_target_context_fresh(&cfg.target_id)?;
@@ -1313,8 +1349,8 @@ pub fn run_strict_closure_audit(cfg: StrictClosureConfig) -> Result<StrictClosur
 
     let (_ctx, report) = run_strict_closure_audit_inner(&cfg, grounded_pred.as_ref())?;
 
-    // H2: checked atomic write to fresh non-existent path inside private 0o700 sibling dir.
-    atomic_write_fresh_json(&cfg.out_path, &report, false)
+    // H2/H3: checked atomic write to fresh non-existent path inside verified protected dir.
+    let written_out_path = atomic_write_fresh_json(&cfg.out_path, &report, false)
         .map_err(|e| format!("Failed writing fresh report {}: {e}", cfg.out_path.display()))?;
 
     outln!(
@@ -1333,7 +1369,7 @@ pub fn run_strict_closure_audit(cfg: StrictClosureConfig) -> Result<StrictClosur
         report.missing_leaves,
         report.wall_sec,
         report.check_cpu_sec,
-        cfg.out_path.display()
+        written_out_path.display()
     );
     Ok(report)
 }
@@ -1343,40 +1379,36 @@ fn run_strict_closure_audit_inner(
     verified_pred: Option<&VerifiedPredecessor>,
 ) -> Result<(TargetContext, StrictClosureReport), String> {
     let t0 = Instant::now();
-    // H2/H3: enforce protected parent directory chain BEFORE creating/using scratch root!
-    let mut existing_tmp_anc = cfg.tmp_dir.as_path();
-    while !existing_tmp_anc.exists() {
-        existing_tmp_anc = existing_tmp_anc.parent().unwrap_or_else(|| Path::new("/"));
-    }
-    verify_protected_dir_chain(existing_tmp_anc).map_err(|e| {
+    // H2/H3: enforce protected parent directory chain (both lexical alias and symlink target
+    // chains), create missing tail dirs directly inside the verified FD, and create our exclusive
+    // private 0o700 scratch directory via `mkdirat` on the verified FD using its canonical path.
+    let (tmp_dir_fd, tmp_dir_canon) = ensure_protected_dir_chain(&cfg.tmp_dir).map_err(|e| {
         format!(
             "Unsafe scratch parent directory chain for {}: {e}",
             cfg.tmp_dir.display()
         )
     })?;
-    fs::create_dir_all(&cfg.tmp_dir).map_err(|e| format!("tmp_dir: {e}"))?;
-    verify_protected_dir_chain(&cfg.tmp_dir).map_err(|e| {
-        format!(
-            "Unsafe scratch directory chain {}: {e}",
-            cfg.tmp_dir.display()
-        )
-    })?;
-    // H3: exclusive private 0o700 scratch directory owned solely by this audit invocation.
-    let scratch = Scratch::new(&cfg.tmp_dir)
+    let scratch = Scratch::new_in_verified_dir(&tmp_dir_fd, &tmp_dir_canon)
         .map_err(|e| format!("Failed creating exclusive private scratch dir: {e}"))?;
+    drop(tmp_dir_fd);
 
-    let tools = ToolPaths::from_repo_root(&cfg.repo_root);
-    // H2/H3: hash AND pin BOTH external executables (`lrat-check-frontier` and `zstd`)!
-    let checker_sha = require_pinned_binary_sha256(
+    let mut tools = ToolPaths::from_repo_root(&cfg.repo_root);
+    // H2/H3: hash, pin, and retain verified canonical paths + descriptors for BOTH external
+    // executables (`lrat-check-frontier` and `zstd`), so execution NEVER reuses an alias path!
+    let checker_bin = require_pinned_binary_sha256(
         "lrat_checker",
         &tools.lrat_check,
         cfg.expected_checker_sha256.as_deref(),
     )?;
-    let zstd_sha = require_pinned_binary_sha256(
+    let zstd_bin = require_pinned_binary_sha256(
         "zstd_decompressor",
         &tools.zstd,
         cfg.expected_zstd_sha256.as_deref(),
     )?;
+    tools.lrat_check = checker_bin.canonical_path.clone();
+    tools.zstd = zstd_bin.canonical_path.clone();
+    let checker_sha = checker_bin.sha256.clone();
+    let zstd_sha = zstd_bin.sha256.clone();
     let trusted_external_binaries = vec![
         TrustedExternalBinary {
             role: "lrat_checker".to_string(),
@@ -1622,6 +1654,8 @@ fn run_strict_closure_audit_inner(
         }
     }
     drop(scratch);
+    drop(checker_bin);
+    drop(zstd_bin);
 
     let tree_closed = failures.is_empty()
         && missing_leaves == 0
@@ -2676,10 +2710,10 @@ mod tests {
                 .is_err()
         );
         let actual = sha256_file(&fake_bin).unwrap();
-        assert_eq!(
-            require_pinned_binary_sha256("zstd_decompressor", &fake_bin, Some(&actual)).unwrap(),
-            actual
-        );
+        let verified =
+            require_pinned_binary_sha256("zstd_decompressor", &fake_bin, Some(&actual)).unwrap();
+        assert_eq!(verified.sha256, actual);
+        assert_eq!(verified.canonical_path, fs::canonicalize(&fake_bin).unwrap());
     }
 
     #[test]
@@ -2864,8 +2898,11 @@ mod tests {
         assert!(open_archive_confined_at(root_fd.as_raw_fd(), "../outside_dir", "sub_b000").is_err());
         assert!(open_archive_confined_at(root_fd.as_raw_fd(), "/etc", "passwd").is_err());
 
-        // Round-3 H2/H3: protected parent directory chain enforcement & O_TMPFILE atomic_write_fresh_json!
+        // Round-3/4 H2/H3: protected parent directory chain enforcement, symlink-alias rejection,
+        // verified canonical path retention, O_TMPFILE and private-0700 fallback atomic writes!
+        use crate::types::{atomic_write_fresh_fallback, verify_protected_dir_chain};
         use std::os::unix::fs::PermissionsExt;
+
         let unsafe_parent = scratch.0.join("world_writable_nonsticky");
         fs::create_dir_all(&unsafe_parent).unwrap();
         fs::set_permissions(&unsafe_parent, fs::Permissions::from_mode(0o777)).unwrap();
@@ -2883,19 +2920,130 @@ mod tests {
         fs::create_dir_all(&safe_parent).unwrap();
         fs::set_permissions(&safe_parent, fs::Permissions::from_mode(0o700)).unwrap();
         let fresh_out = safe_parent.join("report.json");
-        atomic_write_fresh_json(&fresh_out, &serde_json::json!({"ok": true}), false).unwrap();
+        let written_canon =
+            atomic_write_fresh_json(&fresh_out, &serde_json::json!({"ok": true}), false).unwrap();
+        assert_eq!(written_canon, fs::canonicalize(&fresh_out).unwrap());
         assert!(fs::read_to_string(&fresh_out).unwrap().contains("\"ok\": true"));
         assert!(atomic_write_fresh_json(&fresh_out, &serde_json::json!({"ok": false}), false).is_err());
         let dangling = safe_parent.join("dangling.json");
         std::os::unix::fs::symlink(safe_parent.join("nonexistent_target"), &dangling).unwrap();
         assert!(atomic_write_fresh_json(&dangling, &serde_json::json!({"ok": true}), false).is_err());
 
-        // Strict closure audit rejects unsafe 0777 output parent before writing!
+        // Round-4 H2/H3: symlink inside a 0o777 non-sticky dir pointing to a protected dir/file
+        // MUST be rejected by verify_protected_dir_chain, verify_protected_file_and_parents,
+        // ensure_protected_dir_chain, require_pinned_binary_sha256, and atomic_write_fresh_json!
+        let safe_bin = safe_parent.join("pinned_tool");
+        fs::write(&safe_bin, b"tool-bytes").unwrap();
+        fs::set_permissions(&safe_bin, fs::Permissions::from_mode(0o600)).unwrap();
+        let safe_bin_sha = sha256_file(&safe_bin).unwrap();
+
+        let alias_dir_in_unsafe = unsafe_parent.join("link_to_safe_dir");
+        std::os::unix::fs::symlink(&safe_parent, &alias_dir_in_unsafe).unwrap();
+        let alias_bin_in_unsafe = unsafe_parent.join("link_to_safe_bin");
+        std::os::unix::fs::symlink(&safe_bin, &alias_bin_in_unsafe).unwrap();
+
+        let err_alias_dir = verify_protected_dir_chain(&alias_dir_in_unsafe)
+            .expect_err("Symlink inside 0777 dir pointing to protected dir MUST be rejected");
+        assert_eq!(err_alias_dir.kind(), std::io::ErrorKind::PermissionDenied);
+        let err_alias_sub = ensure_protected_dir_chain(&alias_dir_in_unsafe.join("new_sub"))
+            .expect_err("ensure_protected_dir_chain via 0777 symlink alias MUST fail");
+        assert_eq!(err_alias_sub.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(!safe_parent.join("new_sub").exists());
+
+        let err_alias_file1 =
+            verify_protected_file_and_parents(&alias_dir_in_unsafe.join("pinned_tool"))
+                .expect_err("File accessed through 0777 dir symlink MUST be rejected");
+        assert_eq!(err_alias_file1.kind(), std::io::ErrorKind::PermissionDenied);
+        let err_alias_file2 = verify_protected_file_and_parents(&alias_bin_in_unsafe)
+            .expect_err("File symlink inside 0777 dir MUST be rejected");
+        assert_eq!(err_alias_file2.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(require_pinned_binary_sha256(
+            "lrat_checker",
+            &alias_bin_in_unsafe,
+            Some(&safe_bin_sha)
+        )
+        .is_err());
+        assert!(atomic_write_fresh_json(
+            &alias_dir_in_unsafe.join("via_alias.json"),
+            &serde_json::json!({"ok": true}),
+            false
+        )
+        .is_err());
+        assert!(!safe_parent.join("via_alias.json").exists());
+
+        // Reverse direction: symlink inside a protected 0700 dir pointing to a 0700 child inside
+        // an unsafe 0777 dir MUST ALSO be rejected!
+        let safe_child_of_unsafe = unsafe_parent.join("safe_child");
+        fs::create_dir_all(&safe_child_of_unsafe).unwrap();
+        fs::set_permissions(&safe_child_of_unsafe, fs::Permissions::from_mode(0o700)).unwrap();
+        let safe_file_in_unsafe_tree = safe_child_of_unsafe.join("inner_tool");
+        fs::write(&safe_file_in_unsafe_tree, b"inner").unwrap();
+        fs::set_permissions(&safe_file_in_unsafe_tree, fs::Permissions::from_mode(0o600)).unwrap();
+        let link_into_unsafe = safe_parent.join("link_into_unsafe_tree");
+        std::os::unix::fs::symlink(&safe_child_of_unsafe, &link_into_unsafe).unwrap();
+        assert_eq!(
+            verify_protected_dir_chain(&link_into_unsafe)
+                .expect_err("Protected symlink targeting unsafe ancestor chain MUST be rejected")
+                .kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            verify_protected_file_and_parents(&link_into_unsafe.join("inner_tool"))
+                .expect_err("File reached via protected symlink into unsafe tree MUST be rejected")
+                .kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+
+        // Positive control: symlink inside a protected 0700 dir pointing to a protected dir/file
+        // succeeds and returns the verified canonical path (not the alias path).
+        let safe_alias_parent = scratch.0.join("safe_alias_parent");
+        fs::create_dir_all(&safe_alias_parent).unwrap();
+        fs::set_permissions(&safe_alias_parent, fs::Permissions::from_mode(0o700)).unwrap();
+        let safe_link_dir = safe_alias_parent.join("ok_link_dir");
+        std::os::unix::fs::symlink(&safe_parent, &safe_link_dir).unwrap();
+        let (verified_dir_fd, verified_dir_canon) =
+            verify_protected_dir_chain(&safe_link_dir).unwrap();
+        assert_eq!(verified_dir_canon, fs::canonicalize(&safe_parent).unwrap());
+        let (_verified_file, verified_file_canon) =
+            verify_protected_file_and_parents(&safe_link_dir.join("pinned_tool")).unwrap();
+        assert_eq!(verified_file_canon, fs::canonicalize(&safe_bin).unwrap());
+
+        // Verified scratch creation uses the verified FD and canonical path.
+        let verified_scratch =
+            Scratch::new_in_verified_dir(&verified_dir_fd, &verified_dir_canon).unwrap();
+        assert!(verified_scratch.0.starts_with(&verified_dir_canon));
+        assert!(verified_scratch.0.is_dir());
+        drop(verified_scratch);
+
+        // Direct test of the private-0700 staging + linkat + unlink fallback for atomic_write_fresh_json.
+        let fb_name = CString::new("fallback_report.json").unwrap();
+        atomic_write_fresh_fallback(&verified_dir_fd, &fb_name, br#"{"fallback":true}"#).unwrap();
+        assert_eq!(
+            fs::read_to_string(safe_parent.join("fallback_report.json")).unwrap(),
+            r#"{"fallback":true}"#
+        );
+        // Fallback refuses overwrite with AlreadyExists and leaves no staging dir behind.
+        let fb_dup =
+            atomic_write_fresh_fallback(&verified_dir_fd, &fb_name, br#"{"fallback":false}"#)
+                .expect_err("Fallback MUST refuse to overwrite existing destination");
+        assert_eq!(fb_dup.kind(), std::io::ErrorKind::AlreadyExists);
+        let leftover_stages: Vec<_> = fs::read_dir(&safe_parent)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".fresh-stage-"))
+            .collect();
+        assert!(
+            leftover_stages.is_empty(),
+            "Fallback left staging directories behind: {leftover_stages:?}"
+        );
+        drop(verified_dir_fd);
+
+        // Strict closure audit rejects unsafe 0777 output parent (and symlink inside 0777 dir) before writing!
         let err_audit = run_strict_closure_audit(StrictClosureConfig {
             repo_root: repo_root(),
             run_dir: scratch.0.join("missing_run"),
             target_id: "rect1x1x1_f2_r1_m0".into(),
-            lrat_dir: lrat_root,
+            lrat_dir: lrat_root.clone(),
             specs_cache_dir: PathBuf::new(),
             base_cache_dir: PathBuf::new(),
             tmp_dir: safe_parent.join("tmp"),
@@ -2912,6 +3060,31 @@ mod tests {
         })
         .expect_err("Strict closure MUST reject unsafe 0777 output parent directory");
         assert!(err_audit.contains("Unsafe output parent"), "got: {err_audit}");
+
+        let err_audit_alias = run_strict_closure_audit(StrictClosureConfig {
+            repo_root: repo_root(),
+            run_dir: scratch.0.join("missing_run"),
+            target_id: "rect1x1x1_f2_r1_m0".into(),
+            lrat_dir: lrat_root,
+            specs_cache_dir: PathBuf::new(),
+            base_cache_dir: PathBuf::new(),
+            tmp_dir: safe_parent.join("tmp"),
+            out_path: alias_dir_in_unsafe.join("audit_via_alias.json"),
+            workers: 1,
+            pin_mode: PinMode::Off,
+            timeout_sec: 10.0,
+            expected_assume_minimal: Some(false),
+            expected_stabilizer_c0: Some(false),
+            expected_checker_sha256: None,
+            expected_zstd_sha256: None,
+            allow_conditional: false,
+            predecessors: Vec::new(),
+        })
+        .expect_err("Strict closure MUST reject output via symlink inside 0777 dir");
+        assert!(
+            err_audit_alias.contains("Unsafe output parent"),
+            "got: {err_audit_alias}"
+        );
 
         // Restore 0700 so scratch Drop cleans up cleanly.
         let _ = fs::set_permissions(&unsafe_parent, fs::Permissions::from_mode(0o700));

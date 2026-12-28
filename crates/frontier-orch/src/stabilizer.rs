@@ -1244,12 +1244,15 @@ impl CnfAcc {
         }
     }
 
-    fn new_var(&mut self) -> i32 {
-        self.n_vars = self
+    fn try_new_var(&mut self) -> Result<i32, String> {
+        let next = self
             .n_vars
             .checked_add(1)
-            .expect("Stabilizer CNF variable count overflow");
-        i32::try_from(self.n_vars).expect("Stabilizer CNF variable ID exceeds i32::MAX")
+            .ok_or_else(|| "Stabilizer CNF variable count overflow".to_string())?;
+        let id = i32::try_from(next)
+            .map_err(|_| format!("Stabilizer CNF variable ID {next} exceeds i32::MAX"))?;
+        self.n_vars = next;
+        Ok(id)
     }
 
     fn add(&mut self, cl: Vec<i32>) {
@@ -1260,8 +1263,14 @@ impl CnfAcc {
     /// Filters out fixed coordinates where `xs[i] == ys[i]` so no duplicate-literal or
     /// tautological clauses (e.g. `[-v, -v, eq]` or `[-v, v]`) are ever emitted — strict
     /// LRAT checkers reject clauses containing duplicate literals.
-    fn add_lex_le(&mut self, xs: &[i32], ys: &[i32]) {
-        assert_eq!(xs.len(), ys.len());
+    fn add_lex_le(&mut self, xs: &[i32], ys: &[i32]) -> Result<(), String> {
+        if xs.len() != ys.len() {
+            return Err(format!(
+                "Stabilizer lex comparison length mismatch: xs={}, ys={}",
+                xs.len(),
+                ys.len()
+            ));
+        }
         let mut fx = Vec::with_capacity(xs.len());
         let mut fy = Vec::with_capacity(ys.len());
         for (&x, &y) in xs.iter().zip(ys.iter()) {
@@ -1272,7 +1281,7 @@ impl CnfAcc {
         }
         let k = fx.len();
         if k == 0 {
-            return;
+            return Ok(());
         }
         if k == 1 {
             if fx[0] == -fy[0] {
@@ -1280,24 +1289,24 @@ impl CnfAcc {
             } else {
                 self.add(vec![-fx[0], fy[0]]);
             }
-            return;
+            return Ok(());
         }
         if fx[0] == -fy[0] {
             self.add(vec![fy[0]]);
             // When fx[0] == -fy[0], fx[0] and fy[0] are never equal, so lex succeeds at bit 0!
-            return;
+            return Ok(());
         }
         self.add(vec![-fx[0], fy[0]]);
-        let mut prev_eq = self.new_var();
+        let mut prev_eq = self.try_new_var()?;
         self.add(vec![-fx[0], -fy[0], prev_eq]);
         self.add(vec![fx[0], fy[0], prev_eq]);
         for i in 1..(k - 1) {
             if fx[i] == -fy[i] {
                 self.add(vec![-prev_eq, fy[i]]);
-                return;
+                return Ok(());
             }
             self.add(vec![-prev_eq, -fx[i], fy[i]]);
-            let nxt_eq = self.new_var();
+            let nxt_eq = self.try_new_var()?;
             self.add(vec![-prev_eq, -fx[i], -fy[i], nxt_eq]);
             self.add(vec![-prev_eq, fx[i], fy[i], nxt_eq]);
             prev_eq = nxt_eq;
@@ -1307,41 +1316,47 @@ impl CnfAcc {
         } else {
             self.add(vec![-prev_eq, -fx[k - 1], fy[k - 1]]);
         }
+        Ok(())
     }
 
     /// Exact Tseitin XOR chain over `lits`, returning `false_lit` if empty.
-    fn add_parity(&mut self, lits: &[i32], false_lit: i32) -> i32 {
+    fn add_parity(&mut self, lits: &[i32], false_lit: i32) -> Result<i32, String> {
         if lits.is_empty() {
-            return false_lit;
+            return Ok(false_lit);
         }
         let mut x = lits[0];
         for &y in &lits[1..] {
-            let z = self.new_var();
+            let z = self.try_new_var()?;
             self.add(vec![-x, -y, -z]);
             self.add(vec![x, y, -z]);
             self.add(vec![x, -y, z]);
             self.add(vec![-x, y, z]);
             x = z;
         }
-        x
+        Ok(x)
     }
 
     /// Exact `F_3` negation: `s = (-x) mod 3` (`s_nz = x_nz`, `s_neg = x_nz & !x_neg`).
-    fn add_f3_neg(&mut self, x: (i32, i32)) -> (i32, i32) {
+    fn add_f3_neg(&mut self, x: (i32, i32)) -> Result<(i32, i32), String> {
         let (x_nz, x_neg) = x;
-        let s_neg = self.new_var();
+        let s_neg = self.try_new_var()?;
         // s_neg <-> (x_nz & !x_neg)
         self.add(vec![-s_neg, x_nz]);
         self.add(vec![-s_neg, -x_neg]);
         self.add(vec![s_neg, -x_nz, x_neg]);
-        (x_nz, s_neg)
+        Ok((x_nz, s_neg))
     }
 
     /// Exact `F_3` binary addition/subtraction `s = (x + sign * y) mod 3` (`sign in {1, 2}`).
     /// Valid inputs satisfy `(nz | !neg)`; output `(s_nz, s_neg)` is guaranteed valid too.
-    fn add_f3_add_or_sub(&mut self, x: (i32, i32), y: (i32, i32), is_sub: bool) -> (i32, i32) {
-        let s_nz = self.new_var();
-        let s_neg = self.new_var();
+    fn add_f3_add_or_sub(
+        &mut self,
+        x: (i32, i32),
+        y: (i32, i32),
+        is_sub: bool,
+    ) -> Result<(i32, i32), String> {
+        let s_nz = self.try_new_var()?;
+        let s_neg = self.try_new_var()?;
         let lits = [x.0, x.1, y.0, y.1, s_nz, s_neg];
         // Exhaustive exact prime-implicate clauses for all valid (x, y) pairs (9 valid inputs).
         // We emit exact truth-table blocking clauses directly (verified exhaustively in unit tests!).
@@ -1406,7 +1421,7 @@ impl CnfAcc {
                 self.add(cl);
             }
         }
-        (s_nz, s_neg)
+        Ok((s_nz, s_neg))
     }
 }
 
@@ -1417,21 +1432,26 @@ pub fn emit_c0_lex_clauses(
     c0_f3: &[(i32, i32)],
     selected: &[FqMat],
     start_n_vars: usize,
-) -> (usize, Vec<Vec<i32>>) {
+) -> Result<(usize, Vec<Vec<i32>>), String> {
     if selected.is_empty() {
-        return (start_n_vars, Vec::new());
+        return Ok((start_n_vars, Vec::new()));
     }
     let mut acc = CnfAcc::new(start_n_vars);
 
     if q == 2 {
         let d_c = c0_f2.len();
-        let true_lit = acc.new_var();
+        let true_lit = acc.try_new_var()?;
         acc.add(vec![true_lit]);
         let false_lit = -true_lit;
         let mut parity_cache: HashMap<Vec<u8>, i32> = HashMap::new();
 
         for m in selected {
-            assert_eq!(m.d, d_c);
+            if m.d != d_c {
+                return Err(format!(
+                    "Stabilizer cover matrix dim {} != F2 d_c={d_c}",
+                    m.d
+                ));
+            }
             let mut y_vars = Vec::with_capacity(d_c);
             for i in 0..d_c {
                 let row: Vec<u8> = (0..d_c).map(|j| m.get(i, j) & 1).collect();
@@ -1442,18 +1462,18 @@ pub fn emit_c0_lex_clauses(
                         .filter(|&j| row[j] == 1)
                         .map(|j| c0_f2[j])
                         .collect();
-                    let l = acc.add_parity(&terms, false_lit);
+                    let l = acc.add_parity(&terms, false_lit)?;
                     parity_cache.insert(row, l);
                     l
                 };
                 y_vars.push(lit);
             }
-            acc.add_lex_le(c0_f2, &y_vars);
+            acc.add_lex_le(c0_f2, &y_vars)?;
         }
     } else {
         let d_c = c0_f3.len();
-        let zero_nz = acc.new_var();
-        let zero_neg = acc.new_var();
+        let zero_nz = acc.try_new_var()?;
+        let zero_neg = acc.try_new_var()?;
         acc.add(vec![-zero_nz]);
         acc.add(vec![-zero_neg]);
         let zero_f3 = (zero_nz, zero_neg);
@@ -1467,7 +1487,12 @@ pub fn emit_c0_lex_clauses(
         // Cache linear combinations keyed by full row vector in F_3^{d_C}
         let mut lin_cache: HashMap<Vec<u8>, (i32, i32)> = HashMap::new();
         for m in selected {
-            assert_eq!(m.d, d_c);
+            if m.d != d_c {
+                return Err(format!(
+                    "Stabilizer cover matrix dim {} != F3 d_c={d_c}",
+                    m.d
+                ));
+            }
             let mut y_bits = Vec::with_capacity(2 * d_c);
             for i in 0..d_c {
                 let row: Vec<u8> = (0..d_c).map(|j| m.get(i, j) % 3).collect();
@@ -1486,10 +1511,10 @@ pub fn emit_c0_lex_clauses(
                         let mut cur = if c0 == 1 {
                             c0_f3[j0]
                         } else {
-                            acc.add_f3_neg(c0_f3[j0])
+                            acc.add_f3_neg(c0_f3[j0])?
                         };
                         for &(j, coeff) in &terms[1..] {
-                            cur = acc.add_f3_add_or_sub(cur, c0_f3[j], coeff == 2);
+                            cur = acc.add_f3_add_or_sub(cur, c0_f3[j], coeff == 2)?;
                         }
                         cur
                     };
@@ -1499,10 +1524,10 @@ pub fn emit_c0_lex_clauses(
                 y_bits.push(pair.0);
                 y_bits.push(pair.1);
             }
-            acc.add_lex_le(&c0_bits, &y_bits);
+            acc.add_lex_le(&c0_bits, &y_bits)?;
         }
     }
-    (acc.n_vars, acc.clauses)
+    Ok((acc.n_vars, acc.clauses))
 }
 
 /// Extract `C[:, 0]` variable layout from `BaseBranchMeta`.
@@ -1853,7 +1878,7 @@ impl TargetAutGroup {
         let (selected, exact_orbits) = select_lex_cover(&eff_c, d_c, self.q);
         let (c0_f2, c0_f3) = extract_c0_vars(meta)?;
         let (n_vars, clauses) =
-            emit_c0_lex_clauses(self.q, &c0_f2, &c0_f3, &selected, start_n_vars);
+            emit_c0_lex_clauses(self.q, &c0_f2, &c0_f3, &selected, start_n_vars)?;
         Ok(StabilizerC0Clauses {
             n_vars,
             clauses,
@@ -1896,7 +1921,7 @@ mod tests {
             let mut acc = CnfAcc::new(2 * k);
             let xs: Vec<i32> = (1..=(k as i32)).collect();
             let ys: Vec<i32> = ((k as i32 + 1)..=(2 * k as i32)).collect();
-            acc.add_lex_le(&xs, &ys);
+            acc.add_lex_le(&xs, &ys).unwrap();
             for a in 0..(1usize << k) {
                 for b in 0..(1usize << k) {
                     let mut units = Vec::with_capacity(2 * k);
@@ -1936,7 +1961,7 @@ mod tests {
         {
             let mut acc = CnfAcc::new(2);
             acc.add(vec![1, -2]);
-            let s = acc.add_f3_neg((1, 2));
+            let s = acc.add_f3_neg((1, 2)).unwrap();
             for vx in 0u8..3 {
                 for out_bits in 0u8..4 {
                     let mut units = Vec::new();
@@ -1958,7 +1983,7 @@ mod tests {
             let mut acc = CnfAcc::new(4);
             acc.add(vec![1, -2]);
             acc.add(vec![3, -4]);
-            let s = acc.add_f3_add_or_sub((1, 2), (3, 4), is_sub);
+            let s = acc.add_f3_add_or_sub((1, 2), (3, 4), is_sub).unwrap();
             for vx in 0u8..3 {
                 for vy in 0u8..3 {
                     let exp = if is_sub {
@@ -2133,7 +2158,7 @@ mod tests {
         let (selected, orbits) = select_lex_cover(&h_eff, 3, 2);
         assert_eq!(orbits, Some(4));
         assert_eq!(selected.len(), 2);
-        let (nv, cls) = emit_c0_lex_clauses(2, &[1, 2, 3], &[], &selected, 3);
+        let (nv, cls) = emit_c0_lex_clauses(2, &[1, 2, 3], &[], &selected, 3).unwrap();
         let mut sat_count = 0usize;
         for m in 0u8..8 {
             let units = [
@@ -2157,7 +2182,7 @@ mod tests {
         swap12.set(2, 2, 0);
         swap12.set(1, 2, 1);
         swap12.set(2, 1, 1);
-        let (nv, cls) = emit_c0_lex_clauses(2, &[1, 2, 3], &[], &[swap12], 3);
+        let (nv, cls) = emit_c0_lex_clauses(2, &[1, 2, 3], &[], &[swap12], 3).unwrap();
         for cl in &cls {
             let mut seen = HashSet::new();
             for &lit in cl {
@@ -2187,5 +2212,108 @@ mod tests {
             }
         }
         assert_eq!(sat_count, 6);
+    }
+
+    #[test]
+    fn h6_stabilizer_build_branch_c0_clauses_overflow_returns_err_without_panic() {
+        use crate::encoder::{encode_f2_rank, extract_var_layout};
+        use crate::tensor::IntTensor;
+        use std::collections::BTreeMap;
+
+        // 1. Direct emit_c0_lex_clauses with nonempty cover at start_n_vars = i32::MAX (and i32::MAX - 1)
+        //    must return Err cleanly for BOTH F_2 and F_3 with zero panic.
+        let mut swap12 = FqMat::identity(3, 2);
+        swap12.set(1, 1, 0);
+        swap12.set(2, 2, 0);
+        swap12.set(1, 2, 1);
+        swap12.set(2, 1, 1);
+        for start in [i32::MAX as usize, (i32::MAX as usize) - 1] {
+            let err_f2 = emit_c0_lex_clauses(2, &[1, 2, 3], &[], &[swap12.clone()], start)
+                .expect_err("F2 emit_c0_lex_clauses MUST return Err near i32::MAX");
+            assert!(err_f2.contains("i32::MAX"), "Unexpected F2 error: {err_f2}");
+        }
+        let mut neg_c = FqMat::identity(2, 3);
+        neg_c.set(0, 0, 2);
+        neg_c.set(1, 1, 2);
+        for start in [i32::MAX as usize, (i32::MAX as usize) - 1] {
+            let err_f3 =
+                emit_c0_lex_clauses(3, &[], &[(1, 2), (3, 4)], &[neg_c.clone()], start)
+                    .expect_err("F3 emit_c0_lex_clauses MUST return Err near i32::MAX");
+            assert!(err_f3.contains("i32::MAX"), "Unexpected F3 error: {err_f3}");
+        }
+
+        // 2. Full TargetAutGroup::build_branch_c0_clauses on an F_2 tensor with a genuine
+        //    nontrivial stabilizer cover (`1 ⊗ I_3` of dims 1x3x3 with fixed A_0=(1), B_0=(1,0,0):
+        //    any M_B in GL_3(F_2) stabilizing e_0 induces M_C = M_B^{-T}, giving a large cover).
+        let mut entries = BTreeMap::new();
+        entries.insert((0usize, 0usize, 0usize), 1i64);
+        entries.insert((0usize, 1usize, 1usize), 1i64);
+        entries.insert((0usize, 2usize, 2usize), 1i64);
+        let tc = IntTensor {
+            name: "h6_f2_id_1x3x3".into(),
+            dims: [1, 3, 3],
+            entries,
+        };
+        let spec = TargetSpecJson {
+            q: 2,
+            tc_dims: [1, 3, 3],
+            tc_entries_list: vec![[0, 0, 0, 1], [0, 1, 1, 1], [0, 2, 2, 1]],
+            mode_perm: [0, 1, 2],
+            branch_specs: vec![BranchSpecJson {
+                fixed_A0: Some(vec![1]),
+                fixed_B0: Some(vec![1, 0, 0]),
+                forbidden_A_vecs: vec![],
+                forbidden_B_vecs: vec![],
+            }],
+            lifts: None,
+            orig_op: None,
+            orig_n: None,
+        };
+        let aut = TargetAutGroup::from_spec(spec).unwrap();
+        let (_stab_order, eff_c) = aut.branch_stabilizer_eff_c(0).unwrap();
+        assert!(
+            eff_c.len() > 1,
+            "Expected nontrivial F2 stabilizer cover on 1x3x3 identity tensor, got {}",
+            eff_c.len()
+        );
+        let enc = encode_f2_rank(
+            &tc,
+            3,
+            false,
+            Some(&[1]),
+            Some(&[1, 0, 0]),
+            &[],
+            &[],
+            1,
+            Some([0, 1, 2]),
+        );
+        let meta = BaseBranchMeta {
+            target_id: "h6_f2_id_1x3x3".into(),
+            branch_id: 0,
+            assume_minimal: false,
+            q: 2,
+            core_rank: 3,
+            peel_cost: 0,
+            implied_full_lb_if_unsat: 4,
+            n_vars: enc.cnf.n_vars,
+            n_base_clauses: enc.cnf.clauses.len(),
+            n_total_branches: 1,
+            layout: extract_var_layout(&enc),
+        };
+        // Normal start_n_vars produces a nonempty cover and clauses.
+        let ok = aut.build_branch_c0_clauses(&meta, enc.cnf.n_vars).unwrap();
+        assert!(!ok.selected_matrices.is_empty());
+        assert!(!ok.clauses.is_empty());
+
+        // Overflow at start_n_vars = i32::MAX (and i32::MAX - 1) MUST return Err without panicking.
+        for start in [i32::MAX as usize, (i32::MAX as usize) - 1] {
+            let err = aut
+                .build_branch_c0_clauses(&meta, start)
+                .expect_err("build_branch_c0_clauses MUST return Err near i32::MAX");
+            assert!(
+                err.contains("i32::MAX"),
+                "Expected i32::MAX overflow error, got: {err}"
+            );
+        }
     }
 }

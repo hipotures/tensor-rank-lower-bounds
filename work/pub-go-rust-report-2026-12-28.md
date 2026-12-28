@@ -72,3 +72,22 @@ All 13 refreshed `strict_closure.json` and expanded `SHA256SUMS.txt` manifests (
   - `/usr/bin/zstd` (`SHA-256: bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c`) — decompression only (`zstd -dq -c` on a private `0o700` already-verified snapshot into an exclusively created FD); decompressed output is cryptographically verified against mandatory `raw_lrat_sha256` and `raw_lrat_bytes`.
   - `work/bin/lrat-check-frontier` (`SHA-256: 48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3`) — independent LRAT proof checker, pinned via `--expected-checker-sha256`.
 - **Untrusted search tools (campaign execution only, never trusted during verification):** `nodus`, `cadical`, `kissat`, `drat-trim`, `march_cu`.
+
+---
+
+## 5. Round-4 Audit Closure (`work/astra-rust-reaudit-v4-2026-12-28.md`)
+
+Closed both remaining Rust code findings (`H6` and `H2/H3` symlink-alias / fallback gaps; the `<PENDING_CAMERA_READY_DEPOSIT>` Zenodo URL placeholder remains intentionally deferred until manual deposit upload):
+
+1. **H6 closed completely (zero panicking variable allocators anywhere):**
+   - Removed panicking `CnfBuilder::new_var` completely (`encoder.rs:284–295`).
+   - Routed every remaining variable allocation in `contraction.rs` (`v1`–`v4`, `auto`, `f3-v1`/`v2`) and `stabilizer.rs` (`CnfAcc::try_new_var`, `add_lex_le`, `add_parity`, `add_f3_neg`, `add_f3_add_or_sub`, `emit_c0_lex_clauses`, `TargetAutGroup::build_branch_c0_clauses` at `stabilizer.rs:1247–1530,1860–1886`) through fallible `try_new_var() -> Result<i32, String>`.
+   - Added regression tests `stabilizer::tests::h6_stabilizer_build_branch_c0_clauses_overflow_returns_err_without_panic` (exercising both `emit_c0_lex_clauses` and `TargetAutGroup::build_branch_c0_clauses` on a genuine nontrivial $\mathbb{F}_2$ stabilizer cover with `start_n_vars = i32::MAX` and `i32::MAX - 1`) and `contraction::tests::h6_contraction_var_id_overflow_returns_err`.
+2. **H2/H3 symlink-alias, verified canonical path retention, and private fallback staging closed:**
+   - Replaced premature `fs::canonicalize` in `verify_protected_dir_chain` / `verify_protected_file_and_parents` (and added `ensure_protected_dir_chain` / `verify_protected_existing_prefix`) with component-by-component `walk_protected_path` (`types.rs:391–735`) that verifies every ancestor along **both** the supplied lexical alias path and every resolved symlink target chain (plus symlink ownership `root`/`euid`) and returns `(OwnedFd / fs::File, verified_canonical_path)`.
+   - Threaded verified descriptors and verified canonical paths through `Scratch::new_in_verified_dir` (`storage.rs:213–275`), `atomic_write_fresh_json` (`types.rs:857–950`), and `require_pinned_binary_sha256` / `run_strict_closure_audit*` (`strict_closure.rs:1093–1425`), so scratch creation, output writes, and external `zstd` / `lrat-check-frontier` invocations never reuse an unverified alias pathname.
+   - Upgraded `atomic_write_fresh_fallback` (`types.rs:737–855`, used when `O_TMPFILE` is unavailable) to stage inside a private `0o700` directory within the verified `parent_fd`, `sync_all()`, atomically publish via `linkat(..., 0)`, and always unlink/remove staging entries via RAII guard so incomplete JSON is never exposed.
+   - Expanded `strict_closure::tests::h2_h3_fresh_output_and_archive_confinement` to verify rejection of symlinks inside a `0o777` non-sticky dir pointing to a protected dir/file (and reverse), verified canonical path return on safe symlinks, `Scratch::new_in_verified_dir`, and direct `atomic_write_fresh_fallback` coverage.
+3. **Round-4 Verification:**
+   - `cargo test --release` + `cargo build --release --locked --bin frontier-orch`: **0 compiler warnings, 114/114 tests passed** (`11` lib, `100` bin + `1` ignored benchmark helper, `3` `virt-bench`).
+   - Isolated strict replay smoke test on `kg3_f2_r14_m1` (with `kg3_f2_r13_m0` predecessor and both pinned tool SHA-256s): `passed=true tree_closed=true lower_bound_established=true leaves=85/85 wall=3.38s check_cpu=2.78s`, bit-for-bit identical v2 `manifest_sha256 = 8d4e0d449ec111d53e01e81b46781a9365b538404ce396db818665a1948496ad`.
