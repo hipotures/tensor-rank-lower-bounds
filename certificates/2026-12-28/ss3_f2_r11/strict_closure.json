@@ -1,0 +1,36 @@
+{
+  "ts": "2026-12-28T01:39:32Z",
+  "passed": true,
+  "obligation": {
+    "target_id": "ss3_f2_r11",
+    "q": 2,
+    "core_rank": 11,
+    "peel_cost": 0,
+    "implied_full_lb_if_unsat": 12,
+    "core_dims": [
+      6,
+      6,
+      9
+    ],
+    "mode_perm": [
+      0,
+      1,
+      2
+    ],
+    "n_base_branches": 37,
+    "assume_minimal": true,
+    "stabilizer_c0": false
+  },
+  "total_roots": 37,
+  "closed_roots": 37,
+  "total_splits": 0,
+  "required_leaves": 37,
+  "verified_leaves": 37,
+  "failed_leaves": 0,
+  "missing_leaves": 0,
+  "checker_path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
+  "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3",
+  "wall_sec": 0.806,
+  "check_cpu_sec": 1.389,
+  "failures": []
+}
