@@ -282,8 +282,11 @@ impl CnfBuilder {
 
     #[inline]
     pub fn new_var(&mut self) -> i32 {
-        self.n_vars += 1;
-        self.n_vars as i32
+        self.n_vars = self
+            .n_vars
+            .checked_add(1)
+            .expect("CNF variable count overflow");
+        i32::try_from(self.n_vars).expect("CNF variable ID exceeds i32::MAX")
     }
 
     #[inline]
@@ -978,23 +981,52 @@ pub fn parse_sat_model_text(raw: &str) -> Result<HashMap<i32, bool>, String> {
             let var = k
                 .parse::<i32>()
                 .map_err(|e| format!("Invalid var key '{k}': {e}"))?;
+            if var <= 0 {
+                return Err(format!("Invalid non-positive JSON var key '{k}'"));
+            }
+            if let Some(&prev) = out.get(&var) {
+                if prev != v {
+                    return Err(format!("Contradictory JSON model assignment for var {var}"));
+                }
+            }
             out.insert(var, v);
         }
         return Ok(out);
     }
     let mut model = HashMap::new();
-    for line in raw.lines() {
+    for (line_no, line) in raw.lines().enumerate() {
         let s = line.trim();
         if let Some(rest) = s.strip_prefix('v') {
             if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
                 continue;
             }
             for tok in rest.split_ascii_whitespace() {
-                if let Ok(lit) = tok.parse::<i32>() {
-                    if lit != 0 {
-                        model.insert(lit.abs(), lit > 0);
+                let lit = tok.parse::<i32>().map_err(|_| {
+                    format!(
+                        "Malformed literal token '{tok}' on SAT model line {}",
+                        line_no + 1
+                    )
+                })?;
+                if lit == i32::MIN {
+                    return Err(format!(
+                        "Out-of-range literal i32::MIN on SAT model line {}",
+                        line_no + 1
+                    ));
+                }
+                if lit == 0 {
+                    continue;
+                }
+                let var = lit.abs();
+                let val = lit > 0;
+                if let Some(&prev) = model.get(&var) {
+                    if prev != val {
+                        return Err(format!(
+                            "Contradictory SAT model assignment for var {var} on line {}",
+                            line_no + 1
+                        ));
                     }
                 }
+                model.insert(var, val);
             }
         }
     }
@@ -1061,9 +1093,10 @@ pub fn lift_factors(factors_c: &[Mat; 3], lifts: &[Mat; 3], q: u8) -> [Mat; 3] {
             for m in 0..rank {
                 let mut s = 0u32;
                 for j in 0..r_c {
-                    s += (l_mat[i][j] as u32) * (m_mat[j][m] as u32);
+                    let prod = ((l_mat[i][j] as u32) * (m_mat[j][m] as u32)) % qu;
+                    s = (s + prod) % qu;
                 }
-                res[i][m] = (s % qu) as u8;
+                res[i][m] = s as u8;
             }
         }
         res
@@ -1089,10 +1122,11 @@ pub fn verify_decomposition(t: &IntTensor, factors: &[Mat; 3], q: u32) -> bool {
             for c in 0..d2 {
                 let mut s = 0u32;
                 for m in 0..rank {
-                    s += (u[a][m] as u32) * (v[b][m] as u32) * (w[c][m] as u32);
+                    let prod = (((u[a][m] as u32) * (v[b][m] as u32)) % qu * (w[c][m] as u32)) % qu;
+                    s = (s + prod) % qu;
                 }
                 let want = tm.entries.get(&(a, b, c)).copied().unwrap_or(0) as u32;
-                if (s % qu) != want {
+                if s != want {
                     return false;
                 }
             }
@@ -1106,7 +1140,7 @@ pub fn verify_sat_model_native(
     target_id: &str,
     branch_id: usize,
     assume_minimal: bool,
-    specs_cache_dir: &Path,
+    _specs_cache_dir: &Path,
     model_file: &Path,
     branch_tag: &str,
     witness_dir: &Path,
@@ -1114,7 +1148,7 @@ pub fn verify_sat_model_native(
     let raw = std::fs::read_to_string(model_file)
         .map_err(|e| format!("Failed reading SAT model {}: {e}", model_file.display()))?;
     let model = parse_sat_model_text(&raw)?;
-    let ctx = crate::tensor::load_or_build_target_context(target_id, specs_cache_dir)?;
+    let ctx = crate::tensor::build_target_context_fresh(target_id)?;
     let enc = build_encoded_branch(&ctx, branch_id, assume_minimal)?;
     let (u, v, w) = decode_factors(&enc, &model)?;
     let factors_c = [u, v, w];
@@ -1278,5 +1312,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn h6_parse_sat_model_rejects_malformed_min_and_contradictions() {
+        assert!(parse_sat_model_text("v 1 -2 0\n").is_ok());
+        assert!(parse_sat_model_text("v 1 oops 0\n").is_err());
+        assert!(parse_sat_model_text("v -2147483648 0\n").is_err());
+        assert!(parse_sat_model_text("v 1 -1 0\n").is_err());
+        assert!(parse_sat_model_text(r#"{"0": true}"#).is_err());
+        assert!(parse_sat_model_text(r#"{"-1": true}"#).is_err());
     }
 }

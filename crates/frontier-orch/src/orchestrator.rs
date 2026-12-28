@@ -7,7 +7,7 @@ use crate::controller::{AdaptiveController, ControllerOptions, LeafOutcome, Recu
 use crate::features::N_TOTAL_FEATURES;
 use crate::solver::{
     generate_tautology_cubes, run_drat_trim, run_march_cu, run_solver_monitored, thread_cpu,
-    verify_and_compress_lrat, verify_and_compress_lrat_opts, verify_sat_via_python, SolveStatus,
+    verify_and_compress_lrat, verify_and_compress_lrat_opts, verify_sat_model_rust, SolveStatus,
     ToolPaths,
 };
 use crate::storage::{free_gb, ProofStorage, SPILL_PREFIX};
@@ -1062,7 +1062,7 @@ fn execute_recube_inline(
 
         if ref_raw.status == SolveStatus::Sat {
             if let Some(ref model_txt) = ref_raw.model_text {
-                if let Ok(w_file) = verify_sat_via_python(
+                if let Ok(w_file) = verify_sat_model_rust(
                     tools,
                     &job.spec.target_id,
                     job.spec.branch_id,
@@ -1498,7 +1498,7 @@ fn solve_worker_loop(
                     continue;
                 }
                 let model_txt = raw.model_text.unwrap_or_default();
-                match verify_sat_via_python(
+                match verify_sat_model_rust(
                     &tools,
                     &job.spec.target_id,
                     job.spec.branch_id,
@@ -2007,7 +2007,7 @@ fn verify_worker_loop(
                 );
                 if let Some(ref model_txt) = fb_raw.model_text {
                     let mut verify_cpu = 0.0;
-                    match verify_sat_via_python(
+                    match verify_sat_model_rust(
                         &tools,
                         &vj.spec.target_id,
                         vj.spec.branch_id,
@@ -2149,6 +2149,16 @@ fn init_target_native(
             }
             for line in text.lines().filter(|l| !l.trim().is_empty()) {
                 let row: RecubeTreeEdge = serde_json::from_str(line).map_err(|e| e.to_string())?;
+                if !crate::recovery::valid_shape(&row)
+                    || row.branch_id >= n_branches
+                    || row.rec_level != 0
+                {
+                    return Err(format!(
+                        "Invalid initial split edge '{}' in {}",
+                        row.parent_tag,
+                        tree_log.display()
+                    ));
+                }
                 if initial.insert(row.parent_tag.clone(), row).is_some() {
                     return Err(format!("Duplicate parent in {}", tree_log.display()));
                 }
@@ -2300,6 +2310,41 @@ fn init_target_native(
     })
 }
 
+fn validate_resumed_stabilizer_policies(
+    targets: &[String],
+    state: &CampaignState,
+    stabilizer_c0: bool,
+) -> Result<(), String> {
+    // H1: check EVERY existing resumed target (never stop at the first ready target!)
+    // and enforce bidirectional root stabilizer consistency (cannot retroactively add OR drop it).
+    for tid in targets {
+        if let Some(existing) = state.targets.get(tid) {
+            let existing_stab = existing
+                .aut_meta
+                .get("stabilizer_c0")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if stabilizer_c0 {
+                let authorized = existing_stab
+                    && existing.imported_from.is_none()
+                    && existing.imported_verified_count == 0;
+                if !authorized {
+                    return Err(format!(
+                        "Cannot enable --stabilizer-c0 retroactively on existing target '{}' (root-only placement required)",
+                        tid
+                    ));
+                }
+            } else if existing_stab {
+                return Err(format!(
+                    "Cannot omit --stabilizer-c0 when resuming target '{}' that froze root stabilizer_c0=true",
+                    tid
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[allow(dead_code)]
 pub fn run_orchestrator(cfg: RunConfig) -> Result<(), String> {
     run_orchestrator_with_exit(cfg).map(|_| ())
@@ -2404,24 +2449,9 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
     let mut verified_sets: HashMap<String, HashSet<String>> = HashMap::new();
     let mut cancel_flags: HashMap<String, Arc<AtomicBool>> = HashMap::new();
 
+    validate_resumed_stabilizer_policies(&cfg.targets, &state, cfg.stabilizer_c0)?;
+
     for tid in &cfg.targets {
-        if let Some(existing) = state.targets.get(tid) {
-            // Audit §1.4 root-only stabilizer rule: forbid retroactive injection onto pre-existing cubes.
-            if cfg.stabilizer_c0 {
-                let authorized = existing
-                    .aut_meta
-                    .get("stabilizer_c0")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false)
-                    && existing.imported_from.is_none();
-                if !authorized {
-                    return Err(format!(
-                        "Cannot enable --stabilizer-c0 retroactively on existing target '{}' (root-only placement required)",
-                        tid
-                    ));
-                }
-            }
-        }
         let ready = state
             .targets
             .get(tid)
@@ -3159,11 +3189,12 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                         {
                             crate::recovery::check_complete(&cfg.run_dir, tm)?;
                             tm.status = "UNSAT_LRAT".to_string();
+                            // C3: Reserve certification language strictly for independent `verify-closure`.
                             outln!(
-                                "[{}] *** [CERTIFIED 100% UNSAT+LRAT] {}: {} verified | CPU={:.1}s ***",
+                                "[{}] *** [FRONTIER_COMPLETE_UNVERIFIED] {}: {} local verified leaves | CPU={:.1}s (run verify-closure for strict certification) ***",
                                 utc_now_iso(),
                                 tid,
-                                tm.imported_verified_count + tm.new_verified_count,
+                                tm.new_verified_count,
                                 tm.total_cpu_sec,
                             );
                         }
@@ -3384,11 +3415,12 @@ pub fn run_orchestrator_with_exit(mut cfg: RunConfig) -> Result<i32, String> {
                         {
                             crate::recovery::check_complete(&cfg.run_dir, tm)?;
                             tm.status = "UNSAT_LRAT".to_string();
+                            // C3: Reserve certification language strictly for independent `verify-closure`.
                             outln!(
-                                "[{}] *** [CERTIFIED 100% UNSAT+LRAT] {}: {} verified | CPU={:.1}s ***",
+                                "[{}] *** [FRONTIER_COMPLETE_UNVERIFIED] {}: {} local verified leaves | CPU={:.1}s (run verify-closure for strict certification) ***",
                                 utc_now_iso(),
                                 spec.target_id,
-                                tm.imported_verified_count + tm.new_verified_count,
+                                tm.new_verified_count,
                                 tm.total_cpu_sec,
                             );
                         }
@@ -4011,4 +4043,51 @@ fn direct_tautology_split_lrat_verifies_depth_1_2_3_and_2ply() {
         &bad_path
     ));
     let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn h1_resume_checks_all_targets_bidirectionally_for_stabilizer_policy() {
+    let mk_tm = |tid: &str, stab: bool| -> TargetState {
+        serde_json::from_value(serde_json::json!({
+            "target_id": tid,
+            "status": "ACTIVE",
+            "q": 2,
+            "core_rank": 1,
+            "peel_cost": 0,
+            "implied_full_lb_if_unsat": 2,
+            "core_dims": [1, 1, 1],
+            "mode_perm": [0, 1, 2],
+            "n_base_branches": 1,
+            "aut_meta": { "stabilizer_c0": stab },
+            "verified_tags": [],
+            "pending_specs": [],
+            "hard_timeout_specs": []
+        }))
+        .unwrap()
+    };
+    let mut targets_map = HashMap::new();
+    // First target is ACTIVE (ready) with stab=true; second target is later in the queue with stab=false!
+    targets_map.insert("t1".to_string(), mk_tm("t1", true));
+    targets_map.insert("t2".to_string(), mk_tm("t2", false));
+    let state = CampaignState {
+        version: 1,
+        created_utc: utc_now_iso(),
+        updated_utc: utc_now_iso(),
+        target_order: vec!["t1".into(), "t2".into()],
+        runs_count: 1,
+        cumulative_wall_sec: 0.0,
+        cumulative_cpu_sec: 0.0,
+        cumulative_conflicts: 0,
+        final_flag: false,
+        targets: targets_map,
+        adaptive_controller: None,
+    };
+    // Enabling stabilizer_c0=true must catch t2 even though t1 is ready first!
+    let err1 = validate_resumed_stabilizer_policies(&["t1".into(), "t2".into()], &state, true)
+        .expect_err("Must catch retroactive stabilizer injection on second target t2");
+    assert!(err1.contains("t2"), "Unexpected err: {err1}");
+    // Disabling stabilizer_c0=false must catch dropping frozen stabilizer on t1!
+    let err2 = validate_resumed_stabilizer_policies(&["t1".into(), "t2".into()], &state, false)
+        .expect_err("Must catch dropping stabilizer policy on t1");
+    assert!(err2.contains("t1"), "Unexpected err: {err2}");
 }

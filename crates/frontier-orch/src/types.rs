@@ -88,6 +88,57 @@ pub fn atomic_write_json<T: Serialize>(
     Ok(())
 }
 
+/// Atomically write JSON to a fresh, non-existent path (`create_new` + `hard_link`),
+/// failing if `path` already exists so stale reports can never survive early errors.
+pub fn atomic_write_fresh_json<T: Serialize>(
+    path: &Path,
+    data: &T,
+    compact: bool,
+) -> std::io::Result<()> {
+    if path.exists() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!(
+                "Refusing to overwrite existing output file {}; specify a fresh output path",
+                path.display()
+            ),
+        ));
+    }
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let tmp = parent.join(format!(
+        ".fresh-{}-{:016x}.tmp",
+        std::process::id(),
+        rand::random::<u64>()
+    ));
+    let bytes = if compact {
+        serde_json::to_vec(data)
+    } else {
+        serde_json::to_vec_pretty(data)
+    }
+    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_all()?;
+        fs::hard_link(&tmp, path)?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(&tmp);
+    write_res?;
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
 pub fn append_jsonl<T: Serialize>(path: &Path, record: &T) -> std::io::Result<()> {
     append_line(path, record, false)
 }

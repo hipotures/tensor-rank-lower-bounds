@@ -1,21 +1,23 @@
-//! Native Rust multi-threaded LRAT batch replay (`verify-lrat-batch`).
+//! Diagnostic-only multi-threaded LRAT batch replay (`verify-lrat-batch`).
 //!
-//! Walks the recube tree in `<run-dir>`, reconstructs exact per-leaf CNFs via
-//! `BaseCnfCache::write_job`, decompresses archived `.lrat.zst` proofs in parallel
-//! across pinned physical cores, verifies SHA-256 digests and full derivations
-//! with `lrat-check-frontier`, detects missing/unarchived leaves cleanly, emits
-//! Visualis v1 progress telemetry when configured, and writes a machine-readable
-//! JSON audit report (including missing cube specs ready for `--symbolic` regeneration).
+//! **DIAGNOSTIC ONLY — NOT A PUBLICATION CLOSURE GATE (Audit H5).**
+//! Use `verify-closure` (`strict_closure.rs`) for airtight proof-obligation and full tree-closure
+//! certification. This command replays archived `.lrat.zst` leaves for diagnostics and missing-leaf
+//! discovery, while rejecting vacuous empty journals, `limit == 0`, duplicate records/edges,
+//! unknown tags, short worker counts, and worker panics.
 
 use crate::cnf::{BaseCnfCache, Kg3Templates, KG3_ENCODING};
-use crate::visualis::{a2_stop_requested, acknowledge_a2_stop, ReplayPublisher};
 use crate::pin::{discover_cpus, pin_current_thread, set_worker_pin_cpu, PinMode};
+use crate::recovery::is_valid_sha256_hex;
 use crate::solver::{
     checker_success, monitor_child_rusage, sha256_file, spawn_in_new_session, ToolPaths,
 };
+use crate::storage::Scratch;
+use crate::tensor::build_target_context_fresh;
 use crate::types::{
     atomic_write_json, utc_now_iso, CampaignState, LeafSpec, RecubeTreeEdge, VerifiedRecord,
 };
+use crate::visualis::{a2_stop_requested, acknowledge_a2_stop, ReplayPublisher};
 use crossbeam_channel::bounded;
 use serde::Serialize;
 use serde_json::json;
@@ -33,7 +35,9 @@ pub struct ReplayConfig {
     pub run_dir: PathBuf,
     pub target_id: String,
     pub lrat_dir: PathBuf,
+    #[allow(dead_code)]
     pub specs_cache_dir: PathBuf,
+    #[allow(dead_code)]
     pub base_cache_dir: PathBuf,
     pub tmp_dir: PathBuf,
     pub out_path: PathBuf,
@@ -237,16 +241,12 @@ fn verify_one_leaf(
         Err(e) => return fail(format!("base_cnf_cache_err: {e}"), 0.0, false),
     };
 
-    let stem = format!(
-        "replay_w{}_{}_{}",
-        worker_id,
-        std::process::id(),
-        job.spec.branch_tag
-    );
-    let cnf_path = tmp_dir.join(format!("{stem}.cnf"));
-    let lrat_path = tmp_dir.join(format!("{stem}.lrat"));
-    let out_path = tmp_dir.join(format!("{stem}.lcout"));
-    let err_path = tmp_dir.join(format!("{stem}.lcerr"));
+    let stem = format!("replay_w{}_{:06}", worker_id, job.spec.branch_id);
+    let unique = format!("{stem}_{:016x}", rand::random::<u64>());
+    let cnf_path = tmp_dir.join(format!("{unique}.cnf"));
+    let lrat_path = tmp_dir.join(format!("{unique}.lrat"));
+    let out_path = tmp_dir.join(format!("{unique}.lcout"));
+    let err_path = tmp_dir.join(format!("{unique}.lcerr"));
 
     let cleanup = || {
         let _ = fs::remove_file(&cnf_path);
@@ -376,16 +376,30 @@ fn verify_one_leaf(
 /// Returns `Ok(true)` if stopped early via `.a2/stop` (caller should exit 75),
 /// `Ok(false)` on normal completion.
 pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
+    // Diagnostic-only batch replay (Audit H5): reject vacuous limit == 0 and empty journals.
+    if cfg.limit == Some(0) {
+        return Err("verify-lrat-batch refuses --limit 0 (cannot succeed vacuously)".into());
+    }
     let t0 = Instant::now();
     fs::create_dir_all(&cfg.tmp_dir).map_err(|e| format!("tmp_dir: {e}"))?;
+    let scratch = Scratch::new(&cfg.tmp_dir)
+        .map_err(|e| format!("Failed creating private scratch dir: {e}"))?;
     let tools = ToolPaths::from_repo_root(&cfg.repo_root);
-    if !tools.lrat_check.exists() {
+    if !tools.lrat_check.is_file() {
         return Err(format!(
             "LRAT checker not found at {} (run tools/ensure_frontier_checker.sh)",
             tools.lrat_check.display()
         ));
     }
-    let checker_sha = sha256_file(&tools.lrat_check).unwrap_or_default();
+    let checker_sha = sha256_file(&tools.lrat_check).map_err(|e| {
+        format!(
+            "Failed hashing LRAT checker {}: {e}",
+            tools.lrat_check.display()
+        )
+    })?;
+    if !is_valid_sha256_hex(&checker_sha) {
+        return Err(format!("Unexpected non-64-hex checker SHA-256 '{checker_sha}'"));
+    }
 
     let state_path = cfg.run_dir.join("state.json");
     let state: CampaignState = serde_json::from_slice(
@@ -407,14 +421,37 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
         .run_dir
         .join(format!("recube_trees_{}.jsonl", cfg.target_id));
     let ver_list: Vec<VerifiedRecord> = load_jsonl(&ver_path)?;
+    if ver_list.is_empty() {
+        return Err(format!(
+            "verify-lrat-batch refuses empty verified journal {} (cannot succeed vacuously)",
+            ver_path.display()
+        ));
+    }
     let edges: Vec<RecubeTreeEdge> = load_jsonl(&edges_path)?;
+
+    let mut seen_parents: HashSet<&str> = HashSet::with_capacity(edges.len());
+    for e in &edges {
+        if !seen_parents.insert(e.parent_tag.as_str()) {
+            return Err(format!(
+                "Duplicate split parent '{}' in {}",
+                e.parent_tag,
+                edges_path.display()
+            ));
+        }
+    }
 
     let mut ver_map: HashMap<String, VerifiedRecord> = HashMap::with_capacity(ver_list.len());
     for r in ver_list {
-        ver_map.insert(r.branch_tag.clone(), r);
+        if ver_map.insert(r.branch_tag.clone(), r).is_some() {
+            return Err(format!(
+                "Duplicate verified record in {}",
+                ver_path.display()
+            ));
+        }
     }
 
-    let ctx = crate::tensor::load_or_build_target_context(&cfg.target_id, &cfg.specs_cache_dir)?;
+    // Reconstruct context fresh in memory (never trust cached spec files for mode).
+    let ctx = build_target_context_fresh(&cfg.target_id)?;
     let obligation_am = ctx.default_assume_minimal;
     let nodes = reconstruct_leaf_specs(
         &cfg.target_id,
@@ -437,18 +474,12 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
 
     for tag in &sorted_tags {
         let rec = ver_map.get(tag).unwrap().clone();
-        let spec = nodes.get(tag).cloned().unwrap_or_else(|| LeafSpec {
-            target_id: cfg.target_id.clone(),
-            branch_id: rec.branch_id,
-            branch_tag: rec.branch_tag.clone(),
-            a_orbit_idx: None,
-            b_orbit_idx: None,
-            assume_minimal: obligation_am,
-            is_refutation: rec.is_refutation,
-            refute_cubes: Vec::new(),
-            rec_level: rec.rec_level,
-            cube_lits: Vec::new(),
-        });
+        let spec = nodes.get(tag).cloned().ok_or_else(|| {
+            format!(
+                "Record '{}' not found in reconstructed tree from canonical roots/edges (synthetic empty-cube fallback forbidden)",
+                tag
+            )
+        })?;
         if let Some(arch) = find_archive_path(&cfg.repo_root, &cfg.lrat_dir, &cfg.target_id, &rec)
         {
             if rec.cnf_encoding.as_deref() == Some(KG3_ENCODING) {
@@ -479,11 +510,7 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
         }
     }
 
-    let cache = Arc::new(BaseCnfCache::new(
-        cfg.repo_root.clone(),
-        cfg.specs_cache_dir.clone(),
-        cfg.base_cache_dir.clone(),
-    ));
+    let cache = Arc::new(BaseCnfCache::new_in_memory(cfg.repo_root.clone()));
     // Preload base branch CNFs once before spawning worker threads.
     for am in [true, false] {
         let mut bids: Vec<usize> = branch_modes
@@ -523,7 +550,7 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
         let tools_c = tools.clone();
         let cache_c = Arc::clone(&cache);
         let tmpl_c = templates.clone();
-        let tmp_c = cfg.tmp_dir.clone();
+        let tmp_c = scratch.0.clone();
         let stop_c = Arc::clone(&stop);
         let pin_cpu = if cpus.is_empty() {
             None
@@ -557,6 +584,7 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
             set_worker_pin_cpu(None);
         }));
     }
+    drop(rx_job);
     drop(tx_res);
 
     let total_archived = jobs.len();
@@ -617,15 +645,22 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
         }
     }
 
-    let _ = feeder.join();
-    for h in handles {
-        let _ = h.join();
+    let mut worker_panic = false;
+    if feeder.join().is_err() {
+        worker_panic = true;
     }
+    for h in handles {
+        if h.join().is_err() {
+            worker_panic = true;
+        }
+    }
+    drop(scratch);
 
     let wall_sec = t0.elapsed().as_secs_f64();
+    let short_count = !a2_stopped && (archived_verified + archived_failed != total_archived);
     let term_status = if a2_stopped {
         "interrupted"
-    } else if archived_failed > 0 {
+    } else if archived_failed > 0 || worker_panic || short_count {
         "failed"
     } else {
         "completed"
@@ -644,6 +679,8 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
 
     let report = json!({
         "ts": utc_now_iso(),
+        "diagnostic_only": true,
+        "not_a_closure_certificate": true,
         "target_id": cfg.target_id,
         "run_dir": cfg.run_dir.display().to_string(),
         "lrat_dir": cfg.lrat_dir.display().to_string(),
@@ -657,6 +694,7 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
         "archived_failed": archived_failed,
         "sha256_mismatches": sha256_mismatches,
         "missing_leaves_count": missing_leaves.len(),
+        "worker_panic": worker_panic,
         "stopped_by_a2": a2_stopped,
         "wall_sec": (wall_sec * 1000.0).round() / 1000.0,
         "total_check_cpu_sec": (total_check_cpu_sec * 1000.0).round() / 1000.0,
@@ -667,7 +705,7 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
         .map_err(|e| format!("Failed writing {}: {e}", cfg.out_path.display()))?;
 
     outln!(
-        "[VERIFY_LRAT_BATCH] target={} total={} verified={} failed={} missing={} wall={:.2}s check_cpu={:.2}s out={}",
+        "[VERIFY_LRAT_BATCH:DIAGNOSTIC_ONLY] target={} total={} verified={} failed={} missing={} wall={:.2}s check_cpu={:.2}s out={}",
         cfg.target_id,
         total_records,
         archived_verified,
@@ -681,6 +719,15 @@ pub fn run_verify_lrat_batch(cfg: ReplayConfig) -> Result<bool, String> {
     if a2_stopped {
         acknowledge_a2_stop();
         return Ok(true);
+    }
+    if worker_panic || short_count {
+        return Err(format!(
+            "verify-lrat-batch internal failure for {}: worker_panic={} completed={}/{}",
+            cfg.target_id,
+            worker_panic,
+            archived_verified + archived_failed,
+            total_archived
+        ));
     }
     if archived_failed > 0 || !missing_leaves.is_empty() {
         return Err(format!(
@@ -718,5 +765,60 @@ mod tests {
         assert_eq!(nodes["t_b000_R1_c001"].cube_lits, vec![-5]);
         assert!(nodes["t_b000_R1_ref"].is_refutation);
         assert_eq!(nodes["t_b000_R1_ref"].refute_cubes, vec![vec![5], vec![-5]]);
+    }
+
+    #[test]
+    fn h5_batch_replay_rejects_limit_zero_and_empty_journal() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let scratch = Scratch::new(&std::env::temp_dir()).unwrap();
+        let run_dir = scratch.0.join("run");
+        fs::create_dir_all(&run_dir).unwrap();
+        let base_cfg = |limit: Option<usize>| ReplayConfig {
+            repo_root: root.clone(),
+            run_dir: run_dir.clone(),
+            target_id: "rect1x1x1_f2_r1_m0".into(),
+            lrat_dir: scratch.0.join("lrat"),
+            specs_cache_dir: scratch.0.join("specs"),
+            base_cache_dir: scratch.0.join("base"),
+            tmp_dir: scratch.0.join("tmp"),
+            out_path: scratch.0.join("out.json"),
+            workers: 1,
+            pin_mode: PinMode::Off,
+            timeout_sec: 10.0,
+            limit,
+        };
+        let err0 = run_verify_lrat_batch(base_cfg(Some(0))).unwrap_err();
+        assert!(err0.contains("limit 0"), "Unexpected error: {err0}");
+
+        // Write valid state.json with empty verified journal -> MUST fail (not succeed vacuously!)
+        let tools = ToolPaths::from_repo_root(&root);
+        if !tools.lrat_check.is_file() {
+            return;
+        }
+        let state = json!({
+            "version": 1,
+            "targets": {
+                "rect1x1x1_f2_r1_m0": {
+                    "target_id": "rect1x1x1_f2_r1_m0",
+                    "status": "ACTIVE",
+                    "q": 2,
+                    "core_rank": 1,
+                    "peel_cost": 0,
+                    "implied_full_lb_if_unsat": 2,
+                    "core_dims": [1, 1, 1],
+                    "mode_perm": [0, 1, 2],
+                    "n_base_branches": 1,
+                    "aut_meta": {}
+                }
+            }
+        });
+        fs::write(run_dir.join("state.json"), serde_json::to_string(&state).unwrap()).unwrap();
+        let err_empty = run_verify_lrat_batch(base_cfg(None)).unwrap_err();
+        assert!(err_empty.contains("empty verified journal"), "Unexpected error: {err_empty}");
     }
 }

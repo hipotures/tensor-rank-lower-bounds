@@ -1219,7 +1219,9 @@ pub fn generate_tautology_cubes(vars: &[i32]) -> Vec<Vec<i32>> {
     cubes
 }
 
-pub fn verify_sat_via_python(
+/// Pure-Rust SAT witness decoding & tensor-entry verification (zero Python; H7).
+/// Uses an opaque exclusive temporary file inside `tmp_dir` (never embeds raw branch tags; H3).
+pub fn verify_sat_model_rust(
     tools: &ToolPaths,
     target_id: &str,
     branch_id: usize,
@@ -1233,13 +1235,16 @@ pub fn verify_sat_via_python(
 ) -> Result<String, String> {
     let t0 = Instant::now();
     let model_path = tmp_dir.join(format!(
-        "sat_model_{}_{}.txt",
+        "sat_model_{}_{:016x}.txt",
         std::process::id(),
-        branch_tag
+        rand::random::<u64>()
     ));
     {
-        let mut f =
-            File::create(&model_path).map_err(|e| format!("Failed creating model file: {}", e))?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&model_path)
+            .map_err(|e| format!("Failed creating model file: {}", e))?;
         f.write_all(model_text.as_bytes())
             .map_err(|e| format!("Failed writing model file: {}", e))?;
     }

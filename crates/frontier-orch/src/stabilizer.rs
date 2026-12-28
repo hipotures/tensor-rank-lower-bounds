@@ -156,9 +156,10 @@ impl FqMat {
         for i in 0..d {
             let mut acc = 0u32;
             for j in 0..d {
-                acc += (self.data[i * d + j] as u32) * ((v[j] % self.q) as u32);
+                let prod = ((self.data[i * d + j] as u32) * ((v[j] % self.q) as u32)) % q;
+                acc = (acc + prod) % q;
             }
-            out[i] = (acc % q) as u8;
+            out[i] = acc as u8;
         }
         out
     }
@@ -1244,8 +1245,11 @@ impl CnfAcc {
     }
 
     fn new_var(&mut self) -> i32 {
-        self.n_vars += 1;
-        self.n_vars as i32
+        self.n_vars = self
+            .n_vars
+            .checked_add(1)
+            .expect("Stabilizer CNF variable count overflow");
+        i32::try_from(self.n_vars).expect("Stabilizer CNF variable ID exceeds i32::MAX")
     }
 
     fn add(&mut self, cl: Vec<i32>) {
@@ -1555,11 +1559,51 @@ pub struct TargetAutGroup {
 }
 
 impl TargetAutGroup {
+    #[allow(dead_code)]
     pub fn load_from_spec_file(spec_path: &Path) -> Result<Self, String> {
         let raw = fs::read_to_string(spec_path)
             .map_err(|e| format!("Failed to read target spec {}: {e}", spec_path.display()))?;
         let spec: TargetSpecJson = serde_json::from_str(&raw)
             .map_err(|e| format!("Failed to parse target spec {}: {e}", spec_path.display()))?;
+        Self::from_spec(spec)
+    }
+
+    /// Construct the ambient automorphism group purely in memory from a freshly reconstructed
+    /// `TargetContext` (zero untrusted disk spec cache reads).
+    pub fn from_context(ctx: &crate::tensor::TargetContext) -> Result<Self, String> {
+        let branch_specs = ctx
+            .branch_specs
+            .iter()
+            .map(|b| BranchSpecJson {
+                fixed_A0: b.fixed_a0.clone(),
+                fixed_B0: b.fixed_b0.clone(),
+                forbidden_A_vecs: b.forbidden_a_vecs.clone(),
+                forbidden_B_vecs: b.forbidden_b_vecs.clone(),
+            })
+            .collect();
+        let lifts = ctx.lifts.as_ref().map(|l| {
+            [
+                l[0].iter()
+                    .map(|r| r.iter().map(|&x| x as i64).collect())
+                    .collect(),
+                l[1].iter()
+                    .map(|r| r.iter().map(|&x| x as i64).collect())
+                    .collect(),
+                l[2].iter()
+                    .map(|r| r.iter().map(|&x| x as i64).collect())
+                    .collect(),
+            ]
+        });
+        let spec = TargetSpecJson {
+            q: ctx.q,
+            tc_dims: ctx.tc.dims,
+            tc_entries_list: ctx.tc.entries_list(),
+            mode_perm: ctx.mode_perm,
+            branch_specs,
+            lifts,
+            orig_op: ctx.orig_op.clone(),
+            orig_n: ctx.orig_n.clone(),
+        };
         Self::from_spec(spec)
     }
 

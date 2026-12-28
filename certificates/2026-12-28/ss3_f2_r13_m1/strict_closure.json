@@ -1,12 +1,29 @@
 {
-  "ts": "2026-12-28T03:21:32Z",
+  "ts": "2026-12-28T14:22:42Z",
   "passed": true,
+  "tree_closed": true,
+  "lower_bound_established": true,
+  "conclusion_kind": "GROUNDED_M1_LOWER_BOUND",
+  "established_core_lower_bound": 14,
+  "established_full_lower_bound": 14,
+  "predecessor_chain": [
+    {
+      "target_id": "ss3_f2_r12_m0",
+      "assume_minimal": false,
+      "core_rank": 12,
+      "established_core_lower_bound": 13,
+      "core_tensor_sha256": "c79abd8f789b13810ac4b9d024190ba5af23a6677a18cb77738b62e00c4ef56b",
+      "verified_leaves": 37,
+      "manifest_sha256": "ffa56a1326e35b7f1ee60ac955d49fcd15ef2d54deb1b167301ce97de5adc5ca",
+      "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3"
+    }
+  ],
   "obligation": {
     "target_id": "ss3_f2_r13_m1",
     "q": 2,
     "core_rank": 13,
     "peel_cost": 0,
-    "implied_full_lb_if_unsat": 14,
+    "conditional_full_lb_if_premise_holds": 14,
     "core_dims": [
       6,
       6,
@@ -17,9 +34,12 @@
       1,
       2
     ],
+    "core_tensor_sha256": "c79abd8f789b13810ac4b9d024190ba5af23a6677a18cb77738b62e00c4ef56b",
     "n_base_branches": 37,
     "assume_minimal": true,
-    "stabilizer_c0": true
+    "minimality_source": "explicit_suffix_m1",
+    "stabilizer_c0": true,
+    "stabilizer_policy": "root-frozen:stab-h-v2"
   },
   "total_roots": 37,
   "closed_roots": 37,
@@ -28,9 +48,22 @@
   "verified_leaves": 37,
   "failed_leaves": 0,
   "missing_leaves": 0,
+  "manifest_sha256": "8f85d72b4c54dbc6c133fcf8b22d4a94f31af17d1fd089cad9f1ea5e464a2a49",
   "checker_path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
   "checker_sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3",
-  "wall_sec": 2.44,
-  "check_cpu_sec": 21.143,
+  "trusted_external_binaries": [
+    {
+      "role": "lrat_checker",
+      "path": "/home/user/DEV/tensor-rank-lower-bounds/work/bin/lrat-check-frontier",
+      "sha256": "48e8991c328ba0e78697e2085209b0f449fb2cfa658d48a1e7da221f332041f3"
+    },
+    {
+      "role": "zstd_decompressor",
+      "path": "/usr/bin/zstd",
+      "sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c"
+    }
+  ],
+  "wall_sec": 2.416,
+  "check_cpu_sec": 21.191,
   "failures": []
 }

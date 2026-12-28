@@ -10,13 +10,26 @@ use std::collections::{HashMap, HashSet};
 pub const MAX_ENUM_PROFILES: usize = 20_000;
 pub const MAX_ENUM_CLAUSES: usize = 100_000;
 pub const MAX_DIRECTIONS: usize = 63;
+/// Maximum supported mode width for u64 bit-packed F2 contraction encoders.
+/// Widths > 63 would alias bit positions modulo 64 on release builds and are strictly rejected.
+pub const MAX_F2_CONTRACTION_WIDTH: usize = 63;
+
+fn validate_f2_dims(dims: [usize; 3]) -> Result<(), String> {
+    if dims.iter().any(|&d| d == 0 || d > MAX_F2_CONTRACTION_WIDTH) {
+        return Err(format!(
+            "Unsupported F2 contraction dimensions {:?}: all three modes must be in 1..={} (u64 bit-packing rejects width > 63 to prevent shift aliasing)",
+            dims, MAX_F2_CONTRACTION_WIDTH
+        ));
+    }
+    Ok(())
+}
 
 // ---------------------------------------------------------------------------
-// F_2 Helpers (bit-packed up to 64 dims)
+// F_2 Helpers (bit-packed strictly up to 63 dims)
 // ---------------------------------------------------------------------------
 
 fn f2_directions(dimension: usize) -> Vec<u64> {
-    assert!(dimension <= 63);
+    assert!(dimension >= 1 && dimension <= MAX_F2_CONTRACTION_WIDTH);
     if dimension <= 6 {
         return (1u64..(1u64 << dimension)).collect();
     }
@@ -39,6 +52,7 @@ fn f2_directions(dimension: usize) -> Vec<u64> {
 }
 
 fn f2_rref(rows: &[u64], width: usize) -> (Vec<u64>, Vec<usize>) {
+    assert!(width <= MAX_F2_CONTRACTION_WIDTH);
     let mut mat = rows.to_vec();
     let mut pivots = Vec::new();
     for j in 0..width {
@@ -59,6 +73,7 @@ fn f2_rref(rows: &[u64], width: usize) -> (Vec<u64>, Vec<usize>) {
 }
 
 fn f2_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
+    assert!(width <= MAX_F2_CONTRACTION_WIDTH);
     let (reduced, pivots) = f2_rref(rows, width);
     let piv_set: HashSet<usize> = pivots.iter().copied().collect();
     let mut basis = Vec::new();
@@ -78,6 +93,7 @@ fn f2_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
 }
 
 fn f2_min_weight_nullspace(rows: &[u64], width: usize) -> Vec<u64> {
+    assert!(width <= MAX_F2_CONTRACTION_WIDTH);
     if width > 12 {
         return f2_nullspace(rows, width);
     }
@@ -176,6 +192,7 @@ pub fn extra_clauses_f2_v1(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
     let true_lit = cnf.new_var();
     cnf.add(vec![true_lit]);
@@ -271,6 +288,7 @@ pub fn extra_clauses_f2_auto(
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     if !(1..=4).contains(&da) || !(1..=32).contains(&rank) {
         return extra_clauses_f2_v1(enc, tensor);
     }
@@ -415,6 +433,7 @@ fn get_parity_cached(
     col: usize,
     mask: u64,
 ) -> i32 {
+    assert!(factors.len() <= MAX_F2_CONTRACTION_WIDTH);
     let key = (axis, col, mask);
     if let Some(&lit) = cache.get(&key) {
         return lit;
@@ -439,6 +458,7 @@ pub fn extra_clauses_f2_v2(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
     let true_lit = cnf.new_var();
     cnf.add(vec![true_lit]);
@@ -532,6 +552,7 @@ pub fn extra_clauses_f2_v3(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
     let true_lit = cnf.new_var();
     cnf.add(vec![true_lit]);
@@ -853,6 +874,7 @@ pub fn extra_clauses_f2_v4(enc: &EncodedInstance, tensor: &IntTensor) -> Result<
     if enc.dims_abc != [da, db, dc] {
         return Err("Tensor geometry and factor layout differ".into());
     }
+    validate_f2_dims([da, db, dc])?;
     let mut cnf = CnfBuilder::with_start_vars(enc.cnf.n_vars);
     let true_lit = cnf.new_var();
     cnf.add(vec![true_lit]);
@@ -1520,4 +1542,128 @@ pub fn build_contraction_clauses(
         other => return Err(format!("Unsupported contraction encoding '{other}'")),
     };
     Ok((extra.n_vars, extra.clauses))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoder::{build_encoded_branch, FactorVars};
+    use crate::tensor::build_target_context_fresh;
+    use nodus::{Lit, SolveBudget, SolveStatus, Solver, SolverConfig};
+
+    fn solve_clauses(n_vars: usize, base: &[Vec<i32>], extra: &[Vec<i32>], assumptions: &[i32]) -> SolveStatus {
+        let mut s = Solver::new(n_vars, SolverConfig::default());
+        for cl in base.iter().chain(extra.iter()) {
+            let lits: Vec<Lit> = cl
+                .iter()
+                .map(|&x| {
+                    let v = x.unsigned_abs() - 1;
+                    if x > 0 { Lit::pos(v) } else { Lit::neg(v) }
+                })
+                .collect();
+            s.add_clause(&lits);
+        }
+        for &a in assumptions {
+            let v = a.unsigned_abs() - 1;
+            let lit = if a > 0 { Lit::pos(v) } else { Lit::neg(v) };
+            s.add_clause(&[lit]);
+        }
+        s.solve(SolveBudget::default())
+    }
+
+    /// Build exact SAT assignment for the canonical 1 ⊗ I_k witness on rect1x1xk_f2_rk_m0.
+    /// Term 0 uses (1, e_0, e_0); tail terms 1..k use (1, e_{k-1}, e_{k-1}) .. (1, e_1, e_1)
+    /// so tail columns are weakly lex-increasing as required by encode_f2_rank (MSB at row 0).
+    fn identity_witness_units(enc: &EncodedInstance, k: usize) -> Vec<i32> {
+        let FactorVars::F2 { a, b, c } = &enc.vars else {
+            panic!("Expected F2 vars");
+        };
+        // Wait: tail columns 1..k must satisfy col[m] <=_lex col[m+1] on (a, b) with MSB at index 0.
+        // Vector e_{k-1} has bit 1 at LSB (row k-1), e_{k-2} at row k-2, ..., e_1 at row 1.
+        // So e_{k-1} < e_{k-2} < ... < e_1 in MSB-first lex order!
+        let mut units = Vec::with_capacity(k + 2 * k * k);
+        for col in 0..k {
+            units.push(a[0][col]); // A[0][col] = 1
+            let basis_idx = if col == 0 { 0 } else { k - col };
+            for row in 0..k {
+                let b_var = b[row][col];
+                let c_var = c[row][col];
+                if row == basis_idx {
+                    units.push(b_var);
+                    units.push(c_var);
+                } else {
+                    units.push(-b_var);
+                    units.push(-c_var);
+                }
+            }
+        }
+        units
+    }
+
+    /// Regression test for Audit C2 (u64 shift aliasing for width >= 64):
+    /// - Width 63 (`rect1x1x63_f2_r63_m0`): all F2 contraction modes succeed and preserve SAT
+    ///   for the `1 ⊗ I_63` witness.
+    /// - Width 64 (`rect1x1x64_f2_r64_m0`) and Width 65 (`rect1x1x65_f2_r65_m0`, Astra's exact
+    ///   counterexample `1 ⊗ I_65`): ALL F2 contraction modes (`v1`, `v2`, `v3`, `v4`, `auto`)
+    ///   return an explicit unsupported-width error instead of emitting aliased clauses, and
+    ///   the base formula for `rect1x1x65_f2_r65_m0` is SAT (NOT falsely refuted).
+    #[test]
+    fn c2_f2_contraction_width_boundary_63_64_65() {
+        let modes = [
+            "f2-contraction-tight-v1",
+            "f2-contraction-tight-v2",
+            "f2-contraction-tight-v3",
+            "f2-contraction-tight-v4",
+            "f2-contraction-auto-v1",
+        ];
+
+        // 1. Width 63: accepted across all F2 modes and preserves the 1 ⊗ I_63 witness
+        let ctx63 = build_target_context_fresh("rect1x1x63_f2_r63_m0").unwrap();
+        assert_eq!(ctx63.tc.dims, [1, 63, 63]);
+        let enc63 = build_encoded_branch(&ctx63, 0, false).unwrap();
+        let witness63 = identity_witness_units(&enc63, 63);
+        for mode in modes {
+            let (nv, extra) = build_contraction_clauses(
+                mode,
+                &enc63,
+                &ctx63.tc,
+                &ctx63.branch_specs[0],
+                false,
+            )
+            .unwrap_or_else(|e| panic!("Width 63 must succeed for {mode}: {e}"));
+            assert_eq!(
+                solve_clauses(nv, &enc63.cnf.clauses, &extra, &witness63),
+                SolveStatus::Sat,
+                "Width 63 with {mode} must remain SAT under 1 ⊗ I_63 witness"
+            );
+        }
+
+        // 2. Width 64 and Width 65 (Astra's exact rect1x1x65_f2_r65_m0): MUST return Err on all F2 modes
+        for (tid, k) in [("rect1x1x64_f2_r64_m0", 64usize), ("rect1x1x65_f2_r65_m0", 65usize)] {
+            let ctx = build_target_context_fresh(tid).unwrap();
+            assert_eq!(ctx.tc.dims, [1, k, k]);
+            let enc = build_encoded_branch(&ctx, 0, false).unwrap();
+            for mode in modes {
+                let err = build_contraction_clauses(
+                    mode,
+                    &enc,
+                    &ctx.tc,
+                    &ctx.branch_specs[0],
+                    false,
+                )
+                .expect_err(&format!("{tid} (width {k}) MUST be rejected by {mode}"));
+                assert!(
+                    err.contains("Unsupported F2 contraction dimensions"),
+                    "Unexpected error for {tid}/{mode}: {err}"
+                );
+            }
+            // Confirm Astra's 1 ⊗ I_65 witness satisfies the base CNF (NOT falsely refuted)
+            let witness = identity_witness_units(&enc, k);
+            assert_eq!(
+                solve_clauses(enc.cnf.n_vars, &enc.cnf.clauses, &[], &witness),
+                SolveStatus::Sat,
+                "{tid} base CNF MUST be SAT under 1 ⊗ I_{k} witness"
+            );
+        }
+    }
 }
