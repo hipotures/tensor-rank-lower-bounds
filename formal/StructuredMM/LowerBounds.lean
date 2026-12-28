@@ -4,6 +4,8 @@ import StructuredMM.LowerBounds.CNFSoundness
 import StructuredMM.LowerBounds.ContractionSoundness
 import StructuredMM.LowerBounds.StructuredTensors
 import StructuredMM.LowerBounds.Certificates
+import StructuredMM.LowerBounds.TriangularCores
+import StructuredMM.LowerBounds.F3Rank13
 
 /-!
 # Structured Matrix Multiplication Tensor-Rank Lower Bounds (`StructuredMM.LowerBounds`)
