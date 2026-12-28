@@ -308,14 +308,14 @@ impl CnfBuilder {
         self.clauses.push(vec![y, -x1, -x2]);
     }
 
-    pub fn add_xor_const(&mut self, lits: &[i32], target: u8) {
+    pub fn try_add_xor_const(&mut self, lits: &[i32], target: u8) -> Result<(), String> {
         let mut cur = lits.to_vec();
         let target = target & 1;
         while cur.len() > 4 {
             let mut nxt = Vec::with_capacity((cur.len() + 2) / 3);
             let mut i = 0;
             while i + 3 <= cur.len() {
-                let y = self.new_var();
+                let y = self.try_new_var()?;
                 self.add_small_xor(&[cur[i], cur[i + 1], cur[i + 2], y], 0);
                 nxt.push(y);
                 i += 3;
@@ -327,6 +327,7 @@ impl CnfBuilder {
             cur = nxt;
         }
         self.add_small_xor(&cur, target);
+        Ok(())
     }
 
     fn add_small_xor(&mut self, lits: &[i32], target: u8) {
@@ -347,10 +348,15 @@ impl CnfBuilder {
         }
     }
 
-    pub fn add_lex(&mut self, xs: &[i32], ys: &[i32], strict: bool) {
+    pub fn try_add_lex(&mut self, xs: &[i32], ys: &[i32], strict: bool) -> Result<(), String> {
         let k = xs.len();
-        assert_eq!(ys.len(), k);
-        assert!(k >= 1);
+        if ys.len() != k || k == 0 {
+            return Err(format!(
+                "Invalid lex comparison lengths: xs={}, ys={}",
+                xs.len(),
+                ys.len()
+            ));
+        }
         if k == 1 {
             if strict {
                 self.add(vec![-xs[0]]);
@@ -358,15 +364,15 @@ impl CnfBuilder {
             } else {
                 self.add(vec![-xs[0], ys[0]]);
             }
-            return;
+            return Ok(());
         }
         self.add(vec![-xs[0], ys[0]]);
-        let mut prev_eq = self.new_var();
+        let mut prev_eq = self.try_new_var()?;
         self.add(vec![-xs[0], -ys[0], prev_eq]);
         self.add(vec![xs[0], ys[0], prev_eq]);
         for i in 1..(k - 1) {
             self.add(vec![-prev_eq, -xs[i], ys[i]]);
-            let nxt_eq = self.new_var();
+            let nxt_eq = self.try_new_var()?;
             self.add(vec![-prev_eq, -xs[i], -ys[i], nxt_eq]);
             self.add(vec![-prev_eq, xs[i], ys[i], nxt_eq]);
             prev_eq = nxt_eq;
@@ -377,6 +383,7 @@ impl CnfBuilder {
         } else {
             self.add(vec![-prev_eq, -xs[k - 1], ys[k - 1]]);
         }
+        Ok(())
     }
 
     pub fn add_table(&mut self, vars_list: &[i32], table: &[Vec<i32>]) {
@@ -439,7 +446,7 @@ pub struct EncodedInstance {
     pub f2_order: Option<(bool, usize, Option<Vec<i64>>)>,
 }
 
-pub fn encode_f2_rank(
+pub fn try_encode_f2_rank(
     tc: &IntTensor,
     rank: usize,
     assume_minimal: bool,
@@ -449,27 +456,43 @@ pub fn encode_f2_rank(
     forbidden_b_vecs: &[Vec<i64>],
     lex_start_col: usize,
     mode_perm: Option<[usize; 3]>,
-) -> EncodedInstance {
+) -> Result<EncodedInstance, String> {
     let perm = mode_perm.unwrap_or_else(|| canonical_mode_perm(tc.dims));
     let tp = permute_tensor(tc, perm);
     let [d_a, d_b, d_c] = tp.dims;
+    check_encoded_var_budget(2, [d_a, d_b, d_c], rank, lex_start_col)?;
     let mut cnf = CnfBuilder::new();
 
-    let a_vars: Vec<Vec<i32>> = (0..d_a)
-        .map(|_| (0..rank).map(|_| cnf.new_var()).collect())
-        .collect();
-    let b_vars: Vec<Vec<i32>> = (0..d_b)
-        .map(|_| (0..rank).map(|_| cnf.new_var()).collect())
-        .collect();
-    let c_vars: Vec<Vec<i32>> = (0..d_c)
-        .map(|_| (0..rank).map(|_| cnf.new_var()).collect())
-        .collect();
+    let mut a_vars = Vec::with_capacity(d_a);
+    for _ in 0..d_a {
+        let mut row = Vec::with_capacity(rank);
+        for _ in 0..rank {
+            row.push(cnf.try_new_var()?);
+        }
+        a_vars.push(row);
+    }
+    let mut b_vars = Vec::with_capacity(d_b);
+    for _ in 0..d_b {
+        let mut row = Vec::with_capacity(rank);
+        for _ in 0..rank {
+            row.push(cnf.try_new_var()?);
+        }
+        b_vars.push(row);
+    }
+    let mut c_vars = Vec::with_capacity(d_c);
+    for _ in 0..d_c {
+        let mut row = Vec::with_capacity(rank);
+        for _ in 0..rank {
+            row.push(cnf.try_new_var()?);
+        }
+        c_vars.push(row);
+    }
 
     let mut p_vars = vec![vec![vec![0i32; rank]; d_b]; d_a];
     for a in 0..d_a {
         for b in 0..d_b {
             for m in 0..rank {
-                p_vars[a][b][m] = cnf.new_var();
+                p_vars[a][b][m] = cnf.try_new_var()?;
             }
         }
     }
@@ -487,11 +510,11 @@ pub fn encode_f2_rank(
                 let target = (tp.entries.get(&(a, b, c)).copied().unwrap_or(0) & 1) as u8;
                 let mut zs = Vec::with_capacity(rank);
                 for m in 0..rank {
-                    let z = cnf.new_var();
+                    let z = cnf.try_new_var()?;
                     cnf.add_and(z, p_vars[a][b][m], c_vars[c][m]);
                     zs.push(z);
                 }
-                cnf.add_xor_const(&zs, target);
+                cnf.try_add_xor_const(&zs, target)?;
             }
         }
     }
@@ -505,8 +528,9 @@ pub fn encode_f2_rank(
     }
 
     if let Some(fa0) = fixed_a0 {
-        assert_eq!(fa0.len(), d_a);
-        assert!(lex_start_col >= 1);
+        if fa0.len() != d_a || lex_start_col < 1 {
+            return Err("Invalid fixed_a0 dimensions or lex_start_col for F2 encoding".into());
+        }
         for (a, &val) in fa0.iter().enumerate() {
             cnf.add(vec![if (val & 1) != 0 {
                 a_vars[a][0]
@@ -516,8 +540,9 @@ pub fn encode_f2_rank(
         }
     }
     if let Some(fb0) = fixed_b0 {
-        assert_eq!(fb0.len(), d_b);
-        assert!(lex_start_col >= 1);
+        if fb0.len() != d_b || lex_start_col < 1 {
+            return Err("Invalid fixed_b0 dimensions or lex_start_col for F2 encoding".into());
+        }
         for (b, &val) in fb0.iter().enumerate() {
             cnf.add(vec![if (val & 1) != 0 {
                 b_vars[b][0]
@@ -527,7 +552,9 @@ pub fn encode_f2_rank(
         }
     }
     for vec in forbidden_a_vecs {
-        assert_eq!(vec.len(), d_a);
+        if vec.len() != d_a {
+            return Err("Invalid forbidden_a_vec length for F2 encoding".into());
+        }
         for m in 1..rank {
             cnf.add(
                 (0..d_a)
@@ -537,7 +564,9 @@ pub fn encode_f2_rank(
         }
     }
     for vec in forbidden_b_vecs {
-        assert_eq!(vec.len(), d_b);
+        if vec.len() != d_b {
+            return Err("Invalid forbidden_b_vec length for F2 encoding".into());
+        }
         for m in 0..rank {
             cnf.add(
                 (0..d_b)
@@ -558,10 +587,10 @@ pub fn encode_f2_rank(
             xs.push(b_vars[b][m]);
             ys.push(b_vars[b][m + 1]);
         }
-        cnf.add_lex(&xs, &ys, assume_minimal);
+        cnf.try_add_lex(&xs, &ys, assume_minimal)?;
     }
 
-    EncodedInstance {
+    Ok(EncodedInstance {
         q: 2,
         rank,
         perm,
@@ -573,10 +602,11 @@ pub fn encode_f2_rank(
             c: c_vars,
         },
         f2_order: Some((assume_minimal, lex_start_col, fixed_a0.map(|v| v.to_vec()))),
-    }
+    })
 }
 
-pub fn encode_f3_rank(
+#[cfg(test)]
+pub fn encode_f2_rank(
     tc: &IntTensor,
     rank: usize,
     assume_minimal: bool,
@@ -587,121 +617,166 @@ pub fn encode_f3_rank(
     lex_start_col: usize,
     mode_perm: Option<[usize; 3]>,
 ) -> EncodedInstance {
+    try_encode_f2_rank(
+        tc,
+        rank,
+        assume_minimal,
+        fixed_a0,
+        fixed_b0,
+        forbidden_a_vecs,
+        forbidden_b_vecs,
+        lex_start_col,
+        mode_perm,
+    )
+    .expect("encode_f2_rank failed")
+}
+
+pub fn try_encode_f3_rank(
+    tc: &IntTensor,
+    rank: usize,
+    assume_minimal: bool,
+    fixed_a0: Option<&[i64]>,
+    fixed_b0: Option<&[i64]>,
+    forbidden_a_vecs: &[Vec<i64>],
+    forbidden_b_vecs: &[Vec<i64>],
+    lex_start_col: usize,
+    mode_perm: Option<[usize; 3]>,
+) -> Result<EncodedInstance, String> {
     let perm = mode_perm.unwrap_or_else(|| canonical_mode_perm(tc.dims));
     let tp = permute_tensor(tc, perm);
     let [d_a, d_b, d_c] = tp.dims;
+    check_encoded_var_budget(3, [d_a, d_b, d_c], rank, lex_start_col)?;
     let gates = f3_gate_tables();
     let mut cnf = CnfBuilder::new();
 
-    let new_f3_var = |cnf: &mut CnfBuilder| -> (i32, i32) {
-        let nz = cnf.new_var();
-        let neg = cnf.new_var();
+    let new_f3_var = |cnf: &mut CnfBuilder| -> Result<(i32, i32), String> {
+        let nz = cnf.try_new_var()?;
+        let neg = cnf.try_new_var()?;
         cnf.add(vec![nz, -neg]);
-        (nz, neg)
+        Ok((nz, neg))
     };
 
-    let add_f3_mul = |cnf: &mut CnfBuilder, x: (i32, i32), y: (i32, i32)| -> (i32, i32) {
-        let (x_nz, x_neg) = x;
-        let (y_nz, y_neg) = y;
-        let p_nz = cnf.new_var();
-        let p_neg = cnf.new_var();
-        cnf.add_and(p_nz, x_nz, y_nz);
-        cnf.add(vec![-p_neg, p_nz]);
-        cnf.add(vec![-p_nz, -x_neg, -y_neg, -p_neg]);
-        cnf.add(vec![-p_nz, x_neg, y_neg, -p_neg]);
-        cnf.add(vec![-p_nz, -x_neg, y_neg, p_neg]);
-        cnf.add(vec![-p_nz, x_neg, -y_neg, p_neg]);
-        (p_nz, p_neg)
-    };
+    let add_f3_mul =
+        |cnf: &mut CnfBuilder, x: (i32, i32), y: (i32, i32)| -> Result<(i32, i32), String> {
+            let (x_nz, x_neg) = x;
+            let (y_nz, y_neg) = y;
+            let p_nz = cnf.try_new_var()?;
+            let p_neg = cnf.try_new_var()?;
+            cnf.add_and(p_nz, x_nz, y_nz);
+            cnf.add(vec![-p_neg, p_nz]);
+            cnf.add(vec![-p_nz, -x_neg, -y_neg, -p_neg]);
+            cnf.add(vec![-p_nz, x_neg, y_neg, -p_neg]);
+            cnf.add(vec![-p_nz, -x_neg, y_neg, p_neg]);
+            cnf.add(vec![-p_nz, x_neg, -y_neg, p_neg]);
+            Ok((p_nz, p_neg))
+        };
 
-    let add_f3_sum_const = |cnf: &mut CnfBuilder, terms: &[(i32, i32)], target: usize| {
-        let target = target % 3;
-        let mut cur = terms.to_vec();
-        while cur.len() > 3 {
-            let mut nxt = Vec::with_capacity((cur.len() + 1) / 2);
-            let mut i = 0;
-            while i + 2 <= cur.len() {
-                let x = cur[i];
-                let y = cur[i + 1];
-                let s_nz = cnf.new_var();
-                let s_neg = cnf.new_var();
-                cnf.add_table(&[x.0, x.1, y.0, y.1, s_nz, s_neg], &gates.add2);
-                nxt.push((s_nz, s_neg));
-                i += 2;
-            }
-            if i < cur.len() {
-                nxt.push(cur[i]);
-            }
-            cur = nxt;
-        }
-        match cur.len() {
-            1 => {
-                let (nz, neg) = cur[0];
-                if target == 0 {
-                    cnf.add(vec![-nz]);
-                    cnf.add(vec![-neg]);
-                } else if target == 1 {
-                    cnf.add(vec![nz]);
-                    cnf.add(vec![-neg]);
-                } else {
-                    cnf.add(vec![nz]);
-                    cnf.add(vec![neg]);
+    let add_f3_sum_const =
+        |cnf: &mut CnfBuilder, terms: &[(i32, i32)], target: usize| -> Result<(), String> {
+            let target = target % 3;
+            let mut cur = terms.to_vec();
+            while cur.len() > 3 {
+                let mut nxt = Vec::with_capacity((cur.len() + 1) / 2);
+                let mut i = 0;
+                while i + 2 <= cur.len() {
+                    let x = cur[i];
+                    let y = cur[i + 1];
+                    let s_nz = cnf.try_new_var()?;
+                    let s_neg = cnf.try_new_var()?;
+                    cnf.add_table(&[x.0, x.1, y.0, y.1, s_nz, s_neg], &gates.add2);
+                    nxt.push((s_nz, s_neg));
+                    i += 2;
                 }
+                if i < cur.len() {
+                    nxt.push(cur[i]);
+                }
+                cur = nxt;
             }
-            2 => {
-                let (x, y) = (cur[0], cur[1]);
-                cnf.add_table(&[x.0, x.1, y.0, y.1], &gates.eq2[target]);
+            match cur.len() {
+                1 => {
+                    let (nz, neg) = cur[0];
+                    if target == 0 {
+                        cnf.add(vec![-nz]);
+                        cnf.add(vec![-neg]);
+                    } else if target == 1 {
+                        cnf.add(vec![nz]);
+                        cnf.add(vec![-neg]);
+                    } else {
+                        cnf.add(vec![nz]);
+                        cnf.add(vec![neg]);
+                    }
+                }
+                2 => {
+                    let (x, y) = (cur[0], cur[1]);
+                    cnf.add_table(&[x.0, x.1, y.0, y.1], &gates.eq2[target]);
+                }
+                3 => {
+                    let (x, y, z) = (cur[0], cur[1], cur[2]);
+                    cnf.add_table(&[x.0, x.1, y.0, y.1, z.0, z.1], &gates.eq3[target]);
+                }
+                _ => {}
             }
-            3 => {
-                let (x, y, z) = (cur[0], cur[1], cur[2]);
-                cnf.add_table(&[x.0, x.1, y.0, y.1, z.0, z.1], &gates.eq3[target]);
-            }
-            _ => {}
-        }
-    };
+            Ok(())
+        };
 
-    let add_proj_norm = |cnf: &mut CnfBuilder, vec: &[(i32, i32)]| {
+    let add_proj_norm = |cnf: &mut CnfBuilder, vec: &[(i32, i32)]| -> Result<(), String> {
         let d = vec.len();
         if d == 0 {
-            return;
+            return Ok(());
         }
         cnf.add(vec![-vec[0].1]);
         if d == 1 {
-            return;
+            return Ok(());
         }
         let mut prev_z = -vec[0].0;
         for i in 1..d {
             cnf.add(vec![-prev_z, -vec[i].1]);
             if i < d - 1 {
-                let nxt_z = cnf.new_var();
+                let nxt_z = cnf.try_new_var()?;
                 cnf.add(vec![-prev_z, vec[i].0, nxt_z]);
                 prev_z = nxt_z;
             }
         }
+        Ok(())
     };
 
-    let a_vars: Vec<Vec<(i32, i32)>> = (0..d_a)
-        .map(|_| (0..rank).map(|_| new_f3_var(&mut cnf)).collect())
-        .collect();
-    let b_vars: Vec<Vec<(i32, i32)>> = (0..d_b)
-        .map(|_| (0..rank).map(|_| new_f3_var(&mut cnf)).collect())
-        .collect();
-    let c_vars: Vec<Vec<(i32, i32)>> = (0..d_c)
-        .map(|_| (0..rank).map(|_| new_f3_var(&mut cnf)).collect())
-        .collect();
+    let mut a_vars = Vec::with_capacity(d_a);
+    for _ in 0..d_a {
+        let mut row = Vec::with_capacity(rank);
+        for _ in 0..rank {
+            row.push(new_f3_var(&mut cnf)?);
+        }
+        a_vars.push(row);
+    }
+    let mut b_vars = Vec::with_capacity(d_b);
+    for _ in 0..d_b {
+        let mut row = Vec::with_capacity(rank);
+        for _ in 0..rank {
+            row.push(new_f3_var(&mut cnf)?);
+        }
+        b_vars.push(row);
+    }
+    let mut c_vars = Vec::with_capacity(d_c);
+    for _ in 0..d_c {
+        let mut row = Vec::with_capacity(rank);
+        for _ in 0..rank {
+            row.push(new_f3_var(&mut cnf)?);
+        }
+        c_vars.push(row);
+    }
 
     for m in 0..rank {
         let col_a: Vec<(i32, i32)> = (0..d_a).map(|a| a_vars[a][m]).collect();
         let col_b: Vec<(i32, i32)> = (0..d_b).map(|b| b_vars[b][m]).collect();
-        add_proj_norm(&mut cnf, &col_a);
-        add_proj_norm(&mut cnf, &col_b);
+        add_proj_norm(&mut cnf, &col_a)?;
+        add_proj_norm(&mut cnf, &col_b)?;
     }
 
     let mut p_vars = vec![vec![vec![(0i32, 0i32); rank]; d_b]; d_a];
     for a in 0..d_a {
         for b in 0..d_b {
             for m in 0..rank {
-                p_vars[a][b][m] = add_f3_mul(&mut cnf, a_vars[a][m], b_vars[b][m]);
+                p_vars[a][b][m] = add_f3_mul(&mut cnf, a_vars[a][m], b_vars[b][m])?;
             }
         }
     }
@@ -717,9 +792,9 @@ pub fn encode_f3_rank(
                     .rem_euclid(3) as usize;
                 let mut zs = Vec::with_capacity(rank);
                 for m in 0..rank {
-                    zs.push(add_f3_mul(&mut cnf, p_vars[a][b][m], c_vars[c][m]));
+                    zs.push(add_f3_mul(&mut cnf, p_vars[a][b][m], c_vars[c][m])?);
                 }
-                add_f3_sum_const(&mut cnf, &zs, target);
+                add_f3_sum_const(&mut cnf, &zs, target)?;
             }
         }
     }
@@ -770,26 +845,32 @@ pub fn encode_f3_rank(
     };
 
     if let Some(fa0) = fixed_a0 {
-        assert_eq!(fa0.len(), d_a);
-        assert!(lex_start_col >= 1);
+        if fa0.len() != d_a || lex_start_col < 1 {
+            return Err("Invalid fixed_a0 dimensions or lex_start_col for F3 encoding".into());
+        }
         let col_a: Vec<(i32, i32)> = (0..d_a).map(|a| a_vars[a][0]).collect();
         fix_f3_vec(&mut cnf, &col_a, fa0);
     }
     if let Some(fb0) = fixed_b0 {
-        assert_eq!(fb0.len(), d_b);
-        assert!(lex_start_col >= 1);
+        if fb0.len() != d_b || lex_start_col < 1 {
+            return Err("Invalid fixed_b0 dimensions or lex_start_col for F3 encoding".into());
+        }
         let col_b: Vec<(i32, i32)> = (0..d_b).map(|b| b_vars[b][0]).collect();
         fix_f3_vec(&mut cnf, &col_b, fb0);
     }
     for vec in forbidden_a_vecs {
-        assert_eq!(vec.len(), d_a);
+        if vec.len() != d_a {
+            return Err("Invalid forbidden_a_vec length for F3 encoding".into());
+        }
         for m in 1..rank {
             let col_a: Vec<(i32, i32)> = (0..d_a).map(|a| a_vars[a][m]).collect();
             forbid_f3_vec(&mut cnf, &col_a, vec);
         }
     }
     for vec in forbidden_b_vecs {
-        assert_eq!(vec.len(), d_b);
+        if vec.len() != d_b {
+            return Err("Invalid forbidden_b_vec length for F3 encoding".into());
+        }
         for m in 0..rank {
             let col_b: Vec<(i32, i32)> = (0..d_b).map(|b| b_vars[b][m]).collect();
             forbid_f3_vec(&mut cnf, &col_b, vec);
@@ -811,10 +892,10 @@ pub fn encode_f3_rank(
             ys.push(b_vars[b][m + 1].0);
             ys.push(b_vars[b][m + 1].1);
         }
-        cnf.add_lex(&xs, &ys, assume_minimal);
+        cnf.try_add_lex(&xs, &ys, assume_minimal)?;
     }
 
-    EncodedInstance {
+    Ok(EncodedInstance {
         q: 3,
         rank,
         perm,
@@ -826,12 +907,45 @@ pub fn encode_f3_rank(
             c: c_vars,
         },
         f2_order: None,
-    }
+    })
 }
 
-/// Conservative upper-bound preflight check ensuring `build_encoded_branch`
-/// returns a clean `Err` before overflowing `i32::MAX` variable IDs (H6).
-fn check_encoded_var_budget(q: u32, dims: [usize; 3], rank: usize) -> Result<(), String> {
+#[cfg(test)]
+pub fn encode_f3_rank(
+    tc: &IntTensor,
+    rank: usize,
+    assume_minimal: bool,
+    fixed_a0: Option<&[i64]>,
+    fixed_b0: Option<&[i64]>,
+    forbidden_a_vecs: &[Vec<i64>],
+    forbidden_b_vecs: &[Vec<i64>],
+    lex_start_col: usize,
+    mode_perm: Option<[usize; 3]>,
+) -> EncodedInstance {
+    try_encode_f3_rank(
+        tc,
+        rank,
+        assume_minimal,
+        fixed_a0,
+        fixed_b0,
+        forbidden_a_vecs,
+        forbidden_b_vecs,
+        lex_start_col,
+        mode_perm,
+    )
+    .expect("encode_f3_rank failed")
+}
+
+/// Exact variable-count preflight check including factor, pair, triple, projective-norm,
+/// sum/XOR-reduction tree, and lexicographic symmetry-breaking auxiliaries (H6).
+/// Ensures pathological ranks like `rect1x1x1_f3_r150000000_m0` fail fast with an explicit
+/// `Err` before allocating memory or overflowing `i32::MAX`.
+fn check_encoded_var_budget(
+    q: u32,
+    dims: [usize; 3],
+    rank: usize,
+    lex_start_col: usize,
+) -> Result<usize, String> {
     let [d0, d1, d2] = dims;
     let sum_d = d0
         .checked_add(d1)
@@ -843,29 +957,99 @@ fn check_encoded_var_budget(q: u32, dims: [usize; 3], rank: usize) -> Result<(),
     let prod_abc = prod_ab
         .checked_mul(d2)
         .ok_or_else(|| "Encoded tensor d_a * d_b * d_c overflow".to_string())?;
-    let factor_mult = if q == 3 { 2usize } else { 1usize };
-    let factor_vars = sum_d
-        .checked_mul(rank)
-        .and_then(|v| v.checked_mul(factor_mult))
-        .ok_or_else(|| "Encoded factor variable count overflow".to_string())?;
-    let pair_vars = prod_ab
-        .checked_mul(rank)
-        .and_then(|v| v.checked_mul(factor_mult))
-        .ok_or_else(|| "Encoded pair variable count overflow".to_string())?;
-    let triple_vars = prod_abc
-        .checked_mul(rank)
-        .and_then(|v| v.checked_mul(if q == 3 { 4 } else { 2 }))
-        .ok_or_else(|| "Encoded triple variable count overflow".to_string())?;
-    let est = factor_vars
-        .checked_add(pair_vars)
-        .and_then(|v| v.checked_add(triple_vars))
-        .ok_or_else(|| "Encoded CNF variable count overflow".to_string())?;
-    if est > i32::MAX as usize {
+    let sum_ab = d0
+        .checked_add(d1)
+        .ok_or_else(|| "Encoded tensor d_a + d_b overflow".to_string())?;
+    let n_lex_pairs = rank.saturating_sub(1).saturating_sub(lex_start_col);
+
+    let total = match q {
+        2 => {
+            let factor_vars = sum_d
+                .checked_mul(rank)
+                .ok_or_else(|| "Encoded F2 factor variable count overflow".to_string())?;
+            let pair_vars = prod_ab
+                .checked_mul(rank)
+                .ok_or_else(|| "Encoded F2 pair variable count overflow".to_string())?;
+            let z_vars = prod_abc
+                .checked_mul(rank)
+                .ok_or_else(|| "Encoded F2 triple variable count overflow".to_string())?;
+            // Exact XOR reduction tree auxiliaries per output entry (`while cur.len() > 4`).
+            let mut n = rank;
+            let mut xor_per_entry = 0usize;
+            while n > 4 {
+                let groups = n / 3;
+                xor_per_entry = xor_per_entry
+                    .checked_add(groups)
+                    .ok_or_else(|| "Encoded F2 XOR auxiliary overflow".to_string())?;
+                n = groups + (n % 3);
+            }
+            let xor_aux = prod_abc
+                .checked_mul(xor_per_entry)
+                .ok_or_else(|| "Encoded F2 XOR total auxiliary overflow".to_string())?;
+            let lex_aux = n_lex_pairs
+                .checked_mul(sum_ab.saturating_sub(1))
+                .ok_or_else(|| "Encoded F2 lex auxiliary overflow".to_string())?;
+            factor_vars
+                .checked_add(pair_vars)
+                .and_then(|v| v.checked_add(z_vars))
+                .and_then(|v| v.checked_add(xor_aux))
+                .and_then(|v| v.checked_add(lex_aux))
+                .ok_or_else(|| "Encoded F2 CNF variable count overflow".to_string())?
+        }
+        3 => {
+            let factor_vars = sum_d
+                .checked_mul(rank)
+                .and_then(|v| v.checked_mul(2))
+                .ok_or_else(|| "Encoded F3 factor variable count overflow".to_string())?;
+            let proj_per_col = d0.saturating_sub(2).saturating_add(d1.saturating_sub(2));
+            let proj_aux = proj_per_col
+                .checked_mul(rank)
+                .ok_or_else(|| "Encoded F3 projective-norm auxiliary overflow".to_string())?;
+            let pair_vars = prod_ab
+                .checked_mul(rank)
+                .and_then(|v| v.checked_mul(2))
+                .ok_or_else(|| "Encoded F3 pair variable count overflow".to_string())?;
+            let z_vars = prod_abc
+                .checked_mul(rank)
+                .and_then(|v| v.checked_mul(2))
+                .ok_or_else(|| "Encoded F3 triple variable count overflow".to_string())?;
+            // Exact F3 sum reduction tree auxiliaries per output entry (`while cur.len() > 3`,
+            // 2 variables per `add2` gate; >= 2*(rank - 3) for rank > 3).
+            let mut n = rank;
+            let mut sum_gates_per_entry = 0usize;
+            while n > 3 {
+                let groups = n / 2;
+                sum_gates_per_entry = sum_gates_per_entry
+                    .checked_add(groups)
+                    .ok_or_else(|| "Encoded F3 sum auxiliary overflow".to_string())?;
+                n = groups + (n % 2);
+            }
+            let sum_aux = prod_abc
+                .checked_mul(sum_gates_per_entry)
+                .and_then(|v| v.checked_mul(2))
+                .ok_or_else(|| "Encoded F3 sum total auxiliary overflow".to_string())?;
+            let lex_width = sum_ab
+                .checked_mul(2)
+                .ok_or_else(|| "Encoded F3 lex width overflow".to_string())?;
+            let lex_aux = n_lex_pairs
+                .checked_mul(lex_width.saturating_sub(1))
+                .ok_or_else(|| "Encoded F3 lex auxiliary overflow".to_string())?;
+            factor_vars
+                .checked_add(proj_aux)
+                .and_then(|v| v.checked_add(pair_vars))
+                .and_then(|v| v.checked_add(z_vars))
+                .and_then(|v| v.checked_add(sum_aux))
+                .and_then(|v| v.checked_add(lex_aux))
+                .ok_or_else(|| "Encoded F3 CNF variable count overflow".to_string())?
+        }
+        other => return Err(format!("Unsupported field q={other}")),
+    };
+    if total > i32::MAX as usize {
         return Err(format!(
-            "Encoded CNF variable estimate {est} exceeds i32::MAX for dims={dims:?}, rank={rank}, q={q}"
+            "Encoded CNF variable count {total} exceeds i32::MAX for dims={dims:?}, rank={rank}, q={q}"
         ));
     }
-    Ok(())
+    Ok(total)
 }
 
 pub fn build_encoded_branch(
@@ -882,14 +1066,14 @@ pub fn build_encoded_branch(
         ctx.tc.dims[ctx.mode_perm[1]],
         ctx.tc.dims[ctx.mode_perm[2]],
     ];
-    check_encoded_var_budget(ctx.q, dims_abc, ctx.core_rank)?;
     let lex_start = if sp.fixed_a0.is_some() || sp.fixed_b0.is_some() {
         1
     } else {
         0
     };
+    check_encoded_var_budget(ctx.q, dims_abc, ctx.core_rank, lex_start)?;
     if ctx.q == 2 {
-        Ok(encode_f2_rank(
+        try_encode_f2_rank(
             &ctx.tc,
             ctx.core_rank,
             assume_minimal,
@@ -899,9 +1083,9 @@ pub fn build_encoded_branch(
             &sp.forbidden_b_vecs,
             lex_start,
             Some(ctx.mode_perm),
-        ))
+        )
     } else if ctx.q == 3 {
-        Ok(encode_f3_rank(
+        try_encode_f3_rank(
             &ctx.tc,
             ctx.core_rank,
             assume_minimal,
@@ -911,7 +1095,7 @@ pub fn build_encoded_branch(
             &sp.forbidden_b_vecs,
             lex_start,
             Some(ctx.mode_perm),
-        ))
+        )
     } else {
         Err(format!("Unsupported field q={}", ctx.q))
     }
@@ -1180,22 +1364,38 @@ pub fn lift_factors(factors_c: &[Mat; 3], lifts: &[Mat; 3], q: u8) -> [Mat; 3] {
     ]
 }
 
-pub fn verify_decomposition(t: &IntTensor, factors: &[Mat; 3], q: u32) -> bool {
+/// Strictly verify a rank-`expected_rank` decomposition `(U, V, W)` of `t` over `F_q`.
+/// Never infers rank from `u[0].len()`: validates exact row counts, exact row widths on EVERY
+/// row of `U`, `V`, `W`, and entry range `< q` before indexing (Audit C3).
+pub fn verify_decomposition(
+    t: &IntTensor,
+    factors: &[Mat; 3],
+    expected_rank: usize,
+    q: u32,
+) -> bool {
+    if q < 2 {
+        return false;
+    }
     let [u, v, w] = factors;
     let [d0, d1, d2] = t.dims;
     if u.len() != d0 || v.len() != d1 || w.len() != d2 {
         return false;
     }
-    let rank = if d0 > 0 { u[0].len() } else { 0 };
+    let rows_valid = |m: &Mat| -> bool {
+        m.iter()
+            .all(|row| row.len() == expected_rank && row.iter().all(|&x| (x as u32) < q))
+    };
+    if !rows_valid(u) || !rows_valid(v) || !rows_valid(w) {
+        return false;
+    }
     let tm = t.mod_q(q);
-    let qu = q as u32;
     for a in 0..d0 {
         for b in 0..d1 {
             for c in 0..d2 {
                 let mut s = 0u32;
-                for m in 0..rank {
-                    let prod = (((u[a][m] as u32) * (v[b][m] as u32)) % qu * (w[c][m] as u32)) % qu;
-                    s = (s + prod) % qu;
+                for m in 0..expected_rank {
+                    let prod = (((u[a][m] as u32) * (v[b][m] as u32)) % q * (w[c][m] as u32)) % q;
+                    s = (s + prod) % q;
                 }
                 let want = tm.entries.get(&(a, b, c)).copied().unwrap_or(0) as u32;
                 if s != want {
@@ -1224,7 +1424,7 @@ pub fn verify_sat_model_native(
     let enc = build_encoded_branch(&ctx, branch_id, assume_minimal)?;
     let (u, v, w) = decode_factors(&enc, &model)?;
     let factors_c = [u, v, w];
-    if !verify_decomposition(&ctx.tc, &factors_c, ctx.q) {
+    if !verify_decomposition(&ctx.tc, &factors_c, ctx.core_rank, ctx.q) {
         return Err(format!(
             "SAT witness verification FAILED on {target_id}:{branch_tag}!"
         ));
@@ -1398,9 +1598,53 @@ mod tests {
         assert!(parse_sat_model_text(r#"{"1": true, "1": false}"#).is_err());
         assert!(parse_sat_model_text(r#"{"1": true, "1": true}"#).is_err());
         assert!(parse_sat_model_text(r#"{"1": true, "2": false}"#).is_ok());
-        // Round-2 H6: variable ID overflow returns Err cleanly instead of panicking.
+        // Round-2/3 H6: variable ID overflow returns Err cleanly instead of panicking.
         let mut cnf = CnfBuilder::with_start_vars(i32::MAX as usize);
         assert!(cnf.try_new_var().is_err());
-        assert!(check_encoded_var_budget(2, [10_000, 10_000, 10_000], 10).is_err());
+        assert!(cnf.try_add_lex(&[1, 2], &[3, 4], false).is_err());
+        assert!(cnf.try_add_xor_const(&[1, 2, 3, 4, 5], 0).is_err());
+        assert!(check_encoded_var_budget(2, [10_000, 10_000, 10_000], 10, 0).is_err());
+
+        // Round-3 H6 (Astra's exact counterexample): `rect1x1x1_f3_r150000000_m0` exceeds i32::MAX
+        // once sum-reduction auxiliaries (>= 2*(r-3)) and lex auxiliaries (>= 3*(r-2)) are counted.
+        let ctx_big = crate::tensor::build_target_context_fresh("rect1x1x1_f3_r150000000_m0")
+            .expect("rect1x1x1_f3_r150000000_m0 target context should construct cleanly");
+        let err = build_encoded_branch(&ctx_big, 0, false)
+            .expect_err("rect1x1x1_f3_r150000000_m0 MUST fail cleanly with Err instead of panicking");
+        assert!(
+            err.contains("exceeds i32::MAX"),
+            "Expected i32::MAX overflow error, got: {err}"
+        );
+
+        // Round-3 C3: verify_decomposition rejects oversized ranks and jagged/short rows without panicking.
+        let mut entries = std::collections::BTreeMap::new();
+        entries.insert((0usize, 0usize, 0usize), 1i64);
+        let t1 = IntTensor {
+            name: "t1".into(),
+            dims: [1, 1, 1],
+            entries,
+        };
+        assert!(verify_decomposition(&t1, &[vec![vec![1]], vec![vec![1]], vec![vec![1]]], 1, 2));
+        // Oversized rank-2 decomposition of scalar 1 must fail when expected_rank == 1!
+        assert!(!verify_decomposition(
+            &t1,
+            &[vec![vec![1, 0]], vec![vec![1, 0]], vec![vec![1, 0]]],
+            1,
+            2
+        ));
+        // Jagged/short rows must return false cleanly without panicking!
+        let mut entries2 = std::collections::BTreeMap::new();
+        entries2.insert((0usize, 0usize, 0usize), 1i64);
+        let t2 = IntTensor {
+            name: "t2".into(),
+            dims: [2, 1, 1],
+            entries: entries2,
+        };
+        assert!(!verify_decomposition(
+            &t2,
+            &[vec![vec![1, 0], vec![0]], vec![vec![1, 0]], vec![vec![1, 0]]],
+            2,
+            2
+        ));
     }
 }

@@ -42,9 +42,7 @@
 use crate::cnf::BaseCnfCache;
 use crate::pin::{discover_cpus, pin_current_thread, set_worker_pin_cpu, PinMode};
 use crate::recovery::{is_imp_tag, is_safe_tag, is_valid_sha256_hex, valid_shape};
-use crate::solver::{
-    checker_success, monitor_child_rusage, sha256_file, spawn_in_new_session, ToolPaths,
-};
+use crate::solver::{checker_success, monitor_child_rusage, spawn_in_new_session, ToolPaths};
 use crate::stabilizer::STAB_H_V2_TAG;
 use crate::storage::Scratch;
 use crate::tensor::{
@@ -52,16 +50,19 @@ use crate::tensor::{
     same_reconstructed_core, TargetContext,
 };
 use crate::types::{
-    atomic_write_fresh_json, utc_now_iso, CampaignState, LeafSpec, RecubeTreeEdge, TargetState,
+    atomic_write_fresh_json, open_dir_chain_nofollow, utc_now_iso, verify_protected_dir_chain,
+    verify_protected_file_and_parents, CampaignState, LeafSpec, RecubeTreeEdge, TargetState,
     VerifiedRecord,
 };
 use crossbeam_channel::bounded;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::ffi::CString;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
@@ -853,11 +854,12 @@ pub fn validate_closure_structure(
     }
 }
 
-/// Open a regular (non-symlink) archive file strictly confined inside canonicalized `lrat_root`
-/// using `O_NOFOLLOW` + `fstat` on the opened descriptor, eliminating post-check path swaps (H2/H3).
+/// Open a regular (non-symlink) archive file strictly relative to a pinned directory descriptor
+/// `lrat_root_fd` using component-by-component `openat(..., O_NOFOLLOW | O_CLOEXEC)` and `fstat`
+/// on the opened descriptor, with ZERO separate pathname lookups on ancestors (Audit H2/H3).
 /// Never falls back to untrusted `rec.lrat_zst_path`.
-fn open_archive_confined_nofollow(
-    lrat_root: &Path,
+fn open_archive_confined_at(
+    lrat_root_fd: RawFd,
     target_id: &str,
     branch_tag: &str,
 ) -> Result<fs::File, String> {
@@ -865,85 +867,100 @@ fn open_archive_confined_nofollow(
         return Err(format!("Unsafe archive tag '{target_id}/{branch_tag}'"));
     }
     let fname = format!("{branch_tag}.lrat.zst");
-    let subdir = lrat_root.join(target_id);
-    let mut candidates: Vec<PathBuf> = Vec::with_capacity(2);
-    match fs::symlink_metadata(&subdir) {
-        Ok(md) => {
-            if !md.file_type().is_dir() {
-                return Err(format!(
-                    "Archive subdirectory {} is not a real directory (symlinks forbidden)",
-                    subdir.display()
-                ));
-            }
-            let real_sub = fs::canonicalize(&subdir)
-                .map_err(|e| format!("Failed canonicalizing {}: {e}", subdir.display()))?;
-            if !real_sub.starts_with(lrat_root) {
-                return Err(format!(
-                    "Archive subdirectory {} escapes confined archive root {}",
-                    real_sub.display(),
-                    lrat_root.display()
-                ));
-            }
-            candidates.push(real_sub.join(&fname));
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            return Err(format!(
-                "Failed inspecting archive subdirectory {}: {e}",
-                subdir.display()
-            ));
-        }
-    }
-    candidates.push(lrat_root.join(&fname));
+    let c_tid = CString::new(target_id.as_bytes())
+        .map_err(|_| format!("NUL byte in target_id '{target_id}'"))?;
+    let c_fname = CString::new(fname.as_bytes())
+        .map_err(|_| format!("NUL byte in archive name '{fname}'"))?;
 
-    for cand in candidates {
-        let file = match OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&cand)
-        {
-            Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
+    let open_regular_at = |dir_fd: RawFd, label: &str| -> Result<Option<fs::File>, String> {
+        let fd = unsafe {
+            libc::openat(
+                dir_fd,
+                c_fname.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::NotFound {
+                return Ok(None);
+            }
+            if err.raw_os_error() == Some(libc::ELOOP) {
                 return Err(format!(
-                    "Archive candidate {} is a symlink (forbidden under O_NOFOLLOW)",
-                    cand.display()
+                    "Archive candidate '{label}' is a symlink (forbidden under openat O_NOFOLLOW)"
                 ));
             }
-            Err(e) => return Err(format!("Failed opening {}: {e}", cand.display())),
-        };
+            return Err(format!("Failed opening archive '{label}': {err}"));
+        }
+        let file = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
         let fd_md = file
             .metadata()
-            .map_err(|e| format!("Failed fstat on {}: {e}", cand.display()))?;
+            .map_err(|e| format!("Failed fstat on archive '{label}': {e}"))?;
         if !fd_md.file_type().is_file() {
             return Err(format!(
-                "Archive candidate {} is not a regular file (special files forbidden)",
-                cand.display()
+                "Archive candidate '{label}' is not a regular file (special files forbidden)"
             ));
         }
-        let real = fs::canonicalize(&cand)
-            .map_err(|e| format!("Failed canonicalizing {}: {e}", cand.display()))?;
-        if !real.starts_with(lrat_root) {
+        Ok(Some(file))
+    };
+
+    // 1. Try `<lrat_root_fd>/<target_id>/<branch_tag>.lrat.zst` strictly via `openat`.
+    let sub_fd = unsafe {
+        libc::openat(
+            lrat_root_fd,
+            c_tid.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if sub_fd >= 0 {
+        let sub_owned = unsafe { OwnedFd::from_raw_fd(sub_fd) };
+        if let Some(file) = open_regular_at(sub_owned.as_raw_fd(), &format!("{target_id}/{fname}"))?
+        {
+            return Ok(file);
+        }
+    } else {
+        let err = std::io::Error::last_os_error();
+        if err.kind() != std::io::ErrorKind::NotFound {
+            if err.raw_os_error() == Some(libc::ELOOP)
+                || err.raw_os_error() == Some(libc::ENOTDIR)
+            {
+                return Err(format!(
+                    "Archive subdirectory '{target_id}' is a symlink or non-directory (forbidden under openat O_NOFOLLOW)"
+                ));
+            }
             return Err(format!(
-                "Archive {} escapes confined archive root {}",
-                real.display(),
-                lrat_root.display()
+                "Failed opening archive subdirectory '{target_id}': {err}"
             ));
         }
-        let real_md = fs::metadata(&real)
-            .map_err(|e| format!("Failed stat on {}: {e}", real.display()))?;
-        if real_md.dev() != fd_md.dev() || real_md.ino() != fd_md.ino() {
-            return Err(format!(
-                "Concurrent path swap detected while opening archive {}",
-                cand.display()
-            ));
-        }
+    }
+
+    // 2. Fallback: `<lrat_root_fd>/<branch_tag>.lrat.zst` directly inside the pinned root FD.
+    if let Some(file) = open_regular_at(lrat_root_fd, &fname)? {
         return Ok(file);
     }
+
     Err(format!(
-        "Missing regular .lrat.zst archive for '{branch_tag}' under {}",
-        lrat_root.display()
+        "Missing regular .lrat.zst archive for '{branch_tag}' under confined archive root"
     ))
+}
+
+fn sha256_file_fd(file: &mut fs::File) -> std::io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let dig = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in dig {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{:02x}", b);
+    }
+    Ok(hex)
 }
 
 struct VerifiedPredecessor {
@@ -1077,7 +1094,15 @@ fn require_pinned_binary_sha256(
             path.display()
         ));
     }
-    let got = sha256_file(path)
+    // H2/H3: enforce protected parent directory chain and non-writable binary permissions,
+    // and compute SHA-256 directly on the opened descriptor.
+    let mut bin_file = verify_protected_file_and_parents(path).map_err(|e| {
+        format!(
+            "Unsafe permissions or parent directory chain on external {role} {}: {e}",
+            path.display()
+        )
+    })?;
+    let got = sha256_file_fd(&mut bin_file)
         .map_err(|e| format!("Failed hashing external {role} {}: {e}", path.display()))?;
     if !is_valid_sha256_hex(&got) {
         return Err(format!(
@@ -1118,13 +1143,28 @@ fn require_pinned_binary_sha256(
 ///   so conditional tree closures cannot silently pass a publication gate with exit code 0 (C1).
 pub fn run_strict_closure_audit(cfg: StrictClosureConfig) -> Result<StrictClosureReport, String> {
     // H2: refuse to overwrite an existing report file (even a dangling symlink) so stale
-    // `passed:true` files can never survive an early error.
+    // `passed:true` files can never survive an early error, and enforce protected output parent.
     if fs::symlink_metadata(&cfg.out_path).is_ok() {
         return Err(format!(
             "Output report path {} already exists; specify a fresh --out path",
             cfg.out_path.display()
         ));
     }
+    let out_parent = cfg
+        .out_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut existing_out_anc = out_parent;
+    while !existing_out_anc.exists() {
+        existing_out_anc = existing_out_anc.parent().unwrap_or_else(|| Path::new("/"));
+    }
+    verify_protected_dir_chain(existing_out_anc).map_err(|e| {
+        format!(
+            "Unsafe output parent directory chain for {}: {e}",
+            cfg.out_path.display()
+        )
+    })?;
 
     // C1: Validate target obligation & strict predecessor chain structure BEFORE replaying!
     let target_ctx = build_target_context_fresh(&cfg.target_id)?;
@@ -1303,7 +1343,24 @@ fn run_strict_closure_audit_inner(
     verified_pred: Option<&VerifiedPredecessor>,
 ) -> Result<(TargetContext, StrictClosureReport), String> {
     let t0 = Instant::now();
+    // H2/H3: enforce protected parent directory chain BEFORE creating/using scratch root!
+    let mut existing_tmp_anc = cfg.tmp_dir.as_path();
+    while !existing_tmp_anc.exists() {
+        existing_tmp_anc = existing_tmp_anc.parent().unwrap_or_else(|| Path::new("/"));
+    }
+    verify_protected_dir_chain(existing_tmp_anc).map_err(|e| {
+        format!(
+            "Unsafe scratch parent directory chain for {}: {e}",
+            cfg.tmp_dir.display()
+        )
+    })?;
     fs::create_dir_all(&cfg.tmp_dir).map_err(|e| format!("tmp_dir: {e}"))?;
+    verify_protected_dir_chain(&cfg.tmp_dir).map_err(|e| {
+        format!(
+            "Unsafe scratch directory chain {}: {e}",
+            cfg.tmp_dir.display()
+        )
+    })?;
     // H3: exclusive private 0o700 scratch directory owned solely by this audit invocation.
     let scratch = Scratch::new(&cfg.tmp_dir)
         .map_err(|e| format!("Failed creating exclusive private scratch dir: {e}"))?;
@@ -1448,10 +1505,10 @@ fn run_strict_closure_audit_inner(
         }
     };
 
-    // 2. Canonicalize archive root for strict confinement (H3)
-    let lrat_root = Arc::new(fs::canonicalize(&cfg.lrat_dir).map_err(|e| {
+    // 2. Pin archive root directory descriptor once via component-by-component O_NOFOLLOW (H2/H3)
+    let lrat_root_fd = Arc::new(open_dir_chain_nofollow(&cfg.lrat_dir).map_err(|e| {
         format!(
-            "Failed canonicalizing archive root {}: {e}",
+            "Failed opening confined archive root directory {}: {e}",
             cfg.lrat_dir.display()
         )
     })?);
@@ -1463,7 +1520,7 @@ fn run_strict_closure_audit_inner(
     needed_bids.dedup();
     cache.preload_target_branches(&cfg.target_id, &needed_bids, obligation.assume_minimal)?;
 
-    // 4. Queue every required leaf for single-open O_NOFOLLOW snapshot + replay (zero TOCTOU)
+    // 4. Queue every required leaf for descriptor-relative openat O_NOFOLLOW snapshot + replay
     let replay_jobs: Vec<(usize, LeafSpec, VerifiedRecord)> = required_leaves
         .iter()
         .enumerate()
@@ -1482,7 +1539,7 @@ fn run_strict_closure_audit_inner(
         let tx = tx_res.clone();
         let tools_c = tools.clone();
         let cache_c = Arc::clone(&cache);
-        let lrat_root_c = Arc::clone(&lrat_root);
+        let lrat_root_fd_c = Arc::clone(&lrat_root_fd);
         let scratch_dir = scratch.0.clone();
         let stop_c = Arc::clone(&stop);
         let pin_cpu = if cpus.is_empty() {
@@ -1500,7 +1557,7 @@ fn run_strict_closure_audit_inner(
                 let res = replay_one_strict(
                     &tools_c,
                     &cache_c,
-                    &lrat_root_c,
+                    lrat_root_fd_c.as_raw_fd(),
                     &scratch_dir,
                     job_idx,
                     &spec,
@@ -1671,7 +1728,7 @@ fn run_strict_closure_audit_inner(
 fn replay_one_strict(
     tools: &ToolPaths,
     cache: &BaseCnfCache,
-    lrat_root: &Path,
+    lrat_root_fd: RawFd,
     scratch_dir: &Path,
     job_idx: usize,
     spec: &LeafSpec,
@@ -1684,8 +1741,8 @@ fn replay_one_strict(
         detail: format!("{}: {detail}", spec.branch_tag),
     };
 
-    // 1. Mandatory compressed archive byte-size & SHA-256 verification via single-open O_NOFOLLOW
-    //    snapshot into our private 0o700 scratch dir (zero TOCTOU: external path is never reopened).
+    // 1. Mandatory compressed archive byte-size & SHA-256 verification via descriptor-relative
+    //    `openat(..., O_NOFOLLOW)` snapshot into our private 0o700 scratch dir (zero TOCTOU).
     if !is_valid_sha256_hex(&rec.lrat_zst_sha256) || rec.lrat_zst_bytes == 0 {
         return Err(mk_err(
             "MISSING_OR_INVALID_DIGEST",
@@ -1693,7 +1750,7 @@ fn replay_one_strict(
         ));
     }
     let mut arch_file =
-        open_archive_confined_nofollow(lrat_root, &spec.target_id, &spec.branch_tag)
+        open_archive_confined_at(lrat_root_fd, &spec.target_id, &spec.branch_tag)
             .map_err(|detail| mk_err("MISSING_OR_CONFINED_ARCHIVE_ERR", detail))?;
     let arch_md = arch_file
         .metadata()
@@ -1808,11 +1865,21 @@ fn replay_one_strict(
         cleanup();
         return Err(mk_err("WRITE_CNF_ERR", e.to_string()));
     }
-    let leaf_cnf_sha256 = match sha256_file(&cnf_path) {
-        Ok(h) => h,
-        Err(e) => {
-            cleanup();
-            return Err(mk_err("CNF_SHA256_ERR", e.to_string()));
+    let leaf_cnf_sha256 = {
+        let mut cf = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&cnf_path)
+            .map_err(|e| {
+                cleanup();
+                mk_err("CNF_SHA256_ERR", e.to_string())
+            })?;
+        match sha256_file_fd(&mut cf) {
+            Ok(h) => h,
+            Err(e) => {
+                cleanup();
+                return Err(mk_err("CNF_SHA256_ERR", e.to_string()));
+            }
         }
     };
 
@@ -1849,7 +1916,9 @@ fn replay_one_strict(
         None,
         0,
     );
-    if z_stop.is_some() || z_rc != Some(0) || !lrat_path.is_file() {
+    // Drop the compressed snapshot right after decompression to minimize peak scratch usage.
+    let _ = fs::remove_file(&snapshot_zst_path);
+    if z_stop.is_some() || z_rc != Some(0) {
         cleanup();
         return Err(mk_err(
             "ZSTD_DECOMPRESS_FAILED",
@@ -1857,7 +1926,7 @@ fn replay_one_strict(
         ));
     }
 
-    // 3. Mandatory raw decompressed LRAT byte-size & SHA-256 verification (H2)
+    // 3. Mandatory raw decompressed LRAT byte-size & SHA-256 verification via single O_NOFOLLOW FD (H2/H3)
     if !is_valid_sha256_hex(&rec.raw_lrat_sha256) || rec.raw_lrat_bytes == 0 {
         cleanup();
         return Err(mk_err(
@@ -1865,25 +1934,36 @@ fn replay_one_strict(
             "Missing mandatory raw_lrat_sha256 or raw_lrat_bytes".into(),
         ));
     }
-    let raw_md = match fs::symlink_metadata(&lrat_path) {
-        Ok(m) => m,
-        Err(e) => {
+    let got_raw = {
+        let mut rf = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&lrat_path)
+            .map_err(|e| {
+                cleanup();
+                mk_err("RAW_STAT_ERR", e.to_string())
+            })?;
+        let raw_md = rf.metadata().map_err(|e| {
             cleanup();
-            return Err(mk_err("RAW_STAT_ERR", e.to_string()));
+            mk_err("RAW_STAT_ERR", e.to_string())
+        })?;
+        if !raw_md.file_type().is_file() {
+            cleanup();
+            return Err(mk_err("RAW_NOT_REGULAR", "Decompressed LRAT is not a regular file".into()));
         }
-    };
-    if raw_md.len() != rec.raw_lrat_bytes {
-        cleanup();
-        return Err(mk_err(
-            "RAW_LRAT_SIZE_MISMATCH",
-            format!("expected={} got={}", rec.raw_lrat_bytes, raw_md.len()),
-        ));
-    }
-    let got_raw = match sha256_file(&lrat_path) {
-        Ok(h) => h,
-        Err(e) => {
+        if raw_md.len() != rec.raw_lrat_bytes {
             cleanup();
-            return Err(mk_err("RAW_SHA256_ERR", e.to_string()));
+            return Err(mk_err(
+                "RAW_LRAT_SIZE_MISMATCH",
+                format!("expected={} got={}", rec.raw_lrat_bytes, raw_md.len()),
+            ));
+        }
+        match sha256_file_fd(&mut rf) {
+            Ok(h) => h,
+            Err(e) => {
+                cleanup();
+                return Err(mk_err("RAW_SHA256_ERR", e.to_string()));
+            }
         }
     };
     if got_raw != rec.raw_lrat_sha256 {
@@ -1971,6 +2051,7 @@ fn replay_one_strict(
 mod tests {
     use super::*;
     use crate::encoder::encode_f2_rank;
+    use crate::solver::sha256_file;
     use crate::tensor::IntTensor;
     use nodus::{Lit, SolveBudget, SolveStatus, Solver, SolverConfig};
     use serde_json::json;
@@ -2765,7 +2846,7 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("already exists"), "Unexpected error: {err}");
 
-        // H3: traversal, symlinked files, and symlinked subdirectories outside lrat_dir MUST be rejected!
+        // H3: descriptor-relative openat O_NOFOLLOW rejects traversal, symlinked files, and symlinked subdirs!
         let lrat_root = scratch.0.join("lrat_root");
         let outside = scratch.0.join("outside.lrat.zst");
         let outside_dir = scratch.0.join("outside_dir");
@@ -2776,9 +2857,63 @@ mod tests {
         let sym_inside = lrat_root.join("t_b000.lrat.zst");
         std::os::unix::fs::symlink(&outside, &sym_inside).unwrap();
         std::os::unix::fs::symlink(&outside_dir, lrat_root.join("sub")).unwrap();
-        let canon = fs::canonicalize(&lrat_root).unwrap();
-        assert!(open_archive_confined_nofollow(&canon, "t", "t_b000").is_err());
-        assert!(open_archive_confined_nofollow(&canon, "sub", "sub_b000").is_err());
-        assert!(open_archive_confined_nofollow(&canon, "t", "../outside").is_err());
+        let root_fd = open_dir_chain_nofollow(&lrat_root).unwrap();
+        assert!(open_archive_confined_at(root_fd.as_raw_fd(), "t", "t_b000").is_err());
+        assert!(open_archive_confined_at(root_fd.as_raw_fd(), "sub", "sub_b000").is_err());
+        assert!(open_archive_confined_at(root_fd.as_raw_fd(), "t", "../outside").is_err());
+        assert!(open_archive_confined_at(root_fd.as_raw_fd(), "../outside_dir", "sub_b000").is_err());
+        assert!(open_archive_confined_at(root_fd.as_raw_fd(), "/etc", "passwd").is_err());
+
+        // Round-3 H2/H3: protected parent directory chain enforcement & O_TMPFILE atomic_write_fresh_json!
+        use std::os::unix::fs::PermissionsExt;
+        let unsafe_parent = scratch.0.join("world_writable_nonsticky");
+        fs::create_dir_all(&unsafe_parent).unwrap();
+        fs::set_permissions(&unsafe_parent, fs::Permissions::from_mode(0o777)).unwrap();
+        let err_dir = verify_protected_dir_chain(&unsafe_parent)
+            .expect_err("0777 non-sticky parent directory MUST be rejected");
+        assert_eq!(err_dir.kind(), std::io::ErrorKind::PermissionDenied);
+
+        // atomic_write_fresh_json must reject unsafe 0777 parent!
+        let unsafe_out = unsafe_parent.join("fresh.json");
+        assert!(atomic_write_fresh_json(&unsafe_out, &serde_json::json!({"ok": true}), false).is_err());
+        assert!(!unsafe_out.exists());
+
+        // atomic_write_fresh_json inside protected 0700 parent writes cleanly, refuses overwrite & dangling symlink!
+        let safe_parent = scratch.0.join("safe_parent");
+        fs::create_dir_all(&safe_parent).unwrap();
+        fs::set_permissions(&safe_parent, fs::Permissions::from_mode(0o700)).unwrap();
+        let fresh_out = safe_parent.join("report.json");
+        atomic_write_fresh_json(&fresh_out, &serde_json::json!({"ok": true}), false).unwrap();
+        assert!(fs::read_to_string(&fresh_out).unwrap().contains("\"ok\": true"));
+        assert!(atomic_write_fresh_json(&fresh_out, &serde_json::json!({"ok": false}), false).is_err());
+        let dangling = safe_parent.join("dangling.json");
+        std::os::unix::fs::symlink(safe_parent.join("nonexistent_target"), &dangling).unwrap();
+        assert!(atomic_write_fresh_json(&dangling, &serde_json::json!({"ok": true}), false).is_err());
+
+        // Strict closure audit rejects unsafe 0777 output parent before writing!
+        let err_audit = run_strict_closure_audit(StrictClosureConfig {
+            repo_root: repo_root(),
+            run_dir: scratch.0.join("missing_run"),
+            target_id: "rect1x1x1_f2_r1_m0".into(),
+            lrat_dir: lrat_root,
+            specs_cache_dir: PathBuf::new(),
+            base_cache_dir: PathBuf::new(),
+            tmp_dir: safe_parent.join("tmp"),
+            out_path: unsafe_parent.join("audit.json"),
+            workers: 1,
+            pin_mode: PinMode::Off,
+            timeout_sec: 10.0,
+            expected_assume_minimal: Some(false),
+            expected_stabilizer_c0: Some(false),
+            expected_checker_sha256: None,
+            expected_zstd_sha256: None,
+            allow_conditional: false,
+            predecessors: Vec::new(),
+        })
+        .expect_err("Strict closure MUST reject unsafe 0777 output parent directory");
+        assert!(err_audit.contains("Unsafe output parent"), "got: {err_audit}");
+
+        // Restore 0700 so scratch Drop cleans up cleanly.
+        let _ = fs::set_permissions(&unsafe_parent, fs::Permissions::from_mode(0o700));
     }
 }

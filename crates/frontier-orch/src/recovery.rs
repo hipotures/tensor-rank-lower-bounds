@@ -425,63 +425,53 @@ fn spec_semantically_matches(actual: &LeafSpec, expected: &LeafSpec) -> bool {
         && actual.refute_cubes == expected.refute_cubes
 }
 
-/// Validate a checkpoint `TargetState` against the requested map key `requested_tid` and,
-/// whenever `requested_tid` is a registered/parseable target, against its freshly reconstructed
-/// `TargetContext` (Audit C3: prevents truncating `n_base_branches` or swapping `target_id`).
+/// Validate a checkpoint `TargetState` against the requested map key `requested_tid` AND its
+/// freshly reconstructed `TargetContext`. Reconstruction errors are ALWAYS propagated (Audit C3:
+/// never fall back to trusting a checkpoint root count or skipping fresh geometry/witness checks).
 fn validate_checkpoint_identity_and_geometry(
     requested_tid: &str,
     tm: &TargetState,
-) -> Result<Option<TargetContext>, String> {
+) -> Result<TargetContext, String> {
     if tm.target_id != requested_tid {
         return Err(format!(
             "Checkpoint embedded target_id '{}' != requested target '{}'",
             tm.target_id, requested_tid
         ));
     }
-    match build_target_context_fresh(requested_tid) {
-        Ok(ctx) => {
-            if tm.n_base_branches != ctx.branch_specs.len() {
-                return Err(format!(
-                    "Checkpoint root count mismatch for '{}': state.json has n_base_branches={}, fresh context requires {}",
-                    requested_tid,
-                    tm.n_base_branches,
-                    ctx.branch_specs.len()
-                ));
-            }
-            if tm.q != ctx.q
-                || tm.core_rank != ctx.core_rank
-                || tm.peel_cost != ctx.peel_cost
-                || tm.implied_full_lb_if_unsat != ctx.implied_full_lb_if_unsat
-                || tm.core_dims.as_slice() != ctx.tc.dims.as_slice()
-                || tm.mode_perm.as_slice() != ctx.mode_perm.as_slice()
-            {
-                return Err(format!(
-                    "Checkpoint geometry mismatch for '{}': state.json differs from freshly reconstructed TargetContext",
-                    requested_tid
-                ));
-            }
-            Ok(Some(ctx))
-        }
-        Err(_) => {
-            if tm.n_base_branches == 0 {
-                return Err(format!(
-                    "Checkpoint target '{}' has zero canonical roots",
-                    requested_tid
-                ));
-            }
-            Ok(None)
-        }
+    let ctx = build_target_context_fresh(requested_tid).map_err(|e| {
+        format!("Failed reconstructing TargetContext for checkpoint target '{requested_tid}': {e}")
+    })?;
+    if tm.n_base_branches != ctx.branch_specs.len() {
+        return Err(format!(
+            "Checkpoint root count mismatch for '{}': state.json has n_base_branches={}, fresh context requires {}",
+            requested_tid,
+            tm.n_base_branches,
+            ctx.branch_specs.len()
+        ));
     }
+    if tm.q != ctx.q
+        || tm.core_rank != ctx.core_rank
+        || tm.peel_cost != ctx.peel_cost
+        || tm.implied_full_lb_if_unsat != ctx.implied_full_lb_if_unsat
+        || tm.core_dims.as_slice() != ctx.tc.dims.as_slice()
+        || tm.mode_perm.as_slice() != ctx.mode_perm.as_slice()
+    {
+        return Err(format!(
+            "Checkpoint geometry mismatch for '{}': state.json differs from freshly reconstructed TargetContext",
+            requested_tid
+        ));
+    }
+    Ok(ctx)
 }
 
 /// Validate terminal `SAT` checkpoint evidence instead of blindly trusting `status == "SAT"`.
-/// Requires a non-empty `witness_file` and, when a fresh context and witness file are available,
-/// verifies the decoded core decomposition directly against `ctx.tc` mod `ctx.q`.
+/// Requires a valid witness file matching `requested_tid` and verifies EVERY factor row of
+/// `factors_c` against exact `ctx.core_rank` and `ctx.tc` mod `ctx.q` (Audit C3).
 pub fn validate_sat_checkpoint_evidence(
     repo_root: Option<&Path>,
     requested_tid: &str,
     tm: &TargetState,
-    fresh_ctx: Option<&TargetContext>,
+    ctx: &TargetContext,
 ) -> Result<(), String> {
     let wf = tm
         .witness_file
@@ -500,41 +490,50 @@ pub fn validate_sat_checkpoint_evidence(
     } else {
         PathBuf::from(wf)
     };
-    if let Some(ctx) = fresh_ctx {
-        if !wpath.is_file() {
+    if !wpath.is_file() {
+        return Err(format!(
+            "Untrusted terminal status SAT for '{requested_tid}': witness file '{}' does not exist",
+            wpath.display()
+        ));
+    }
+    let raw = fs::read_to_string(&wpath)
+        .map_err(|e| format!("Failed reading SAT witness {}: {e}", wpath.display()))?;
+    let val: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("Invalid SAT witness JSON {}: {e}", wpath.display()))?;
+    if val.get("target_id").and_then(|v| v.as_str()) != Some(requested_tid) {
+        return Err(format!(
+            "SAT witness {} target_id mismatch for '{requested_tid}'",
+            wpath.display()
+        ));
+    }
+    if val.get("verified_on_core").and_then(|v| v.as_bool()) != Some(true) {
+        return Err(format!(
+            "SAT witness {} missing verified_on_core=true",
+            wpath.display()
+        ));
+    }
+    if let Some(wr) = val.get("core_rank").and_then(|v| v.as_u64()) {
+        if wr != ctx.core_rank as u64 {
             return Err(format!(
-                "Untrusted terminal status SAT for '{requested_tid}': witness file '{}' does not exist",
-                wpath.display()
+                "SAT witness {} core_rank={} != required core_rank={} for '{requested_tid}'",
+                wpath.display(),
+                wr,
+                ctx.core_rank
             ));
         }
-        let raw = fs::read_to_string(&wpath)
-            .map_err(|e| format!("Failed reading SAT witness {}: {e}", wpath.display()))?;
-        let val: serde_json::Value = serde_json::from_str(&raw)
-            .map_err(|e| format!("Invalid SAT witness JSON {}: {e}", wpath.display()))?;
-        if val.get("target_id").and_then(|v| v.as_str()) != Some(requested_tid) {
-            return Err(format!(
-                "SAT witness {} target_id mismatch for '{requested_tid}'",
-                wpath.display()
-            ));
-        }
-        if val.get("verified_on_core").and_then(|v| v.as_bool()) != Some(true) {
-            return Err(format!(
-                "SAT witness {} missing verified_on_core=true",
-                wpath.display()
-            ));
-        }
-        let factors_c: [Mat; 3] = serde_json::from_value(
-            val.get("factors_c")
-                .cloned()
-                .ok_or_else(|| format!("SAT witness {} missing factors_c", wpath.display()))?,
-        )
-        .map_err(|e| format!("Invalid factors_c in SAT witness {}: {e}", wpath.display()))?;
-        if !verify_decomposition(&ctx.tc, &factors_c, ctx.q) {
-            return Err(format!(
-                "SAT witness {} failed tensor verification on core for '{requested_tid}'",
-                wpath.display()
-            ));
-        }
+    }
+    let factors_c: [Mat; 3] = serde_json::from_value(
+        val.get("factors_c")
+            .cloned()
+            .ok_or_else(|| format!("SAT witness {} missing factors_c", wpath.display()))?,
+    )
+    .map_err(|e| format!("Invalid factors_c in SAT witness {}: {e}", wpath.display()))?;
+    if !verify_decomposition(&ctx.tc, &factors_c, ctx.core_rank, ctx.q) {
+        return Err(format!(
+            "SAT witness {} failed exact rank-{} tensor verification on core for '{requested_tid}'",
+            wpath.display(),
+            ctx.core_rank
+        ));
     }
     Ok(())
 }
@@ -670,7 +669,7 @@ pub fn reconcile_for_target(
 
     // Never bypass validation on terminal SAT status (Audit C3): verify witness evidence!
     if tm.status == "SAT" {
-        validate_sat_checkpoint_evidence(repo_root, requested_tid, tm, fresh_ctx.as_ref())?;
+        validate_sat_checkpoint_evidence(repo_root, requested_tid, tm, &fresh_ctx)?;
         return Ok(verified_tags_set);
     }
 
@@ -785,17 +784,19 @@ mod tests {
     fn native_closure_requires_journal_and_proof_roles() {
         let scratch = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
         let dir = &scratch.0;
+        let tid_f2 = "rect1x1x1_f2_r1_m0";
+        let tag_f2 = "rect1x1x1_f2_r1_m0_b000";
         let mut tm: TargetState = serde_json::from_value(json!({
-            "target_id":"t","n_base_branches":1,"status":"ACTIVE","q":2,"core_rank":1,
+            "target_id": tid_f2,"n_base_branches":1,"status":"ACTIVE","q":2,"core_rank":1,
             "peel_cost":0,"implied_full_lb_if_unsat":2,"core_dims":[1,1,1],
-            "mode_perm":[0,1,2],"aut_meta":{},"verified_tags":["t_b000"]
+            "mode_perm":[0,1,2],"aut_meta":{},"verified_tags":[tag_f2]
         }))
         .unwrap();
         assert!(check_complete(dir, &tm).is_err());
         assert!(reconcile(dir, &mut tm).is_err());
-        let log = dir.join("verified_t.jsonl");
-        let mut proof = json!({"branch_tag":"t_b000","branch_id":0,"is_refutation":false,
-                  "lrat_verified":true,"raw_lrat_sha256":"a".repeat(64)});
+        let log = dir.join(format!("verified_{tid_f2}.jsonl"));
+        let mut proof = json!({"branch_tag":tag_f2,"branch_id":0,"is_refutation":false,
+                  "assume_minimal":false,"lrat_verified":true,"raw_lrat_sha256":"a".repeat(64)});
         append_jsonl(&log, &proof).unwrap();
         check_complete(dir, &tm).unwrap();
         for patch in [
@@ -809,7 +810,7 @@ mod tests {
             fs::write(&log, format!("{proof}\n")).unwrap();
             assert!(check_complete(dir, &tm).is_err());
         }
-        // F2 accepts SYMBOLIC_V3_ENCODING (non-refutation only) but rejects F3_SYMBOLIC_ENCODING.
+        // F2 accepts SYMBOLIC_V3_ENCODING / SYMBOLIC_V4_ENCODING (non-refutation only) but rejects F3 encodings.
         proof
             .as_object_mut()
             .unwrap()
@@ -838,56 +839,71 @@ mod tests {
             .insert("cnf_encoding".into(), json!("f3-contraction-tight-v2"));
         fs::write(&log, format!("{proof}\n")).unwrap();
         assert!(check_complete(dir, &tm).is_err());
+
         // F3 accepts F3_SYMBOLIC_ENCODING / F3_SYMBOLIC_V2_ENCODING (non-refutation only) and rejects F2 encodings.
-        tm.q = 3;
-        check_complete(dir, &tm).unwrap();
-        proof
+        let tid_f3 = "rect1x1x1_f3_r1_m0";
+        let tag_f3 = "rect1x1x1_f3_r1_m0_b000";
+        let tm_f3: TargetState = serde_json::from_value(json!({
+            "target_id": tid_f3,"n_base_branches":1,"status":"ACTIVE","q":3,"core_rank":1,
+            "peel_cost":0,"implied_full_lb_if_unsat":2,"core_dims":[1,1,1],
+            "mode_perm":[0,1,2],"aut_meta":{},"verified_tags":[tag_f3]
+        }))
+        .unwrap();
+        let log_f3 = dir.join(format!("verified_{tid_f3}.jsonl"));
+        let mut proof_f3 = json!({"branch_tag":tag_f3,"branch_id":0,"is_refutation":false,
+                  "assume_minimal":false,"cnf_encoding":"f3-contraction-tight-v2",
+                  "lrat_verified":true,"raw_lrat_sha256":"a".repeat(64)});
+        fs::write(&log_f3, format!("{proof_f3}\n")).unwrap();
+        check_complete(dir, &tm_f3).unwrap();
+        proof_f3
             .as_object_mut()
             .unwrap()
             .insert("cnf_encoding".into(), json!("f3-contraction-tight-v1"));
-        fs::write(&log, format!("{proof}\n")).unwrap();
-        check_complete(dir, &tm).unwrap();
-        proof
+        fs::write(&log_f3, format!("{proof_f3}\n")).unwrap();
+        check_complete(dir, &tm_f3).unwrap();
+        proof_f3
             .as_object_mut()
             .unwrap()
             .insert("is_refutation".into(), json!(true));
-        fs::write(&log, format!("{proof}\n")).unwrap();
-        assert!(check_complete(dir, &tm).is_err());
-        proof
+        fs::write(&log_f3, format!("{proof_f3}\n")).unwrap();
+        assert!(check_complete(dir, &tm_f3).is_err());
+        proof_f3
             .as_object_mut()
             .unwrap()
             .insert("is_refutation".into(), json!(false));
-        proof
+        proof_f3
             .as_object_mut()
             .unwrap()
             .insert("cnf_encoding".into(), json!("f2-contraction-tight-v3"));
-        fs::write(&log, format!("{proof}\n")).unwrap();
-        assert!(check_complete(dir, &tm).is_err());
-        proof
+        fs::write(&log_f3, format!("{proof_f3}\n")).unwrap();
+        assert!(check_complete(dir, &tm_f3).is_err());
+        proof_f3
             .as_object_mut()
             .unwrap()
             .insert("cnf_encoding".into(), json!("f2-contraction-tight-v4"));
-        fs::write(&log, format!("{proof}\n")).unwrap();
-        assert!(check_complete(dir, &tm).is_err());
+        fs::write(&log_f3, format!("{proof_f3}\n")).unwrap();
+        assert!(check_complete(dir, &tm_f3).is_err());
     }
 
     #[test]
     fn replay_split_after_last_checkpoint_is_idempotent() {
         let scratch = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
         let dir = &scratch.0;
+        let tid = "rect1x1x1_f2_r1_m0";
+        let root = format!("{tid}_b000");
         let mut tm: TargetState = serde_json::from_value(json!({
-            "target_id":"t","n_base_branches":1,"status":"ACTIVE","q":2,"core_rank":1,
+            "target_id":tid,"n_base_branches":1,"status":"ACTIVE","q":2,"core_rank":1,
             "peel_cost":0,"implied_full_lb_if_unsat":2,"core_dims":[1,1,1],
             "mode_perm":[0,1,2],"aut_meta":{},
-            "pending_specs":[{"target_id":"t","branch_tag":"t_b000","branch_id":0,
+            "pending_specs":[{"target_id":tid,"branch_tag":root,"branch_id":0,
                 "cube_lits":[],"assume_minimal":false,"rec_level":0}]
         }))
         .unwrap();
-        let edge1 = json!({"parent_tag":"t_b000","ref_tag":"t_b000_r1","rec_level":0,"next_level":1,
-            "branch_id":0,"child_tags":["t_b000_p","t_b000_q"],"n_cubes":2,"cubes":[[2],[-2]]});
-        let edge2 = json!({"parent_tag":"t_b000_p","ref_tag":"t_b000_r2","rec_level":1,"next_level":2,
-            "branch_id":0,"child_tags":["t_b000_a","t_b000_b"],"n_cubes":2,"cubes":[[1],[-1]]});
-        let log = dir.join("recube_trees_t.jsonl");
+        let edge1 = json!({"parent_tag":root,"ref_tag":format!("{root}_r1"),"rec_level":0,"next_level":1,
+            "branch_id":0,"child_tags":[format!("{root}_p"),format!("{root}_q")],"n_cubes":2,"cubes":[[2],[-2]]});
+        let edge2 = json!({"parent_tag":format!("{root}_p"),"ref_tag":format!("{root}_r2"),"rec_level":1,"next_level":2,
+            "branch_id":0,"child_tags":[format!("{root}_a"),format!("{root}_b")],"n_cubes":2,"cubes":[[1],[-1]]});
+        let log = dir.join(format!("recube_trees_{tid}.jsonl"));
         append_jsonl(&log, &edge1).unwrap();
         append_jsonl(&log, &edge2).unwrap();
         let mut partial = tm.clone();
@@ -897,16 +913,16 @@ mod tests {
         assert!(partial
             .pending_specs
             .iter()
-            .any(|s| s.branch_tag == "t_b000_r2" && s.is_refutation && s.refute_cubes == [vec![1], vec![-1]]));
+            .any(|s| s.branch_tag == format!("{root}_r2") && s.is_refutation && s.refute_cubes == [vec![1], vec![-1]]));
         for (tag, is_ref, lvl) in [
-            ("t_b000_r1", true, 1usize),
-            ("t_b000_q", false, 1usize),
-            ("t_b000_r2", true, 2usize),
-            ("t_b000_a", false, 2usize),
+            (format!("{root}_r1"), true, 1usize),
+            (format!("{root}_q"), false, 1usize),
+            (format!("{root}_r2"), true, 2usize),
+            (format!("{root}_a"), false, 2usize),
         ] {
             append_jsonl(
-                &dir.join("verified_t.jsonl"),
-                &json!({"branch_tag":tag,"branch_id":0,"rec_level":lvl,
+                &dir.join(format!("verified_{tid}.jsonl")),
+                &json!({"branch_tag":tag,"branch_id":0,"rec_level":lvl,"assume_minimal":false,
                 "is_refutation":is_ref,"lrat_verified":true,"raw_lrat_sha256":"a".repeat(64),
                 "cpu_sec":3.0,"conflicts":42}),
             )
@@ -918,7 +934,7 @@ mod tests {
             assert_eq!(tm.new_verified_count, 4);
             assert_eq!(tm.pending_specs.len(), 1);
             let remaining = &tm.pending_specs[0];
-            assert_eq!(remaining.branch_tag, "t_b000_b");
+            assert_eq!(remaining.branch_tag, format!("{root}_b"));
             assert_eq!(remaining.cube_lits, [2, -1]);
             assert!(!remaining.assume_minimal && !remaining.is_refutation);
             assert_eq!(tm.total_cpu_sec, 12.0);
@@ -1080,5 +1096,122 @@ mod tests {
         let err_sat = reconcile(dir, &mut forged_sat)
             .expect_err("reconcile MUST reject terminal SAT checkpoint without valid witness");
         assert!(err_sat.contains("missing witness_file"), "Unexpected err: {err_sat}");
+    }
+
+    /// Regression test for Round-3 Audit C3:
+    /// (a) Unreconstructible target ID MUST propagate Err (never fall back to trusting n_base_branches).
+    /// (b) Oversized 15-column SS3 witness relabeled to `ss3_f2_r14_m1` MUST be rejected.
+    /// (c) Short/jagged witness row MUST return Err cleanly without panicking.
+    #[test]
+    fn c3_r3_reconstruction_error_and_oversized_or_jagged_sat_witness_rejected() {
+        let scratch = crate::storage::Scratch::new(&std::env::temp_dir()).unwrap();
+        let dir = &scratch.0;
+
+        // (a) Reconstruction error propagation (no fallback even with valid journal or SAT status).
+        let bad_tid = "unknown_unreconstructible_target_xyz";
+        append_jsonl(
+            &dir.join(format!("verified_{bad_tid}.jsonl")),
+            &json!({
+                "branch_tag": format!("{bad_tid}_b000"),
+                "branch_id": 0,
+                "rec_level": 0,
+                "is_refutation": false,
+                "lrat_verified": true,
+                "raw_lrat_sha256": "a".repeat(64)
+            }),
+        )
+        .unwrap();
+        let mut bad_tm: TargetState = serde_json::from_value(json!({
+            "target_id": bad_tid,
+            "n_base_branches": 1,
+            "status": "UNSAT_LRAT",
+            "q": 2,
+            "core_rank": 1,
+            "peel_cost": 0,
+            "implied_full_lb_if_unsat": 2,
+            "core_dims": [1, 1, 1],
+            "mode_perm": [0, 1, 2],
+            "aut_meta": {},
+            "verified_tags": [format!("{bad_tid}_b000")],
+            "pending_specs": [],
+            "hard_timeout_specs": []
+        }))
+        .unwrap();
+        let err_rec = reconcile_for_target(dir, None, bad_tid, &mut bad_tm)
+            .expect_err("reconcile_for_target MUST propagate reconstruction error");
+        assert!(err_rec.contains("Failed reconstructing TargetContext"), "got: {err_rec}");
+        let err_chk = check_complete_for_target(dir, bad_tid, &bad_tm)
+            .expect_err("check_complete_for_target MUST propagate reconstruction error");
+        assert!(err_chk.contains("Failed reconstructing TargetContext"), "got: {err_chk}");
+
+        // (b) Astra's exact v3 counterexample: 15-column SS3 witness relabeled to `ss3_f2_r14_m1`
+        //     (both with core_rank=14 forged and omitted) MUST be rejected!
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let real_r15_path = repo_root
+            .join("certificates/2026-12-28/witnesses/witness_ss3_f2_r15_m1.json");
+        let mut r15_json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&real_r15_path).unwrap()).unwrap();
+        r15_json["target_id"] = json!("ss3_f2_r14_m1");
+        r15_json["core_rank"] = json!(14);
+        let relabeled_path = dir.join("witness_ss3_f2_r14_m1_relabeled.json");
+        fs::write(
+            &relabeled_path,
+            serde_json::to_string_pretty(&r15_json).unwrap(),
+        )
+        .unwrap();
+
+        let ctx_r14 = build_target_context_fresh("ss3_f2_r14_m1").unwrap();
+        let mut forged_r14_sat: TargetState = serde_json::from_value(json!({
+            "target_id": "ss3_f2_r14_m1",
+            "n_base_branches": ctx_r14.branch_specs.len(),
+            "status": "SAT",
+            "q": ctx_r14.q,
+            "core_rank": ctx_r14.core_rank,
+            "peel_cost": ctx_r14.peel_cost,
+            "implied_full_lb_if_unsat": ctx_r14.implied_full_lb_if_unsat,
+            "core_dims": ctx_r14.tc.dims,
+            "mode_perm": ctx_r14.mode_perm,
+            "aut_meta": {},
+            "witness_file": relabeled_path.to_str().unwrap(),
+            "verified_tags": [],
+            "pending_specs": [],
+            "hard_timeout_specs": []
+        }))
+        .unwrap();
+        let err_oversized = reconcile_for_target(dir, None, "ss3_f2_r14_m1", &mut forged_r14_sat)
+            .expect_err("Relabeled 15-column SS3 witness MUST be rejected for ss3_f2_r14_m1");
+        assert!(
+            err_oversized.contains("failed exact rank-14 tensor verification"),
+            "Unexpected error: {err_oversized}"
+        );
+
+        // (c) Jagged / short witness row MUST return Err cleanly without panicking!
+        let jagged_path = dir.join("witness_jagged.json");
+        fs::write(
+            &jagged_path,
+            serde_json::to_string(&json!({
+                "target_id": "ss3_f2_r14_m1",
+                "verified_on_core": true,
+                "core_rank": 14,
+                "factors_c": [
+                    [[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [1], [0], [0], [0], [0]],
+                    [[0], [0], [0], [0], [0], [0]],
+                    [[0], [0], [0], [0], [0], [0], [0], [0], [0]]
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        forged_r14_sat.witness_file = Some(jagged_path.to_string_lossy().into_owned());
+        let err_jagged = reconcile_for_target(dir, None, "ss3_f2_r14_m1", &mut forged_r14_sat)
+            .expect_err("Jagged/short witness row MUST return Err without panicking");
+        assert!(
+            err_jagged.contains("failed exact rank-14 tensor verification"),
+            "Unexpected error: {err_jagged}"
+        );
     }
 }

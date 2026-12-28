@@ -1,5 +1,5 @@
 {
-  "ts": "2026-12-28T15:03:26Z",
+  "ts": "2026-12-28T15:25:27Z",
   "passed": true,
   "tree_closed": true,
   "lower_bound_established": true,
@@ -79,7 +79,7 @@
       "sha256": "bfced8f9e4fdc1e44e7b213b616bb4c74b74c57c62792fc0ecabba266d16993c"
     }
   ],
-  "wall_sec": 146.505,
-  "check_cpu_sec": 584.287,
+  "wall_sec": 65.872,
+  "check_cpu_sec": 604.383,
   "failures": []
 }

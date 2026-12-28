@@ -2094,7 +2094,7 @@ mod tests {
             assert_eq!(u, vec![vec![1]]);
             assert_eq!(v, vec![vec![1]]);
             assert_eq!(w, vec![vec![2]]);
-            assert!(verify_decomposition(&tc, &[u, v, w], 3));
+            assert!(verify_decomposition(&tc, &[u, v, w], 1, 3));
         }
 
         // Also verify that when BOTH fixed_A0 = (1) and fixed_B0 = (1) are fixed over F_3,
