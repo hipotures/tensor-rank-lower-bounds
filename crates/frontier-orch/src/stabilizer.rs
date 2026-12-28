@@ -1253,28 +1253,56 @@ impl CnfAcc {
     }
 
     /// Sinz/Knuth non-strict lex-leader `xs <=_lex ys` (MSB at index 0).
+    /// Filters out fixed coordinates where `xs[i] == ys[i]` so no duplicate-literal or
+    /// tautological clauses (e.g. `[-v, -v, eq]` or `[-v, v]`) are ever emitted — strict
+    /// LRAT checkers reject clauses containing duplicate literals.
     fn add_lex_le(&mut self, xs: &[i32], ys: &[i32]) {
         assert_eq!(xs.len(), ys.len());
-        let k = xs.len();
+        let mut fx = Vec::with_capacity(xs.len());
+        let mut fy = Vec::with_capacity(ys.len());
+        for (&x, &y) in xs.iter().zip(ys.iter()) {
+            if x != y {
+                fx.push(x);
+                fy.push(y);
+            }
+        }
+        let k = fx.len();
         if k == 0 {
             return;
         }
         if k == 1 {
-            self.add(vec![-xs[0], ys[0]]);
+            if fx[0] == -fy[0] {
+                self.add(vec![fy[0]]);
+            } else {
+                self.add(vec![-fx[0], fy[0]]);
+            }
             return;
         }
-        self.add(vec![-xs[0], ys[0]]);
+        if fx[0] == -fy[0] {
+            self.add(vec![fy[0]]);
+            // When fx[0] == -fy[0], fx[0] and fy[0] are never equal, so lex succeeds at bit 0!
+            return;
+        }
+        self.add(vec![-fx[0], fy[0]]);
         let mut prev_eq = self.new_var();
-        self.add(vec![-xs[0], -ys[0], prev_eq]);
-        self.add(vec![xs[0], ys[0], prev_eq]);
+        self.add(vec![-fx[0], -fy[0], prev_eq]);
+        self.add(vec![fx[0], fy[0], prev_eq]);
         for i in 1..(k - 1) {
-            self.add(vec![-prev_eq, -xs[i], ys[i]]);
+            if fx[i] == -fy[i] {
+                self.add(vec![-prev_eq, fy[i]]);
+                return;
+            }
+            self.add(vec![-prev_eq, -fx[i], fy[i]]);
             let nxt_eq = self.new_var();
-            self.add(vec![-prev_eq, -xs[i], -ys[i], nxt_eq]);
-            self.add(vec![-prev_eq, xs[i], ys[i], nxt_eq]);
+            self.add(vec![-prev_eq, -fx[i], -fy[i], nxt_eq]);
+            self.add(vec![-prev_eq, fx[i], fy[i], nxt_eq]);
             prev_eq = nxt_eq;
         }
-        self.add(vec![-prev_eq, -xs[k - 1], ys[k - 1]]);
+        if fx[k - 1] == -fy[k - 1] {
+            self.add(vec![-prev_eq, fy[k - 1]]);
+        } else {
+            self.add(vec![-prev_eq, -fx[k - 1], fy[k - 1]]);
+        }
     }
 
     /// Exact Tseitin XOR chain over `lits`, returning `false_lit` if empty.
@@ -2074,5 +2102,46 @@ mod tests {
             }
         }
         assert_eq!(sat_count, 4);
+    }
+
+    #[test]
+    fn add_lex_le_never_emits_duplicate_or_tautological_literals_when_fixed_coords_match() {
+        // Matrix fixing coordinate 0 (row 0 = e_0) and swapping coordinates 1 and 2:
+        // xs[0] == ys[0] must be skipped cleanly without emitting [-1, -1, eq] or [-1, 1].
+        let mut swap12 = FqMat::identity(3, 2);
+        swap12.set(1, 1, 0);
+        swap12.set(2, 2, 0);
+        swap12.set(1, 2, 1);
+        swap12.set(2, 1, 1);
+        let (nv, cls) = emit_c0_lex_clauses(2, &[1, 2, 3], &[], &[swap12], 3);
+        for cl in &cls {
+            let mut seen = HashSet::new();
+            for &lit in cl {
+                assert!(seen.insert(lit), "Duplicate literal {lit} in clause {cl:?}");
+                assert!(
+                    !seen.contains(&-lit),
+                    "Tautological literal pair ({lit}, {}) in clause {cl:?}",
+                    -lit
+                );
+            }
+        }
+        // Exhaustively verify semantics: (x0, x1, x2) <=_lex (x0, x2, x1) iff x1 <= x2 (6 of 8 states)
+        let mut sat_count = 0usize;
+        for m in 0u8..8 {
+            let x0 = (m >> 2) & 1;
+            let x1 = (m >> 1) & 1;
+            let x2 = m & 1;
+            let units = [
+                if x0 == 1 { 1 } else { -1 },
+                if x1 == 1 { 2 } else { -2 },
+                if x2 == 1 { 3 } else { -3 },
+            ];
+            let sat = solve_sat(nv, &cls, &units);
+            assert_eq!(sat, x1 <= x2, "m={m:03b}");
+            if sat {
+                sat_count += 1;
+            }
+        }
+        assert_eq!(sat_count, 6);
     }
 }

@@ -65,22 +65,21 @@ fn no_empty_or_auxiliary_split() {
 }
 
 fn valid_record(tm: &TargetState, rec: &VerifiedRecord) -> bool {
-    use crate::cnf::{
-        AUTO_ENCODING, F3_SYMBOLIC_ENCODING, F3_SYMBOLIC_V2_ENCODING, KG3_ENCODING, KG3_TARGET,
-        SYMBOLIC_ENCODING, SYMBOLIC_V2_ENCODING, SYMBOLIC_V3_ENCODING, SYMBOLIC_V4_ENCODING,
-    };
+    use crate::cnf::{F3_SYMBOLIC_ENCODING, F3_SYMBOLIC_V2_ENCODING, KG3_ENCODING, KG3_TARGET};
     let eligible = !rec.is_refutation && tm.q == 2;
     let encoding_ok = match rec.cnf_encoding.as_deref() {
         None => true,
         Some(KG3_ENCODING) => {
             eligible && tm.target_id == KG3_TARGET && rec.assume_minimal != Some(false)
         }
-        Some(
-            SYMBOLIC_ENCODING | SYMBOLIC_V2_ENCODING | SYMBOLIC_V3_ENCODING | SYMBOLIC_V4_ENCODING
-            | AUTO_ENCODING,
-        ) => eligible,
-        Some(F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING) => !rec.is_refutation && tm.q == 3,
-        _ => false,
+        Some(tag) => match crate::cnf::parse_encoding_tag(tag) {
+            Ok((Some(F3_SYMBOLIC_ENCODING | F3_SYMBOLIC_V2_ENCODING), _)) => {
+                !rec.is_refutation && tm.q == 3
+            }
+            Ok((Some(_), _)) => eligible,
+            Ok((None, true)) => !rec.is_refutation && (tm.q == 2 || tm.q == 3),
+            _ => false,
+        },
     };
     encoding_ok
         && rec.lrat_verified
