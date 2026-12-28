@@ -488,7 +488,7 @@ enum Commands {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Verify byte-for-byte DIMACS equality against Python encoder
+    /// Write a leaf CNF (optionally with symbolic contraction / stabilizer encoding)
     WriteLeafCnf {
         #[arg(long)]
         target_id: String,
@@ -496,12 +496,15 @@ enum Commands {
         branch_id: usize,
         #[arg(long, default_value_t = true, action=clap::ArgAction::Set, num_args=0..=1, default_missing_value="true")]
         assume_minimal: bool,
-        #[arg(long, default_value = "/tmp/rust_orch_scratch/specs_cache")]
+        #[arg(long, default_value = "work/tmp_write_leaf/specs_cache")]
         specs_cache_dir: PathBuf,
-        #[arg(long, default_value = "/tmp/rust_orch_scratch/base_cache")]
+        #[arg(long, default_value = "work/tmp_write_leaf/base_cache")]
         base_cache_dir: PathBuf,
         #[arg(long, default_value = "", value_parser=parse_cube_units, allow_hyphen_values=true)]
         cube_lits: CubeUnits,
+        /// Optional symbolic contraction / stabilizer encoding tag (e.g. f2-contraction-tight-v4+stab-h-v2)
+        #[arg(long)]
+        encoding: Option<String>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -902,6 +905,7 @@ fn main() {
             specs_cache_dir,
             base_cache_dir,
             cube_lits,
+            encoding,
             out,
         } => {
             let cache = cnf::BaseCnfCache::new(repo_root.clone(), specs_cache_dir, base_cache_dir);
@@ -915,8 +919,16 @@ fn main() {
                     {
                         return Err("Cube outside base CNF variable space".to_string());
                     }
-                    bd.write_leaf_cnf(&out, &cube_lits.0, &[])
-                        .map_err(|e| format!("write error: {}", e))
+                    if let Some(ref enc) = encoding {
+                        cnf::parse_encoding_tag(enc)?;
+                        cache
+                            .symbolic_contraction(&bd, enc)?
+                            .write_leaf(&bd, &out, &cube_lits.0)
+                            .map_err(|e| format!("write error: {}", e))
+                    } else {
+                        bd.write_leaf_cnf(&out, &cube_lits.0, &[])
+                            .map_err(|e| format!("write error: {}", e))
+                    }
                 })
                 .map(|(nv, nc)| {
                     outln!("Wrote {} (vars={}, clauses={})", out.display(), nv, nc);
